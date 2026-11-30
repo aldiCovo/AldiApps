@@ -5,3 +5,5 @@ public/jobs
 .env
 .DS_Store
 .worker
+public/bl
+__pycache__

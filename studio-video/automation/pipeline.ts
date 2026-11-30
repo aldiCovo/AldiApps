@@ -4,7 +4,7 @@ import path from "node:path";
 import type { JobData, SceneWord } from "../src/auto/types";
 import { render, typecheck, writeGenerated, type RenderProgress } from "./build";
 import { fixSceneCode, reviseSceneCode, writeSceneCode, type CodeSession, type Plan } from "./claude";
-import { DEFAULT_CONFIG, normalizeConfig, size, type VideoConfig } from "./config";
+import { DEFAULT_CONFIG, engineOf, normalizeConfig, size, type VideoConfig } from "./config";
 import { ROOT } from "./env";
 import { remoteRenderEnabled, renderRemote } from "./queue";
 import { ensureSfx } from "./sfx";
@@ -19,6 +19,9 @@ import { monthOf, PRE_LANGKAH, readLedger, readUsage, recorder, renderEntry, sum
 
 export const FPS = 30;
 const MAX_FIX = 4;
+
+/** Nama file kode tersimpan di folder job: skrip Blender untuk gaya 3D, komponen Remotion untuk lainnya. */
+const codeFileOf = (job: Pick<JobData, "engine">) => (job.engine === "blender" ? "scene.py" : "Scenes.tsx");
 export const JOBS_DIR = path.join(ROOT, "jobs");
 
 /** Penerima laporan kemajuan (terminal atau browser). */
@@ -89,15 +92,21 @@ async function buildVideo(
   onUsage?: OnUsage,
 ): Promise<string> {
   const remote = remoteRenderEnabled();
+  const blender = job.engine === "blender";
+  if (blender && !remote) throw new Error("Gaya 3D (Blender) hanya bisa dirender di laptop render (RENDER_MODE=remote).");
   const max = session ? MAX_FIX : 1;
   for (let attempt = 1; attempt <= max; attempt++) {
-    writeGenerated(job, code);
-    r.stage?.("cek");
-    r.log(`[${attempt}/${max}] Cek kode...`);
-    let error = await typecheck();
+    let error: string | null = null;
+    if (!blender) {
+      // Skrip Blender dicek oleh laptop render (mode --check) sebelum dirender.
+      writeGenerated(job, code);
+      r.stage?.("cek");
+      r.log(`[${attempt}/${max}] Cek kode...`);
+      error = await typecheck();
+    }
     if (!error) {
       r.stage?.("render");
-      r.log(`[${attempt}/${max}] Render video ${remote ? "di laptop render" : "di komputer ini"}...`);
+      r.log(`[${attempt}/${max}] Render ${blender ? "3D dengan Blender " : "video "}${remote ? "di laptop render" : "di komputer ini"}...`);
       const started = Date.now();
       if (remote) {
         const out = await renderRemote(job, code, outFile, r);
@@ -134,6 +143,8 @@ export async function produce(
   mode?: AiMode, // kosong = DEFAULT_MODE (CLI/laptop)
 ): Promise<string> {
   const cfg = normalizeConfig({ ...DEFAULT_CONFIG, ...cfgIn });
+  const engine = engineOf(cfg.gaya);
+  if (engine === "blender" && !remoteRenderEnabled()) throw new Error("Gaya 3D (Blender) butuh laptop render. Aktifkan RENDER_MODE=remote di server.");
   const id = `${stamp()}-${slugify(plan.judul)}`;
   const jobDir = jobDirOf(id);
   const audioDir = path.join(ROOT, "public", "jobs", id);
@@ -171,6 +182,7 @@ export async function produce(
     height,
     music: tracks.length ? `music/${tracks[Math.floor(Math.random() * tracks.length)]}` : null,
     sfx: true,
+    ...(engine === "blender" ? { engine } : {}),
     scenes: plan.scenes.map((s, i) => ({
       narasi: s.narasi,
       durationInFrames: durations[i],
@@ -182,7 +194,7 @@ export async function produce(
   writeSrt(job, path.join(jobDir, "subtitles.srt"));
 
   r.stage?.("kode");
-  r.log("Claude menulis kode animasi (biasanya 5-10 menit)...");
+  r.log(engine === "blender" ? "Claude menulis skrip 3D Blender (biasanya 5-10 menit)..." : "Claude menulis kode animasi (biasanya 5-10 menit)...");
   const { code: first, session } = await writeSceneCode(plan, durations, sceneWords, cfg, track, mode);
   saveSession(jobDir, session);
   const code = await buildVideo(job, first, session, path.join(jobDir, "video.mp4"), r, (u) => {
@@ -190,7 +202,7 @@ export async function produce(
     saveSession(jobDir, session); // simpan cliCostUsd agar perbaikan berikutnya tidak terhitung dua kali
   });
   saveSession(jobDir, session);
-  fs.writeFileSync(path.join(jobDir, "Scenes.tsx"), code);
+  fs.writeFileSync(path.join(jobDir, codeFileOf(job)), code);
   r.stage?.("selesai");
   r.log("Video selesai.");
   return id;
@@ -204,7 +216,7 @@ export async function revise(id: string, feedback: string, r: Reporter): Promise
   if (!fs.existsSync(sessFile)) throw new Error("Sesi Claude untuk video ini tidak tersimpan, jadi tidak bisa direvisi. Buat ulang videonya.");
   const session: CodeSession = JSON.parse(fs.readFileSync(sessFile, "utf8"));
   r.stage?.("kode");
-  r.log("Claude merevisi kode animasi...");
+  r.log(job.engine === "blender" ? "Claude merevisi skrip 3D..." : "Claude merevisi kode animasi...");
   const track = recorder(jobDir);
   const draft = await reviseSceneCode(session, feedback, track);
   saveSession(jobDir, session);
@@ -213,7 +225,7 @@ export async function revise(id: string, feedback: string, r: Reporter): Promise
     saveSession(jobDir, session);
   });
   saveSession(jobDir, session);
-  fs.writeFileSync(path.join(jobDir, "Scenes.tsx"), code);
+  fs.writeFileSync(path.join(jobDir, codeFileOf(job)), code);
   fs.appendFileSync(path.join(jobDir, "revisi.txt"), `${new Date().toISOString()}  ${feedback}\n`);
   r.stage?.("selesai");
   r.log("Revisi selesai.");
@@ -223,9 +235,10 @@ export async function revise(id: string, feedback: string, r: Reporter): Promise
 export async function rerender(id: string, r: Reporter): Promise<void> {
   const jobDir = jobDirOf(id);
   const jobFile = path.join(jobDir, "job.json");
-  const codeFile = path.join(jobDir, "Scenes.tsx");
-  if (!fs.existsSync(jobFile) || !fs.existsSync(codeFile)) throw new Error("Job ini tidak punya job.json / Scenes.tsx tersimpan.");
+  if (!fs.existsSync(jobFile)) throw new Error("Job ini tidak punya job.json tersimpan.");
   const job: JobData = JSON.parse(fs.readFileSync(jobFile, "utf8"));
+  const codeFile = path.join(jobDir, codeFileOf(job));
+  if (!fs.existsSync(codeFile)) throw new Error(`Job ini tidak punya ${codeFileOf(job)} tersimpan.`);
   ensureSfx(path.join(ROOT, "public"));
   r.log("Render ulang dari kode tersimpan...");
   await buildVideo(job, fs.readFileSync(codeFile, "utf8"), null, path.join(jobDir, "video.mp4"), r, recorder(jobDir));
@@ -368,7 +381,7 @@ export function loadJob(id: string) {
     hasVideo: fs.existsSync(path.join(dir, "video.mp4")),
     hasSrt: fs.existsSync(path.join(dir, "subtitles.srt")),
     canRevise: fs.existsSync(path.join(dir, "session.json")),
-    canRerender: fs.existsSync(path.join(dir, "Scenes.tsx")) && fs.existsSync(path.join(dir, "job.json")),
+    canRerender: fs.existsSync(path.join(dir, "job.json")) && ["Scenes.tsx", "scene.py"].some((f) => fs.existsSync(path.join(dir, f))),
     uploads: readJson<Record<string, string>>(path.join(dir, "uploads.json"), {}),
     biaya: fs.existsSync(path.join(dir, "usage.json")) ? summarize(readUsage(dir)) : null,
   };

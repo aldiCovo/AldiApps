@@ -1,0 +1,120 @@
+"""Dijalankan oleh worker:  blender -b --factory-startup --python-exit-code 1 -P runner.py -- <job.json> <scene.py> <out_dir> [--check]
+
+Untuk tiap scene: kosongkan Blender, atur render (Eevee, ukuran, 30 fps), panggil SCENES[i](S, ctx) dari scene.py,
+lalu render frame 0..durasi-1 ke <out_dir>/s<i>/0000.jpg ... Dengan --check hanya membangun scene (tanpa render),
+untuk menangkap error kode dengan cepat.
+"""
+import json
+import os
+import sys
+import time
+import traceback
+
+import bpy
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import studio_kit as S  # noqa: E402
+
+argv = sys.argv[sys.argv.index("--") + 1:]
+job_path, code_path, out_dir = argv[0], argv[1], argv[2]
+check_only = "--check" in argv
+only = next((int(a.split("=")[1]) for a in argv if a.startswith("--scene=")), None)
+scale_pct = int(os.environ.get("STUDIO_RES_PERCENT", "100"))
+max_frames = int(os.environ.get("STUDIO_MAX_FRAMES", "0"))
+samples = int(os.environ.get("STUDIO_SAMPLES", "32"))
+
+with open(job_path, encoding="utf-8") as f:
+    job = json.load(f)
+code = open(code_path, encoding="utf-8").read()
+ns = {"__name__": "scene"}
+exec(compile(code, "scene.py", "exec"), ns)
+SCENES = ns.get("SCENES")
+if not isinstance(SCENES, (list, tuple)) or len(SCENES) != len(job["scenes"]):
+    raise SystemExit(f"scene.py harus mendefinisikan SCENES dengan {len(job['scenes'])} fungsi, ditemukan {len(SCENES or [])}.")
+
+
+def setup(duration):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    sc = bpy.context.scene
+    if os.environ.get("STUDIO_ENGINE") == "CYCLES":  # untuk tes di mesin tanpa GPU
+        sc.render.engine = "CYCLES"
+        sc.cycles.samples = samples
+        sc.cycles.use_denoising = False
+    for eng in () if sc.render.engine == "CYCLES" else ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
+        try:
+            sc.render.engine = eng
+            break
+        except TypeError:
+            continue
+    ee = sc.eevee
+    for attr, val in (("taa_render_samples", samples), ("use_gtao", True), ("use_bloom", True), ("use_ssr", True),
+                      ("use_shadows", True), ("use_raytracing", True)):
+        if hasattr(ee, attr):
+            try:
+                setattr(ee, attr, val)
+            except Exception:
+                pass
+    sc.render.resolution_x = job["width"]
+    sc.render.resolution_y = job["height"]
+    sc.render.resolution_percentage = scale_pct
+    sc.render.fps = job["fps"]
+    sc.frame_start = 0
+    sc.frame_end = duration - 1
+    sc.render.image_settings.file_format = "JPEG"
+    sc.render.image_settings.quality = 92
+    sc.render.use_motion_blur = False
+    try:
+        sc.view_settings.view_transform = "AgX"
+        sc.view_settings.look = "AgX - Punchy"
+    except Exception:
+        pass
+    sc.world = bpy.data.worlds.new("World")
+    S.world_color((0.05, 0.05, 0.07))
+    return sc
+
+
+try:
+    import gpu
+    print(f"STUDIO_GPU {gpu.platform.renderer_get()}", flush=True)
+except Exception:
+    pass
+
+t_all = time.time()
+for i, s in enumerate(job["scenes"]):
+    if only is not None and i != only:
+        continue
+    dur = s["durationInFrames"]
+    sc = setup(dur)
+    ctx = {"index": i, "duration": dur, "fps": job["fps"], "width": job["width"], "height": job["height"],
+           "words": s.get("words") or [], "narasi": s.get("narasi", "")}
+    t0 = time.time()
+    try:
+        SCENES[i](S, ctx)
+    except Exception:
+        print(f"STUDIO_ERROR scene {i + 1}:\n{traceback.format_exc()}", flush=True)
+        raise SystemExit(1)
+    if sc.camera is None:
+        print(f"STUDIO_ERROR scene {i + 1}: tidak ada kamera (panggil S.camera(...)).", flush=True)
+        raise SystemExit(1)
+    print(f"STUDIO_BUILT {i + 1} {time.time() - t0:.1f}s objects={len(bpy.data.objects)}", flush=True)
+    if check_only:
+        continue
+    end = dur - 1 if not max_frames else min(dur - 1, max_frames - 1)
+    sc.frame_end = end
+    folder = os.path.join(out_dir, f"s{i + 1}")
+    os.makedirs(folder, exist_ok=True)
+    sc.render.filepath = os.path.join(folder, "")
+    sc.render.use_file_extension = True
+    total = end + 1
+
+    def on_write(scene, *_):
+        print(f"STUDIO_PROGRESS {i + 1} {scene.frame_current + 1} {total}", flush=True)
+
+    bpy.app.handlers.render_write.clear()
+    bpy.app.handlers.render_write.append(on_write)
+    t1 = time.time()
+    bpy.ops.render.render(animation=True)
+    print(f"STUDIO_RENDERED {i + 1} {total} frames {time.time() - t1:.1f}s", flush=True)
+
+print(f"STUDIO_DONE {time.time() - t_all:.1f}s", flush=True)

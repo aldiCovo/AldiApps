@@ -17,6 +17,7 @@ export type JobData = {
   height: number;
   music: string | null; // path relatif terhadap public/
   sfx?: boolean; // true jika public/sfx/*.wav tersedia (whoosh antar-scene)
+  engine?: "remotion" | "blender"; // kosong = remotion; "blender" = scene.py dirender Blender di laptop
   scenes: JobScene[];
 };
 

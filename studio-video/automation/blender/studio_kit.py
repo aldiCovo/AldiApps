@@ -307,6 +307,7 @@ def group(name, children, location=(0, 0, 0)):
     bpy.context.collection.objects.link(root)
     bpy.context.view_layer.update()
     for c in children:
+        c = _o(c)
         mw = c.matrix_world.copy()
         c.parent = root
         c.matrix_parent_inverse = root.matrix_world.inverted()
@@ -394,6 +395,7 @@ def text3d(text, location=(0, 0, 0), size=1.0, extrude=0.08, mat=None, rotation=
 
 def key(obj, frame, location=None, rotation=None, scale=None, interpolation="BEZIER"):
     """Keyframe posisi/rotasi(derajat)/skala pada frame tertentu."""
+    obj = _o(obj)
     if location is not None:
         obj.location = location
         obj.keyframe_insert("location", frame=frame)
@@ -418,6 +420,7 @@ def _set_interp(action, interpolation):
 
 def pop_in(obj, frame, duration=10, to_scale=None):
     """Objek muncul dari skala 0 dengan sedikit memantul."""
+    obj = _o(obj)
     final = tuple(to_scale) if to_scale else tuple(obj.scale)
     key(obj, frame, scale=(0, 0, 0))
     key(obj, frame + int(duration * 0.7), scale=tuple(v * 1.12 for v in final))
@@ -426,6 +429,7 @@ def pop_in(obj, frame, duration=10, to_scale=None):
 
 def bob(obj, start, end, amp=0.1, period=30, axis=2):
     """Naik-turun halus (bernapas/melayang) antara frame start..end."""
+    obj = _o(obj)
     base = list(obj.location)
     f, i = start, 0
     while f <= end:
@@ -466,6 +470,7 @@ def camera(shots, lens=35, dof=None):
 
 def cut(obj, frame_show=None, frame_hide=None):
     """Tampilkan/sembunyikan objek pada frame tertentu (untuk potongan shot dalam satu scene)."""
+    obj = _o(obj)
     def vis(o, hidden, f):
         o.hide_render = hidden
         o.hide_viewport = hidden
@@ -705,3 +710,398 @@ def title(cam, text, frame=0, color="#ffd23f", y=0.28, width=0.82, distance=6.0,
     t.scale = (s, s, s)
     pop_in(t, frame, duration, to_scale=(s, s, s))
     return t
+
+
+# ---------------------------------------------------------------- maskot bersendi (v3)
+# Karakter utuh yang bagian-bagiannya DIJAMIN menempel: lengan & kaki berputar pada sendi yang berada di dalam badan,
+# kepala menancap di badan, telinga/mata/moncong/topi menancap di kepala. Claude cukup memilih warna & variasi.
+
+_BODY = {"egg": (0.30, 0.26, 0.34), "round": (0.33, 0.30, 0.31), "tall": (0.26, 0.24, 0.42), "chubby": (0.38, 0.32, 0.32)}
+
+
+def _col(c):
+    return hex_color(c) if isinstance(c, str) else tuple(c)
+
+
+def _o(x):
+    """Terima Mascot di mana pun objek diminta (S.key, S.cut, S.pop_in, S.bob, S.group)."""
+    return getattr(x, "root", x)
+
+
+def _empty(name, parent, loc=(0, 0, 0)):
+    e = bpy.data.objects.new(name, None)
+    bpy.context.collection.objects.link(e)
+    e.parent = parent
+    e.location = loc
+    e.empty_display_size = 0.05
+    return e
+
+
+def _part(obj, parent, name):
+    obj.parent = parent
+    obj.name = name
+    return obj
+
+
+def _sph(parent, name, loc, size, mat):
+    s = size if isinstance(size, (tuple, list)) else (size, size, size)
+    return _part(prim("sphere", loc, s, mat=mat), parent, name)
+
+
+def _ell(half, d):
+    """Jarak dari pusat elipsoid (setengah-sumbu half) ke permukaannya searah vektor satuan d."""
+    return 1 / math.sqrt(sum((c / h) ** 2 for c, h in zip(d, half)))
+
+
+def _along(obj, axis):
+    """Putar objek (sumbu lokal Z) agar searah vektor axis."""
+    obj.rotation_euler = Vector((0, 0, 1)).rotation_difference(Vector(axis).normalized()).to_euler()
+
+
+class Mascot:
+    """Hasil S.mascot(). Pakai m sendiri di S.key/S.cut/S.pop_in/S.bob/S.group (otomatis memakai m.root).
+    Animasi (frame relatif awal scene, panggil berurutan menurut waktu): idle, walk, hop, wave, cheer, point, look, turn, blink."""
+
+    def __init__(self, name):
+        self.name = name
+        self.root = self.hips = self.neck = self.head = None
+        self.joints = {}
+        self.eye_pivots = []
+        self.anchors = {}
+
+    # --- posisi & aksesori
+    def anchor(self, which="head"):
+        """Titik dunia (Vector) dari: head, head_top, face, belly, back, hand_l, hand_r, feet. Untuk look_at kamera atau
+        menaruh benda lalu m.attach(benda, ...)."""
+        bpy.context.view_layer.update()
+        e = self.anchors[which]
+        return e.matrix_world.translation.copy()
+
+    def attach(self, obj, to="head"):
+        """Tempelkan benda buatan sendiri (mis. tas, bunga, sendok) ke head | body | hand_l | hand_r, posisi dunia tetap.
+        Taruh dulu benda itu DI anchor yang sesuai (mis. m.anchor("hand_r")) agar menyentuh; yang melayang ditolak saat cek."""
+        par = {"head": self.neck, "body": self.hips, "hand_l": self.anchors["hand_l"], "hand_r": self.anchors["hand_r"]}[to]
+        bpy.context.view_layer.update()
+        obj = _o(obj)
+        mw = obj.matrix_world.copy()
+        obj.parent = par
+        obj.matrix_parent_inverse = par.matrix_world.inverted()
+        obj.matrix_world = mw
+        return obj
+
+    # --- pose dasar
+    def _rot(self, joint, frame, rot):
+        key(self.joints[joint] if joint in self.joints else joint, frame, rotation=rot)
+
+    def pose(self, frame, arm_l=None, arm_r=None, leg_l=None, leg_r=None, head=None):
+        """Kunci rotasi sendi (derajat XYZ) pada frame. Lengan: Y = angkat ke samping (lihat raise), X negatif = ke depan."""
+        for j, r in (("arm_l", arm_l), ("arm_r", arm_r), ("leg_l", leg_l), ("leg_r", leg_r)):
+            if r is not None:
+                self._rot(j, frame, r)
+        if head is not None:
+            key(self.neck, frame, rotation=head)
+
+    @staticmethod
+    def raise_(side, deg):
+        """Rotasi angkat lengan ke samping sebesar deg (0 = turun, 125 = ke atas)."""
+        return (0, deg if side == "r" else -deg, 0)
+
+    def rest(self, frame):
+        self.pose(frame, (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0))
+
+    # --- aksi
+    def idle(self, start, end, period=40):
+        """Bernapas pelan + lengan berayun sedikit."""
+        f, k = start, 0
+        while f <= end:
+            a = 4 if k % 2 else -4
+            key(self.hips, f, scale=(1, 1, 1.03 if k % 2 else 1.0))
+            self.pose(f, arm_l=self.raise_("l", 6 + a), arm_r=self.raise_("r", 6 - a))
+            f += period // 2
+            k += 1
+
+    def wave(self, start, end, side="r"):
+        """Melambai dengan tangan kanan ('r') atau kiri ('l')."""
+        j = "arm_" + side
+        self._rot(j, start, (0, 0, 0))
+        f, k = start + 8, 0
+        while f < end - 8:
+            self._rot(j, f, self.raise_(side, 140 if k % 2 else 112))
+            f += 6
+            k += 1
+        self._rot(j, max(f, start + 9), self.raise_(side, 125))
+        self._rot(j, max(end, f + 8), (0, 0, 0))
+
+    def cheer(self, frame, duration=24):
+        """Dua tangan ke atas sambil melompat."""
+        self.pose(frame, arm_l=(0, 0, 0), arm_r=(0, 0, 0))
+        self.pose(frame + 6, arm_l=self.raise_("l", 150), arm_r=self.raise_("r", 150))
+        self.hop(frame + 2, 0.25, 16)
+        self.pose(frame + duration, arm_l=(0, 0, 0), arm_r=(0, 0, 0))
+
+    def point(self, start, end, side="r"):
+        """Menunjuk ke depan-samping (mis. ke angka/benda)."""
+        j = "arm_" + side
+        self._rot(j, start, (0, 0, 0))
+        self._rot(j, start + 8, (-70, 50 if side == "r" else -50, 0))
+        self._rot(j, end - 8, (-70, 50 if side == "r" else -50, 0))
+        self._rot(j, end, (0, 0, 0))
+
+    def hop(self, frame, height=0.35, duration=16):
+        """Melompat di tempat (tinggi dalam meter) dengan squash saat mendarat."""
+        z0 = self.root.location.z
+        loc = tuple(self.root.location)
+        key(self.root, frame, location=loc)
+        key(self.root, frame + duration // 2, location=(loc[0], loc[1], z0 + height))
+        key(self.root, frame + duration, location=loc)
+        key(self.hips, frame + duration, scale=(1.12, 1.12, 0.85))
+        key(self.hips, frame + duration + 6, scale=(1, 1, 1))
+
+    def walk(self, start, end, to, step=14, face=True):
+        """Berjalan dari posisi sekarang ke to=(x, y) antara frame start..end: kaki & lengan berayun, badan naik-turun.
+        face=True memutar badan ke arah jalan dulu (putar balik ke kamera dengan m.turn)."""
+        x0, y0, z0 = self.root.location
+        dx, dy = to[0] - x0, to[1] - y0
+        if face and (dx or dy):
+            self.turn(start, math.degrees(math.atan2(dx, -dy)), 6)
+        key(self.root, start, location=(x0, y0, z0), interpolation="LINEAR")
+        key(self.root, end, location=(to[0], to[1], z0), interpolation="LINEAR")
+        f, k = start, 0
+        while f <= end:
+            s = 25 if k % 2 else -25
+            self.pose(f, leg_l=(s, 0, 0), leg_r=(-s, 0, 0), arm_l=(-s * 0.8, 0, 0), arm_r=(s * 0.8, 0, 0))
+            key(self.hips, f, location=(0, 0, 0.0))
+            key(self.hips, f + step // 4, location=(0, 0, 0.03))
+            f += step // 2
+            k += 1
+        self.pose(end + 4, (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0))
+        key(self.hips, end + 4, location=(0, 0, 0))
+
+    def look(self, frame, yaw=0, tilt=0, duration=8):
+        """Tolehkan kepala: yaw derajat (+ = ke kiri layar), tilt derajat (+ = mendongak)."""
+        cur = tuple(math.degrees(a) for a in self.neck.rotation_euler)
+        key(self.neck, frame, rotation=cur)
+        key(self.neck, frame + duration, rotation=(tilt, 0, yaw))
+
+    def turn(self, frame, heading=0, duration=10):
+        """Putar seluruh badan; heading 0 = menghadap -Y (kamera default), 90 = menghadap +X."""
+        cur = tuple(math.degrees(a) for a in self.root.rotation_euler)
+        key(self.root, frame, rotation=cur)
+        key(self.root, frame + duration, rotation=(0, 0, heading))
+
+    def blink(self, frame):
+        for e in self.eye_pivots:
+            key(e, frame, scale=(1, 1, 1))
+            key(e, frame + 3, scale=(1, 1, 0.1))
+            key(e, frame + 6, scale=(1, 1, 1))
+
+
+def mascot(name="Mascot", location=(0, 0, 0), height=1.2, heading=0, color="#c98a4b", belly="#f3e3c8", limbs=None,
+           body="egg", head_size=1.0, head_color=None, ears="round", ear_inner="#f2a7a0", snout="muzzle", snout_color=None,
+           nose="#2a1a12", eyes="cute", cheeks=True, tail="none", hat="none", hat_color="#e3c48f", outline_ink=False):
+    """Maskot kartun 3D lengkap yang SELALU menyatu (badan, kepala, lengan, kaki bersendi). Berdiri di location (kaki di z),
+    menghadap -Y (kamera) kecuali heading. height = tinggi sampai ubun-ubun dalam meter (telinga/topi di atasnya).
+    body: egg | round | tall | chubby. ears: round (beruang/tikus) | pointy (kucing/rubah) | long (kelinci) | none.
+    snout: muzzle (moncong hewan) | beak (paruh burung) | none (manusia/robot). eyes: cute | dot. tail: none | round | long.
+    hat: none | safari | cap | party (safari/cap menyembunyikan telinga). belly=None untuk tanpa perut. limbs = warna lengan/kaki (default = color).
+    head_color = warna kepala (default = color). Manusia: ears="none", snout="none", color = warna baju,
+    limbs = head_color = warna kulit, belly=None. Kembalikan Mascot (lihat metodenya)."""
+    m = Mascot(name)
+    bw, bd, bh = _BODY.get(body, _BODY["egg"])
+    rh = 0.27 * head_size
+    bz = bh + 0.14
+    hz = bz + bh + rh * 0.55
+    unit = height / (hz + rh)
+    c_body = material(_col(color), 0.55, name=name + "Body")
+    c_limb = material(_col(limbs), 0.55, name=name + "Limb") if limbs else c_body
+    dark = material(_col(nose), 0.35, name=name + "Dark")
+
+    root = _empty(name, None, location)
+    root.scale = (unit, unit, unit)
+    root.rotation_euler = (0, 0, math.radians(heading))
+    root["studio_mascot"] = name
+    hips = _empty(name + ".hips", root)
+    m.root, m.hips = root, hips
+
+    _sph(hips, name + ".body", (0, 0, bz), (bw, bd, bh), c_body)
+    if belly:
+        _sph(hips, name + ".belly", (0, -bd * 0.62, bz - bh * 0.1), (bw * 0.62, bd * 0.45, bh * 0.68), material(_col(belly), 0.6, name=name + "Belly"))
+    if tail == "round":
+        _sph(hips, name + ".tail", (0, bd * 0.95, bz - bh * 0.4), 0.09, c_body)
+    elif tail == "long":
+        _part(tube([(0, bd * 0.5, bz - bh * 0.45), (0, bd + 0.16, bz - bh * 0.35), (0, bd + 0.24, bz + 0.02)], 0.05, c_body,
+                   taper=(0.05, 0.025)), hips, name + ".tail")
+    m.anchors["belly"] = _empty(name + ".a_belly", hips, (0, -bd * 1.1, bz - bh * 0.1))
+    m.anchors["back"] = _empty(name + ".a_back", hips, (0, bd * 1.05, bz + bh * 0.2))
+    m.anchors["feet"] = _empty(name + ".a_feet", root, (0, 0, 0))
+
+    for side, sx in (("l", 1), ("r", -1)):  # kiri karakter = +X (karakter menghadap -Y)
+        sh = _empty(f"{name}.arm_{side}", hips, (sx * bw * 0.68, 0, bz + bh * 0.35))
+        tip = (sx * 0.17, -0.03, -0.20)
+        _part(tube([(0, 0, 0), (sx * 0.12, -0.01, -0.06), tip], 0.055, c_limb), sh, f"{name}.arm_{side}.limb")
+        _sph(sh, f"{name}.hand_{side}", tip, 0.068, c_limb)
+        m.anchors["hand_" + side] = _empty(f"{name}.a_hand_{side}", sh, (sx * 0.19, -0.05, -0.24))
+        hp = _empty(f"{name}.leg_{side}", hips, (sx * bw * 0.45, 0, bz - bh * 0.6))
+        down = bz - bh * 0.6 - 0.055
+        _part(tube([(0, 0, 0), (0, 0, -down)], 0.06, c_limb, smooth=False), hp, f"{name}.leg_{side}.limb")
+        _sph(hp, f"{name}.foot_{side}", (0, -0.04, -down), (0.085, 0.12, 0.055), c_limb)
+        m.joints["arm_" + side], m.joints["leg_" + side] = sh, hp
+
+    neck = _empty(name + ".neck", hips, (0, 0, bz + bh * 0.8))
+    m.neck = neck
+    hc = Vector((0, 0, hz - (bz + bh * 0.8)))  # pusat kepala relatif leher
+    c_head = material(_col(head_color), 0.55, name=name + "Head") if head_color else c_body
+    m.head = _sph(neck, name + ".head", tuple(hc), (rh * 1.05, rh * 0.95, rh), c_head)
+    m.anchors["head"] = _empty(name + ".a_head", neck, tuple(hc))
+    m.anchors["head_top"] = _empty(name + ".a_top", neck, tuple(hc + Vector((0, 0, rh))))
+    m.anchors["face"] = _empty(name + ".a_face", neck, tuple(hc + Vector((0, -rh, 0))))
+
+    # mata
+    white = material((0.96, 0.96, 0.96), 0.3, name=name + "EyeW")
+    shine = material((1, 1, 1), 0.1, emission=(1, 1, 1), emission_strength=3, name=name + "Shine")
+    for sx in (1, -1):
+        d = Vector((sx * 0.36, -0.92, 0.18 if snout != "none" else 0.05)).normalized()
+        piv = _empty(f"{name}.eye{sx}", neck, tuple(hc + d * rh * 0.86))
+        m.eye_pivots.append(piv)
+        if eyes == "dot":
+            _sph(piv, f"{name}.pupil{sx}", tuple(d * rh * 0.06), rh * 0.1, dark)
+            _sph(piv, f"{name}.shine{sx}", tuple(d * rh * 0.14 + Vector((sx * -0.02, 0, 0.04)) * rh), rh * 0.03, shine)
+        else:
+            _sph(piv, f"{name}.eyeW{sx}", (0, 0, 0), rh * 0.19, white)
+            _sph(piv, f"{name}.pupil{sx}", tuple(d * rh * 0.12), rh * 0.115, dark)
+            _sph(piv, f"{name}.shine{sx}", tuple(d * rh * 0.2 + Vector((sx * -0.03, 0, 0.05)) * rh), rh * 0.04, shine)
+    if cheeks:
+        blush = material(_col("#f28b82"), 0.6, name=name + "Blush")
+        for sx in (1, -1):
+            d = Vector((sx * 0.62, -0.74, -0.22)).normalized()
+            _sph(neck, f"{name}.cheek{sx}", tuple(hc + d * rh * 0.9), (rh * 0.13, rh * 0.06, rh * 0.09), blush)
+
+    # moncong / paruh
+    if snout == "muzzle":
+        sc = material(_col(snout_color or belly or "#f3e3c8"), 0.6, name=name + "Snout")
+        _sph(neck, name + ".snout", tuple(hc + Vector((0, -rh * 0.8, -rh * 0.28))), (rh * 0.36, rh * 0.24, rh * 0.25), sc)
+        _sph(neck, name + ".nose", tuple(hc + Vector((0, -rh * 1.03, -rh * 0.16))), (rh * 0.11, rh * 0.08, rh * 0.08), dark)
+    elif snout == "beak":
+        bc = material(_col(snout_color or "#f5a623"), 0.45, name=name + "Beak")
+        bk = _part(prim("cone", tuple(hc + Vector((0, -rh * 1.0, -rh * 0.15))), (rh * 0.2, rh * 0.14, rh * 0.25), mat=bc), neck, name + ".beak")
+        _along(bk, (0, -1, -0.15))
+    elif snout == "none":
+        pts = []
+        for k in range(7):  # senyum melengkung di permukaan wajah
+            t = -1 + k / 3
+            d = Vector((t * 0.28, -0.95, -0.3 - 0.13 * (1 - t * t))).normalized()
+            pts.append(tuple(hc + d * _ell((rh * 1.05, rh * 0.95, rh), d)))
+        _part(tube(pts, rh * 0.035, dark), neck, name + ".mouth")
+
+    # telinga
+    inner = material(_col(ear_inner), 0.6, name=name + "EarIn")
+    if hat in ("safari", "cap"):
+        ears = "none"  # telinga akan menembus topi
+    for sx in (1, -1):
+        if ears == "round":
+            d = Vector((sx * 0.62, 0.05, 0.78)).normalized()
+            c = hc + d * rh * 0.92
+            e = _sph(neck, f"{name}.ear{sx}", tuple(c), (rh * 0.3, rh * 0.16, rh * 0.3), c_head)
+            _sph(neck, f"{name}.earIn{sx}", tuple(c + Vector((0, -rh * 0.1, 0))), (rh * 0.18, rh * 0.08, rh * 0.18), inner)
+        elif ears == "pointy":
+            d = Vector((sx * 0.55, 0.0, 0.83)).normalized()
+            base = hc + d * rh * 0.8
+            h = rh * 0.62
+            e = _part(prim("cone", tuple(base + d * h * 0.5), (rh * 0.27, rh * 0.15, h / 2), mat=c_head), neck, f"{name}.ear{sx}")
+            _along(e, d)
+            ei = _part(prim("cone", tuple(base + d * h * 0.42 + Vector((0, -rh * 0.08, 0))), (rh * 0.16, rh * 0.06, h * 0.38), mat=inner), neck, f"{name}.earIn{sx}")
+            _along(ei, d)
+        elif ears == "long":
+            d = Vector((sx * 0.3, 0.05, 0.95)).normalized()
+            base = hc + d * rh * 0.75
+            e = _sph(neck, f"{name}.ear{sx}", tuple(base + d * rh * 0.55), (rh * 0.17, rh * 0.1, rh * 0.62), c_head)
+            _along(e, d)
+            ei = _sph(neck, f"{name}.earIn{sx}", tuple(base + d * rh * 0.6 + Vector((0, -rh * 0.06, 0))), (rh * 0.1, rh * 0.05, rh * 0.48), inner)
+            _along(ei, d)
+
+    # topi
+    hcol = material(_col(hat_color), 0.6, name=name + "Hat")
+    top = hc + Vector((0, 0, rh * 0.62))
+    if hat == "safari":
+        p = [(0, 0), (1.25, 0), (1.25, 0.05), (0.88, 0.08), (0.84, 0.48), (0.55, 0.62), (0, 0.64)]
+        _part(lathe([(r * rh, z * rh) for r, z in p], hcol, location=tuple(top)), neck, name + ".hat")
+    elif hat == "cap":
+        rc = rh * 0.98
+        p = [(rc * math.cos(math.radians(a)), rc * math.sin(math.radians(a))) for a in range(0, 91, 10)]
+        _part(lathe([(rc * 1.0, 0)] + p[1:] + [(0, rc)], hcol, location=tuple(hc + Vector((0, 0, rh * 0.3)))), neck, name + ".hat")
+        _sph(neck, name + ".visor", tuple(hc + Vector((0, -rh * 0.9, rh * 0.36))), (rh * 0.55, rh * 0.42, rh * 0.04), hcol)
+    elif hat == "party":
+        pc = _part(prim("cone", tuple(hc + Vector((0, 0, rh * 1.25))), (rh * 0.38, rh * 0.38, rh * 0.5), mat=hcol), neck, name + ".hat")
+        _sph(neck, name + ".pompom", tuple(hc + Vector((0, 0, rh * 1.78))), rh * 0.1, material((1, 1, 1), 0.7, name=name + "Pom"))
+
+    if outline_ink:
+        for o in _descendants(root):
+            if o.type == "MESH":
+                outline(o, 0.012)
+    return m
+
+
+def _descendants(obj):
+    out = []
+    for c in obj.children:
+        out.append(c)
+        out += _descendants(c)
+    return out
+
+
+def check_mascots(frames=(0,)):
+    """Cek semua maskot di scene: setiap bagian (termasuk benda yang di-attach) harus menyentuh/menancap ke bagian lain
+    yang terhubung ke badan. Kembalikan daftar pesan masalah (kosong = aman)."""
+    from mathutils.bvhtree import BVHTree
+    problems = []
+    roots = [o for o in bpy.data.objects if o.get("studio_mascot")]
+    if not roots:
+        return problems
+    sc = bpy.context.scene
+    for f in frames:
+        sc.frame_set(f)
+        dg = bpy.context.evaluated_depsgraph_get()
+        for root in roots:
+            parts = [o for o in _descendants(root) if o.type in ("MESH", "CURVE", "FONT", "META") and not o.hide_render]
+            trees = {}
+            for o in parts:
+                ev = o.evaluated_get(dg)
+                try:
+                    me = ev.to_mesh()
+                except RuntimeError:
+                    continue
+                mw = o.matrix_world
+                verts = [mw @ v.co for v in me.vertices]
+                polys = [tuple(p.vertices) for p in me.polygons]
+                if verts and polys:
+                    trees[o.name] = (BVHTree.FromPolygons(verts, polys), verts)
+                ev.to_mesh_clear()
+            names = list(trees)
+            parent = {n: n for n in names}
+
+            def find(n):
+                while parent[n] != n:
+                    parent[n] = parent[parent[n]]
+                    n = parent[n]
+                return n
+
+            def inside(p, tree):
+                loc, nor, _, _ = tree.find_nearest(p)
+                return loc is not None and (p - loc).dot(nor) < 0
+
+            for i, a in enumerate(names):
+                ta, va = trees[a]
+                for b in names[i + 1:]:
+                    if find(a) == find(b):
+                        continue
+                    tb, vb = trees[b]
+                    if ta.overlap(tb) or inside(va[0], tb) or inside(vb[0], ta):
+                        parent[find(a)] = find(b)
+            body = root.name + ".body"
+            if body not in parent:
+                continue
+            loose = sorted(n for n in names if find(n) != find(body))
+            if loose:
+                problems.append(f"maskot '{root.name}' frame {f}: bagian melayang/tidak menempel: {', '.join(loose)}")
+    sc.frame_set(0)
+    return problems

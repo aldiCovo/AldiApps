@@ -9,6 +9,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { JobData } from "../src/auto/types";
+import { countFrames, framesSceneCode, renderBlender } from "./blender";
 import { render } from "./build";
 import { env, ROOT } from "./env";
 import { ensureSfx } from "./sfx";
@@ -108,13 +109,47 @@ async function handle(c: Claim) {
   log(`Pekerjaan baru: ${c.jobId}`);
   const say = (m: string) => post(`/api/worker/progress/${c.renderId}`, { log: m }).catch(() => undefined);
   const outFile = path.join(WORK, "out", `${c.renderId}.mp4`);
+  let blenderDir: string | null = null;
   try {
     await say("Mengunduh file narasi...");
     await fetchFiles(c.files);
     ensureSfx(PUBLIC);
-    prepareSource(c.job, c.code);
+    let sceneCode = c.code;
+    if (c.job.engine === "blender") {
+      // 1) Blender merender frame 3D per scene, 2) Remotion merakitnya dengan narasi & subtitle.
+      const rel = `bl/${c.renderId}`;
+      blenderDir = path.join(PUBLIC, "bl", c.renderId);
+      await say("Blender membangun dunia 3D (aset Poly Haven diunduh sekali, lalu disimpan)...");
+      const beat = setInterval(() => say("Blender bekerja..."), 30_000); // jaga agar server tidak menganggap laptop diam
+      let lastB = 0;
+      const err = await renderBlender(
+        c.job,
+        c.code,
+        blenderDir,
+        (done, total) => {
+          const now = Date.now();
+          if (now - lastB < 1000 && done !== total) return;
+          lastB = now;
+          process.stdout.write(`\r  Blender ${done}/${total}   `);
+          post(`/api/worker/progress/${c.renderId}`, { stage: "render", done, total }).catch(() => undefined);
+        },
+        (m) => {
+          log(m);
+          say(m);
+        },
+      ).finally(() => clearInterval(beat));
+      process.stdout.write("\n");
+      if (err) {
+        log("Blender gagal, error dikirim ke server untuk diperbaiki Claude.");
+        await post(`/api/worker/fail/${c.renderId}`, { error: err });
+        return;
+      }
+      sceneCode = framesSceneCode(c.job, rel, countFrames(blenderDir, c.job.scenes.length));
+      await say("Blender selesai. Menggabungkan dengan narasi & subtitle...");
+    }
+    prepareSource(c.job, sceneCode);
     fs.mkdirSync(path.dirname(outFile), { recursive: true });
-    await say("Merender...");
+    await say(c.job.engine === "blender" ? "Merakit video akhir..." : "Merender...");
     let last = 0;
     const error = await render(outFile, (stage, done, total) => {
       const now = Date.now();
@@ -137,6 +172,7 @@ async function handle(c: Claim) {
     await post(`/api/worker/fail/${c.renderId}`, { error: `Laptop render: ${(e as Error).message}` }).catch(() => undefined);
   } finally {
     fs.rmSync(outFile, { force: true });
+    if (blenderDir) fs.rmSync(blenderDir, { recursive: true, force: true });
   }
 }
 

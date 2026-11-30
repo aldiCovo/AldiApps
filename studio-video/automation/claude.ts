@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { SceneWord } from "../src/auto/types";
-import { DEFAULT_CONFIG, GAYA_LABEL, maxWords, sceneRange, size, SUARA, type VideoConfig } from "./config";
+import { DEFAULT_CONFIG, engineOf, GAYA_LABEL, maxWords, sceneRange, size, SUARA, type VideoConfig } from "./config";
 import { env, ROOT } from "./env";
 import { priceUsd, type Langkah, type OnUsage, type UsageEntry } from "./usage";
 
@@ -192,7 +192,11 @@ export async function makePlan(prompt: string, cfg: VideoConfig = DEFAULT_CONFIG
     cfg.gaya === "kartun"
       ? `\n\nGAYA KARTUN 2D\n- Boleh ada karakter/maskot kartun flat sederhana (bentuk SVG: kepala bulat, mata titik, badan sederhana) dan benda yang bergerak (berjalan, melambai, berkedip, memantul).\n- Deskripsikan aksi karakter per shot dengan jelas, tetap disertai teks layar besar.`
       : "";
-  const PLAN_SYSTEM = planSystem(cfg) + "\n" + PLAN_RULES + kartun;
+  const tiga =
+    cfg.gaya === "3d"
+      ? `\n\nGAYA 3D (BLENDER) - menggantikan aturan VISUAL di atas\n- Video dirender sebagai dunia 3D sinematik (Blender), bukan kartu UI. Tiap scene = satu set 3D dengan 1-3 gerakan kamera (dolly, orbit, crane, push-in) yang dipotong di kata narasi.\n- Bahan yang tersedia: langit/cahaya HDRI (siang, senja, malam berbintang, hutan, studio), tekstur tanah/batu/kayu/rumput, model alam & benda umum (pohon, batu, semak, pakis, kayu tumbang, peti, kursi, lampu, tong), kabut, cahaya sorot, teks 3D tebal, dan bentuk dasar (bola, kubus, silinder, kerucut, torus).\n- Hewan, orang, atau karakter dibuat sebagai maskot low-poly lucu dari bentuk dasar (bukan realistis). Jaga warna & bentuknya konsisten antar scene.\n- Tiap scene boleh punya 1 teks 3D besar (1-3 kata/angka) yang muncul di kata penting.\n- Deskripsikan per scene: lokasi/suasana, cahaya & waktu, objek utama, aksi, gerakan kamera, dan kata pemicu potongan.`
+      : "";
+  const PLAN_SYSTEM = planSystem(cfg) + "\n" + (cfg.gaya === "3d" ? PLAN_RULES.split("\n\nVISUAL")[0] : PLAN_RULES) + kartun + tiga;
   if (mode === "langganan") {
     const res = await runClaudeCli(
       [
@@ -237,6 +241,47 @@ export function codeSystem(cfg: VideoConfig = DEFAULT_CONFIG): string {
   return CODE_SYSTEM_BASE.replace("__CANVAS__", canvas) + style;
 }
 
+/** Prompt sistem penulis skrip Blender (gaya 3D). Kit: automation/blender/studio_kit.py. */
+export function blenderSystem(cfg: VideoConfig): string {
+  const { width: w, height: h } = size(cfg.rasio);
+  const frame =
+    cfg.rasio === "16:9"
+      ? `FRAME: ${w}x${h} landscape, 30 fps. The bottom 20% of the frame is covered by subtitles: keep subjects and 3D text in the upper 80%.`
+      : `FRAME: ${w}x${h} vertical (portrait), 30 fps. The bottom 25% is covered by subtitles: keep subjects and 3D text in the upper 75%. Portrait framing: use lens 24-35 mm and keep the subject centered horizontally.`;
+  return BLENDER_SYSTEM.replace("__FRAME__", frame);
+}
+
+const BLENDER_SYSTEM = `You are a top-tier 3D cinematographer writing Blender Python for a short narrated explainer video. Each scene is a small cinematic 3D set with a moving camera, rendered headless with Eevee frame by frame.
+
+OUTPUT: exactly one ${FENCE}python code block containing the complete file scene.py. No other files.
+
+FILE CONTRACT
+- Define one function per scene: def scene_1(S, ctx): ... and end with SCENES = [scene_1, scene_2, ...] (exactly the given number, in order).
+- Before each function runs, Blender is reset to an EMPTY scene with render size, fps and frame range (0 .. ctx["duration"]-1) already set. Build everything the scene needs inside its function (scenes share nothing; helper functions at module level are fine, e.g. def mascot(S, loc): ... reused in many scenes).
+- ctx = {"duration": frames, "fps": 30, "width", "height", "words": [{"t": word, "s": startFrame, "e": endFrame}], "narasi": text, "index": i}. Frame 0 is the start of the scene.
+- Every scene MUST call S.camera(...). Every scene MUST light the set (S.world_hdri or S.world_color plus S.sun / S.area_light / S.point_light).
+- You may import math and use bpy directly for anything the kit lacks. Never use random, time, file paths, os, subprocess, network calls, or bpy.ops.render / saving files. For variety use S.rand(seed).
+- The wrapper adds narration audio, karaoke subtitles, a progress bar and transitions. Do NOT add subtitles or narration text.
+
+__FRAME__
+
+THE KIT (S). Units: meters, frames, degrees. Z is up; the ground is at z=0. Colors are RGB 0..1, or S.hex_color("#ff5a36").
+- Sky & light: S.world_hdri(query, strength=1.0, rotation=0) with a Poly Haven HDRI search phrase (English: "partly cloudy sky", "sunset", "night sky stars", "forest", "studio", "overcast"); S.world_color(rgb, strength); S.sun(energy=3, rotation=(elev_tilt, 0, heading), color); S.area_light(location, energy=500, size=4, color, look_at); S.point_light(location, energy=300, color); S.fog(density=0.01-0.04, color).
+- Materials: S.material(color, roughness=0.5, metallic=0, emission=None, emission_strength=0); S.texture_material(query, scale) from Poly Haven textures ("forest ground", "grass", "rocky ground", "sand", "mud", "wood planks", "brick", "concrete").
+- Objects: S.ground(size=100, mat, hills=0..2); S.prim(kind, location, scale, rotation, mat, name, bevel) with kind sphere|cube|cylinder|cone|torus|plane; S.group(name, [objects]) parents objects under an empty so they move together; S.text3d(text, location, size, extrude, mat) stands upright facing -Y; S.model(query, location, rotation, height) imports a Poly Haven model by English search phrase ("tree", "dead tree", "rock", "boulder", "fern", "shrub", "tree stump", "log", "wooden crate", "barrel", "lantern", "chair") and returns its root empty, scaled so its height is height meters; S.duplicate(obj, location, rotation, scale); S.scatter(obj, count, area=(xmin,xmax,ymin,ymax), seed, scale=(0.7,1.3), avoid=[(x,y,r)]) for forests/rock fields (hide the original by placing it inside the field or reuse it). Keep imported models modest: at most 4 different S.model queries per scene, scatter at most 40 copies.
+- Animation: S.key(obj, frame, location=, rotation=, scale=, interpolation="BEZIER"|"LINEAR"); S.pop_in(obj, frame, duration=10); S.bob(obj, start, end, amp, period); S.cut(obj, frame_show, frame_hide) for objects that appear or vanish at a cut; S.at(ctx["words"], "kata", fallbackFrame, nth=1) returns the start frame of a narration word.
+- Camera: S.camera([(frame, (x,y,z) position, (x,y,z) look_at[, lens_mm]), ...], lens=35, dof=(focus_obj, f_stop)). The camera interpolates smoothly between keys; to make a hard cut, add two keys one frame apart (frame c-1 old shot, frame c new shot) with interpolation handled by the kit.
+
+ART DIRECTION
+- Cinematic and readable on a phone: one clear subject per shot, strong silhouette, warm key light vs cool fill, a little fog for depth, a moving camera in every shot (slow push-in, orbit, crane). No static frames.
+- Cut camera angles on narration words (S.at). 1-3 camera shots per scene, each at least 2 s.
+- Characters/animals = cute low-poly mascots built from primitives (body, head, eyes as small dark spheres with a white highlight, legs as cylinders). Same mascot design and colors in every scene (write one helper function). Animate them: bob/breathe, head turn, walk (move + leg rotation), hop.
+- Optional one 3D headline per scene (1-3 words or a number) that pops in on its key word, emissive accent color, placed in the upper part of the frame and facing the camera.
+- Keep it light enough to render fast: no particle systems, no hair, no physics simulation, no subdivision levels above 2 on characters.
+
+CODE RULES
+- Deterministic and self-contained. Plain Python 3.11, bpy API of Blender 4.2+ (works on 5.x). It must run without errors; prefer kit functions over raw bpy.`;
+
 const CODE_SYSTEM_BASE = `You are a top-tier motion designer writing Remotion (v4, React 18, TypeScript) code for a fast, punchy explainer video in the style of premium "kinetic typography + UI cards" reels: quick cuts every 1.5-3 s, huge bold words popping in one by one, alternating dark / cream / orange backgrounds with a subtle grid, animated counters, progress bars, app windows, stat cards, icons in colored rounded squares, and constant purposeful motion.
 
 OUTPUT: exactly one ${FENCE}tsx code block containing the complete file src/generated/Scenes.tsx. No other files.
@@ -279,12 +324,12 @@ CODE RULES
 // `system` disimpan agar revisi memakai prompt sistem yang sama dengan saat kode pertama ditulis.
 // `cliCostUsd` = total_cost_usd terakhir dari Claude Code, untuk menghitung biaya panggilan berikutnya.
 // `mode` dipilih saat kode pertama ditulis, agar perbaikan dan revisi memakai cara yang sama.
-export type CodeSession = { messages: Anthropic.Beta.BetaMessageParam[]; cliSessionId?: string; system?: string; cliCostUsd?: number; mode?: AiMode };
+export type CodeSession = { messages: Anthropic.Beta.BetaMessageParam[]; cliSessionId?: string; system?: string; cliCostUsd?: number; mode?: AiMode; lang?: "tsx" | "python" };
 
 /** Mode sesi; sesi lama tanpa `mode` ditebak dari isinya. */
 const sessionMode = (s: CodeSession): AiMode => s.mode ?? (s.cliSessionId ? "langganan" : s.messages.length ? "api" : DEFAULT_MODE);
 
-function extractCode(content: Anthropic.Beta.BetaContentBlock[] | string): string {
+function extractCode(content: Anthropic.Beta.BetaContentBlock[] | string, lang: "tsx" | "python" = "tsx"): string {
   const text =
     typeof content === "string"
       ? content
@@ -292,7 +337,8 @@ function extractCode(content: Anthropic.Beta.BetaContentBlock[] | string): strin
           .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
           .map((b) => b.text)
           .join("\n");
-  const re = new RegExp(FENCE + "(?:tsx|typescript|ts|jsx)?\\s*\\n([\\s\\S]*?)" + FENCE, "g");
+  const langs = lang === "python" ? "python|py" : "tsx|typescript|ts|jsx";
+  const re = new RegExp(FENCE + `(?:${langs})?\\s*\\n([\\s\\S]*?)` + FENCE, "g");
   const blocks = [...text.matchAll(re)].map((m) => m[1]);
   if (!blocks.length) throw new Error("Claude tidak mengembalikan blok kode.");
   return blocks.sort((a, b) => b.length - a.length)[0].trim() + "\n";
@@ -313,7 +359,7 @@ async function ask(session: CodeSession, userText: string, langkah: Langkah, onU
     );
     onUsage?.(cliEntry(res, langkah, !first, session.cliCostUsd));
     if (typeof res.total_cost_usd === "number") session.cliCostUsd = res.total_cost_usd;
-    return extractCode(res.result ?? "");
+    return extractCode(res.result ?? "", session.lang);
   }
   session.messages.push({ role: "user", content: userText });
   const stream = api().beta.messages.stream({
@@ -331,7 +377,7 @@ async function ask(session: CodeSession, userText: string, langkah: Langkah, onU
   session.messages.push({ role: "assistant", content: msg.content });
   if (msg.stop_reason === "refusal") throw new Error("Claude menolak menulis kode untuk video ini.");
   if (msg.stop_reason === "max_tokens") throw new Error("Kode terpotong (max_tokens).");
-  return extractCode(msg.content);
+  return extractCode(msg.content, session.lang);
 }
 
 export async function writeSceneCode(
@@ -342,7 +388,10 @@ export async function writeSceneCode(
   onUsage?: OnUsage,
   mode: AiMode = DEFAULT_MODE,
 ): Promise<{ code: string; session: CodeSession }> {
-  const session: CodeSession = { messages: [], system: codeSystem(cfg), mode };
+  const blender = engineOf(cfg.gaya) === "blender";
+  const session: CodeSession = blender
+    ? { messages: [], system: blenderSystem(cfg), mode, lang: "python" }
+    : { messages: [], system: codeSystem(cfg), mode };
   const brief = plan.scenes
     .map((s, i) => {
       const timing = words[i]?.length ? `\n  Word start frames: ${words[i].map((w) => `${w.t}@${w.s}`).join(" ")}` : "";
@@ -351,7 +400,7 @@ export async function writeSceneCode(
     .join("\n\n");
   const code = await ask(
     session,
-    `Video title: ${plan.judul}\nNumber of scenes: ${plan.scenes.length}\n\n${brief}\n\nWrite src/generated/Scenes.tsx.`,
+    `Video title: ${plan.judul}\nNumber of scenes: ${plan.scenes.length}\n\n${brief}\n\n${blender ? "Write scene.py." : "Write src/generated/Scenes.tsx."}`,
     "kode",
     onUsage,
   );

@@ -1,0 +1,72 @@
+{
+ "id": "20261118-094826-semua-badak-jawa-di-dunia-tinggal-di-1-t",
+ "fps": 30,
+ "width": 1080,
+ "height": 1920,
+ "music": null,
+ "sfx": true,
+ "scenes": [
+  {
+   "narasi": "Semua badak jawa di dunia tinggal di satu tempat. Bahaya, kan?",
+   "durationInFrames": 199,
+   "audio": "jobs/20261118-094826-semua-badak-jawa-di-dunia-tinggal-di-1-t/s1.mp3",
+   "words": [
+    {
+     "t": "Semua",
+     "s": 3,
+     "e": 18
+    },
+    {
+     "t": "badak",
+     "s": 18,
+     "e": 26
+    },
+    {
+     "t": "jawa",
+     "s": 26,
+     "e": 36
+    },
+    {
+     "t": "di",
+     "s": 36,
+     "e": 40
+    },
+    {
+     "t": "dunia",
+     "s": 40,
+     "e": 53
+    },
+    {
+     "t": "tinggal",
+     "s": 53,
+     "e": 69
+    },
+    {
+     "t": "di",
+     "s": 69,
+     "e": 74
+    },
+    {
+     "t": "satu",
+     "s": 74,
+     "e": 84
+    },
+    {
+     "t": "tempat",
+     "s": 84,
+     "e": 97
+    },
+    {
+     "t": "Bahaya",
+     "s": 119,
+     "e": 142
+    },
+    {
+     "t": "kan",
+     "s": 152,
+     "e": 165
+    }
+   ]
+  }
+ ]
+}

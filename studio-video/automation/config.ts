@@ -1,7 +1,7 @@
 // Konfigurasi satu video (diisi dari form Studio atau default CLI).
 
 export type Rasio = "9:16" | "16:9";
-export type Gaya = "kinetic" | "kartun";
+export type Gaya = "kinetic" | "kartun" | "3d";
 
 export type VideoConfig = {
   topik: string; // gagasan/ide mentah dari pengguna
@@ -28,7 +28,12 @@ export const DEFAULT_CONFIG: VideoConfig = {
 export const GAYA_LABEL: Record<Gaya, string> = {
   kinetic: "Motion graphics / explainer kinetik (teks besar, kartu UI, angka berjalan, potongan cepat)",
   kartun: "Kartun 2D flat (karakter & benda SVG sederhana yang bergerak, tetap dengan teks kinetik)",
+  "3d": "3D (Blender): dunia 3D dengan kamera bergerak, dirender di laptop (lebih lama)",
 };
+
+/** Mesin render untuk gaya ini. Gaya 3D dibuat Blender di laptop render, sisanya Remotion. */
+export type Engine = "remotion" | "blender";
+export const engineOf = (gaya: Gaya): Engine => (gaya === "3d" ? "blender" : "remotion");
 
 export const SUARA: { id: string; label: string }[] = [
   { id: "id-ID-GadisNeural", label: "Gadis (perempuan)" },
@@ -54,7 +59,7 @@ export function normalizeConfig(c: Partial<VideoConfig>): VideoConfig {
     judul: d.judul?.trim() || undefined,
     durasi: Math.min(300, Math.max(15, Number(d.durasi) || 45)),
     rasio: d.rasio === "16:9" ? "16:9" : "9:16",
-    gaya: d.gaya === "kartun" ? "kartun" : "kinetic",
+    gaya: d.gaya === "kartun" || d.gaya === "3d" ? d.gaya : "kinetic",
     suara: SUARA.some((s) => s.id === d.suara) ? d.suara : DEFAULT_CONFIG.suara,
     catatan: d.catatan?.trim() || undefined,
   };

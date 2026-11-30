@@ -22,7 +22,8 @@ check_only = "--check" in argv
 only = next((int(a.split("=")[1]) for a in argv if a.startswith("--scene=")), None)
 scale_pct = int(os.environ.get("STUDIO_RES_PERCENT", "100"))
 max_frames = int(os.environ.get("STUDIO_MAX_FRAMES", "0"))
-samples = int(os.environ.get("STUDIO_SAMPLES", "32"))
+samples = int(os.environ.get("STUDIO_SAMPLES", "16"))
+raytrace = os.environ.get("STUDIO_RAYTRACE", "0") == "1"  # pantulan raytracing Eevee: lebih bagus, ~2x lebih lambat
 
 with open(job_path, encoding="utf-8") as f:
     job = json.load(f)
@@ -49,7 +50,7 @@ def setup(duration):
             continue
     ee = sc.eevee
     for attr, val in (("taa_render_samples", samples), ("use_gtao", True), ("use_bloom", True), ("use_ssr", True),
-                      ("use_shadows", True), ("use_raytracing", True)):
+                      ("use_shadows", True), ("use_raytracing", raytrace)):
         if hasattr(ee, attr):
             try:
                 setattr(ee, attr, val)

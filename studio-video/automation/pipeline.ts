@@ -259,19 +259,40 @@ export async function uploadJob(id: string, names: string[], r: Reporter): Promi
     if (!p.ready()) {
       results[p.name] = "GAGAL: belum dikonfigurasi (lihat README)";
       r.log(`${p.name}: belum dikonfigurasi`);
-      continue;
+    } else {
+      r.log(`Upload ke ${p.name}...`);
+      try {
+        results[p.name] = await p.upload(input);
+        r.log(`${p.name}: OK -> ${results[p.name]}`);
+      } catch (e) {
+        results[p.name] = `GAGAL: ${(e as Error).message}`;
+        r.log(`${p.name}: GAGAL - ${(e as Error).message}`);
+      }
     }
-    r.log(`Upload ke ${p.name}...`);
-    try {
-      results[p.name] = await p.upload(input);
-      r.log(`${p.name}: OK -> ${results[p.name]}`);
-    } catch (e) {
-      results[p.name] = `GAGAL: ${(e as Error).message}`;
-      r.log(`${p.name}: GAGAL - ${(e as Error).message}`);
-    }
+    logUpload(jobDir, { platform: p.name, result: results[p.name] });
   }
   fs.writeFileSync(resultsPath, JSON.stringify(results, null, 2));
   return results;
+}
+
+/** Satu percobaan upload. uploads.json hanya menyimpan hasil terakhir per platform; ini riwayat lengkap dengan waktu. */
+export type UploadEvent = { at: string; platform: string; result: string; ok: boolean; account?: string; privacy?: string };
+
+export function logUpload(jobDir: string, e: Omit<UploadEvent, "at" | "ok">): void {
+  const file = path.join(jobDir, "uploads-log.json");
+  const all = readJson<UploadEvent[]>(file, []);
+  all.push({ at: new Date().toISOString(), ok: !/^GAGAL/i.test(e.result), ...e });
+  fs.writeFileSync(file, JSON.stringify(all, null, 2));
+}
+
+/** Panjang video (detik) dari job.json, 0 kalau belum ada. */
+export function jobSeconds(id: string): number {
+  try {
+    const j = JSON.parse(fs.readFileSync(path.join(jobDirOf(id), "job.json"), "utf8"));
+    return j.scenes.reduce((a: number, s: { durationInFrames: number }) => a + s.durationInFrames, 0) / j.fps;
+  } catch {
+    return 0;
+  }
 }
 
 /* ---------------- Riwayat ---------------- */
@@ -285,6 +306,13 @@ export type JobSummary = {
   uploads: Record<string, string>;
   biaya: { usd: number; tokens: number; partial: boolean } | null; // null = video lama tanpa catatan biaya
 };
+
+/** Untuk dasbor Video & upload: ringkasan job ditambah durasi dan riwayat upload. */
+export type JobDetail = JobSummary & { durasi: number; uploadLog: UploadEvent[] };
+
+export function jobDetail(j: JobSummary): JobDetail {
+  return { ...j, durasi: jobSeconds(j.id), uploadLog: readJson<UploadEvent[]>(path.join(jobDirOf(j.id), "uploads-log.json"), []) };
+}
 
 const readJson = <T>(file: string, fallback: T): T => {
   try {

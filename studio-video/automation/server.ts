@@ -8,7 +8,7 @@ import path from "node:path";
 import { apiKeyReady, makeMasterPrompt, makePlan, MODE_LABEL, PlanSchema, type AiMode } from "./claude";
 import { DEFAULT_CONFIG, GAYA_LABEL, normalizeConfig, SUARA } from "./config";
 import { env, ROOT } from "./env";
-import { jobDirOf, jobOwner, listJobs, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, uploadJob, type Reporter, type Stage } from "./pipeline";
+import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, uploadJob, type Reporter, type Stage } from "./pipeline";
 import { appendLedger, cleanEntries, PRE_LANGKAH, thisMonth, type UsageEntry } from "./usage";
 import { clearCookie, sameOrigin, sessionCookie, sessionUser } from "./session";
 import { tiktokAuthorizeUrl, tiktokExchangeCode, tiktokKeys, tiktokProfile } from "./upload/tiktok";
@@ -182,6 +182,7 @@ const MIME: Record<string, string> = {
   ".json": "application/json; charset=utf-8",
   ".html": "text/html; charset=utf-8",
   ".jpg": "image/jpeg",
+  ".css": "text/css; charset=utf-8",
 };
 
 /** Kirim file dengan dukungan Range (agar video bisa di-seek di browser). */
@@ -268,15 +269,6 @@ function pullUrl(req: http.IncomingMessage, file: string): { url: string; done: 
 }
 
 /** Durasi video job dalam detik, dari job.json. */
-function jobSeconds(id: string): number {
-  try {
-    const j = JSON.parse(fs.readFileSync(path.join(jobDirOf(id), "job.json"), "utf8"));
-    return j.scenes.reduce((a: number, s: { durationInFrames: number }) => a + s.durationInFrames, 0) / j.fps;
-  } catch {
-    return 0;
-  }
-}
-
 /* ---------------- Mode Claude, pemakaian, dan batas ---------------- */
 
 // Video pemilik memakai langganan Claude-nya; video kreator memakai API key (dibayar per pemakaian).
@@ -443,13 +435,15 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   }
 
   if (m === "GET" && p === "/dasbor") return sendFile(req, res, path.join(WEB, "dasbor.html"));
+  if (m === "GET" && p === "/dasbor/video") return sendFile(req, res, path.join(WEB, "video.html"));
+  if (m === "GET" && p === "/dasbor.css") return sendFile(req, res, path.join(WEB, "dasbor.css"));
 
   // Dasbor: semua catatan token/biaya milik pengguna ini, plus ringkasan per video. Sumber sama dengan batas bulanan.
   if (m === "GET" && p === "/api/usage") {
     const entries = isOwner
       ? [...usageEntries(null, LOCAL_ID), ...(me.openId === LOCAL_ID ? [] : usageEntries(me.openId, me.openId))].sort((a, b) => a.at.localeCompare(b.at))
       : usageEntries(me.openId, me.openId);
-    const jobs = listJobs((o) => o === me.openId || (o === null && isOwner)).map((j) => ({ ...j, rinci: loadJob(j.id)?.biaya ?? null }));
+    const jobs = listJobs((o) => o === me.openId || (o === null && isOwner)).map((j) => ({ ...jobDetail(j), rinci: loadJob(j.id)?.biaya ?? null }));
     return json(res, 200, { month: thisMonth(), mode: MODE_LABEL[modeFor(me)], limitUsd: isOwner ? null : me.limitUsd, entries, jobs });
   }
 
@@ -583,6 +577,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       const save = (v: string) => {
         const all = fs.existsSync(resultsPath) ? JSON.parse(fs.readFileSync(resultsPath, "utf8")) : {};
         fs.writeFileSync(resultsPath, JSON.stringify({ ...all, TikTok: v }, null, 2));
+        logUpload(jobDirOf(id), { platform: "TikTok", result: v, account: info.username, privacy: opts.privacy });
       };
       try {
         r.log(`Posting ke TikTok @${info.username} (privasi: ${opts.privacy})...`);

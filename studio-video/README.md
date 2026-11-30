@@ -136,10 +136,12 @@ Pilih gaya **3D (Blender)** di form. Claude menulis `scene.py` (Python Blender) 
 laptop render menjalankan Blender tanpa tampilan (Eevee), mengambil langit, tekstur, dan model gratis CC0 dari Poly Haven
 (disimpan di `%USERPROFILE%\.studio-assets`), lalu Remotion menambahkan narasi, subtitle karaoke, dan progress bar.
 Kalau Blender error, pesannya dikirim ke Claude untuk diperbaiki, sama seperti gaya lain.
+Karakter dibuat dengan `S.mascot(...)` (badan, kepala, lengan, kaki bersendi). Sebelum render, runner membangun semua scene
+dan menolak skrip jika ada bagian maskot (atau benda yang di-`attach`) yang melayang; Claude lalu memperbaikinya.
 
 Di laptop render:
 1. Pasang Blender 4.2+ dari blender.org (donasi opsional). Worker mencarinya otomatis di `C:\Program Files\Blender Foundation`; kalau dipasang di tempat lain, isi `BLENDER_PATH=...\blender.exe` di `.env`.
 2. Laptop dengan 2 GPU (Intel + NVIDIA): Settings > System > Display > Graphics > tambah `blender.exe` > **High performance**, agar Eevee memakai NVIDIA. Log worker menampilkan `Blender: GPU ...`.
 3. Opsional di `.env`: `STUDIO_RES_PERCENT=67` (render lebih cepat, diperbesar lagi oleh Remotion), `STUDIO_SAMPLES=16` (bawaan; 32 lebih halus), `STUDIO_RAYTRACE=1` (pantulan lebih bagus, ~2x lebih lambat).
 
-Tes Blender tanpa Studio: `blender -b -P automation/blender/runner.py -- job.json scene.py out --check` (hanya membangun scene).
+Tes Blender tanpa Studio: `blender -b -P automation/blender/runner.py -- job.json scene.py out --check` (hanya membangun & mengecek scene). Contoh maskot: `automation/blender/test/scene_mascot.py`.

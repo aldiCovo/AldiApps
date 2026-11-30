@@ -75,11 +75,7 @@ def setup(duration):
     return sc
 
 
-gpu_logged = False
-t_all = time.time()
-for i, s in enumerate(job["scenes"]):
-    if only is not None and i != only:
-        continue
+def build(i, s):
     dur = s["durationInFrames"]
     sc = setup(dur)
     ctx = {"index": i, "duration": dur, "fps": job["fps"], "width": job["width"], "height": job["height"],
@@ -93,9 +89,26 @@ for i, s in enumerate(job["scenes"]):
     if sc.camera is None:
         print(f"STUDIO_ERROR scene {i + 1}: tidak ada kamera (panggil S.camera(...)).", flush=True)
         raise SystemExit(1)
-    print(f"STUDIO_BUILT {i + 1} {time.time() - t0:.1f}s objects={len(bpy.data.objects)}", flush=True)
-    if check_only:
-        continue
+    return sc, dur, time.time() - t0
+
+
+# Tahap 1: bangun & cek semua scene dulu (cepat), agar kesalahan ketahuan sebelum render yang lama.
+todo = [(i, s) for i, s in enumerate(job["scenes"]) if only is None or i == only]
+for i, s in todo:
+    sc, dur, took = build(i, s)
+    problems = S.check_mascots(sorted({0, dur // 2, max(0, dur - 1)}))
+    if problems:
+        print(f"STUDIO_ERROR scene {i + 1}: bagian karakter tidak menempel. Perbaiki posisi/attach agar menancap:\n- "
+              + "\n- ".join(problems), flush=True)
+        raise SystemExit(1)
+    print(f"STUDIO_BUILT {i + 1} {took:.1f}s objects={len(bpy.data.objects)}", flush=True)
+if check_only:
+    raise SystemExit(0)
+
+gpu_logged = False
+t_all = time.time()
+for i, s in todo:
+    sc, dur, _ = build(i, s)
     end = dur - 1 if not max_frames else min(dur - 1, max_frames - 1)
     sc.frame_end = end
     folder = os.path.join(out_dir, f"s{i + 1}")

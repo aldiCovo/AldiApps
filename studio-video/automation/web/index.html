@@ -768,8 +768,8 @@ async function openJob(id, scroll) {
   $("#resTitle").textContent = j.plan ? j.plan.judul : id;
   renderBiaya(j.biaya);
   $("#result").classList.toggle("landscape", (j.config && j.config.rasio) === "16:9");
-  if (j.hasVideo) { $("#video").src = base + "video.mp4?t=" + Date.now(); }
-  else { $("#video").removeAttribute("src"); $("#video").load(); }
+  if (j.hasVideo) { const t = Date.now(); $("#video").poster = base + "poster.jpg?t=" + t; $("#video").preload = "metadata"; $("#video").src = base + "video.mp4?t=" + t; }
+  else { $("#video").removeAttribute("poster"); $("#video").removeAttribute("src"); $("#video").load(); }
   $("#dlVideo").href = base + "video.mp4?download"; $("#dlSrt").href = base + "subtitles.srt?download"; $("#dlSb").href = base + "storyboard.json?download";
   $("#dlSrt").classList.toggle("hidden", !j.hasSrt); $("#dlSb").classList.toggle("hidden", !j.hasSrt);
   $("#rerenderBtn").classList.toggle("hidden", !j.canRerender);

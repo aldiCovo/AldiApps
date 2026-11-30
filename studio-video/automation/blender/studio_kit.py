@@ -514,3 +514,194 @@ class _Rand:
 
 def rand(seed):
     return _Rand(seed)
+
+
+# ---------------------------------------------------------------- bentuk organik & props (v2)
+
+def blob(parts, mat=None, name="Blob", resolution=0.06, location=(0, 0, 0)):
+    """Bentuk organik halus dari gumpalan yang menyatu (metaball): badan + kepala hewan, awan, tetesan madu.
+    parts = [((x,y,z) relatif, radius), ...] atau ((x,y,z), (sx,sy,sz)) untuk elipsoid. Bagian yang berdekatan menyatu mulus."""
+    mb = bpy.data.metaballs.new(name)
+    mb.resolution = resolution
+    mb.render_resolution = resolution * 0.6
+    mb.threshold = 0.6
+    for p in parts:
+        loc, size = p[0], p[1]
+        if isinstance(size, (int, float)):
+            el = mb.elements.new(type="BALL")
+            el.radius = size * 1.6
+        else:
+            el = mb.elements.new(type="ELLIPSOID")
+            el.radius = max(size) * 1.6
+            m = max(size)
+            el.size_x, el.size_y, el.size_z = (s / m * el.radius * 0.62 for s in size)
+        el.co = loc
+        el.stiffness = 2.0
+    obj = bpy.data.objects.new(name, mb)
+    obj.location = location
+    bpy.context.collection.objects.link(obj)
+    if mat:
+        mb.materials.append(mat)
+    return obj
+
+
+def tube(points, radius=0.05, mat=None, name="Tube", taper=None, smooth=True):
+    """Tabung lentur mengikuti titik-titik (kaki, lengan, antena, batang bunga, akar, kabel).
+    points = [(x,y,z), ...] minimal 2 titik. taper = (r_awal, r_akhir) untuk ujung mengecil."""
+    cu = bpy.data.curves.new(name, "CURVE")
+    cu.dimensions = "3D"
+    cu.bevel_depth = radius
+    cu.bevel_resolution = 6
+    cu.use_fill_caps = True
+    sp = cu.splines.new("BEZIER" if smooth else "POLY")
+    if smooth:
+        sp.bezier_points.add(len(points) - 1)
+        for bp, pt in zip(sp.bezier_points, points):
+            bp.co = pt
+            bp.handle_left_type = bp.handle_right_type = "AUTO"
+        if taper:
+            n = len(points) - 1
+            for k, bp in enumerate(sp.bezier_points):
+                bp.radius = (taper[0] + (taper[1] - taper[0]) * k / max(n, 1)) / radius
+    else:
+        sp.points.add(len(points) - 1)
+        for bp, pt in zip(sp.points, points):
+            bp.co = (*pt, 1)
+    obj = bpy.data.objects.new(name, cu)
+    bpy.context.collection.objects.link(obj)
+    if mat:
+        cu.materials.append(mat)
+    return obj
+
+
+def lathe(profile, mat=None, name="Lathe", location=(0, 0, 0), segments=64):
+    """Benda bulat-putar dari profil [(radius, z), ...] dari bawah ke atas: toples, gelas, mangkuk, vas, pot,
+    botol, jamur, batang pohon, lampu. Contoh toples: [(0,0),(0.5,0),(0.55,0.1),(0.55,0.9),(0.4,1.0),(0.4,1.1),(0,1.1)]."""
+    verts, faces = [], []
+    n = len(profile)
+    for i in range(segments):
+        a = 2 * math.pi * i / segments
+        for r, z in profile:
+            verts.append((r * math.cos(a), r * math.sin(a), z))
+    for i in range(segments):
+        j = (i + 1) % segments
+        for k in range(n - 1):
+            faces.append((i * n + k, j * n + k, j * n + k + 1, i * n + k + 1))
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.validate()
+    obj = bpy.data.objects.new(name, me)
+    obj.location = location
+    bpy.context.collection.objects.link(obj)
+    for poly in me.polygons:
+        poly.use_smooth = True
+    m = obj.modifiers.new("Weld", "WELD")
+    m.merge_threshold = 1e-4
+    _apply_mat(obj, mat)
+    return obj
+
+
+def polygon(n=6, radius=1.0, start_deg=90):
+    """Titik-titik segi-n beraturan (untuk shape): 6 = heksagon sarang lebah, 5 = segilima."""
+    return [(radius * math.cos(math.radians(start_deg + 360 * i / n)), radius * math.sin(math.radians(start_deg + 360 * i / n))) for i in range(n)]
+
+
+def star(points=5, outer=1.0, inner=0.45):
+    pts = []
+    for i in range(points * 2):
+        r = outer if i % 2 == 0 else inner
+        a = math.radians(90 + 180 * i / points)
+        pts.append((r * math.cos(a), r * math.sin(a)))
+    return pts
+
+
+def shape(points2d, depth=0.2, bevel=0.03, mat=None, name="Shape", location=(0, 0, 0), rotation=(0, 0, 0)):
+    """Bentuk 2D (titik (x,y)) yang ditebalkan dengan tepi membulat: heksagon, daun, hati, bintang, perisai, ikon.
+    Berbaring di bidang XY; putar rotation=(90,0,0) agar berdiri menghadap -Y."""
+    cu = bpy.data.curves.new(name, "CURVE")
+    cu.dimensions = "2D"
+    cu.fill_mode = "BOTH"
+    cu.extrude = depth / 2
+    cu.bevel_depth = bevel
+    cu.bevel_resolution = 4
+    sp = cu.splines.new("POLY")
+    sp.points.add(len(points2d) - 1)
+    for p, (x, y) in zip(sp.points, points2d):
+        p.co = (x, y, 0, 1)
+    sp.use_cyclic_u = True
+    obj = bpy.data.objects.new(name, cu)
+    obj.location = location
+    obj.rotation_euler = [math.radians(a) for a in rotation]
+    bpy.context.collection.objects.link(obj)
+    if mat:
+        cu.materials.append(mat)
+    return obj
+
+
+def smooth(obj, levels=2):
+    """Haluskan mesh (subdivision) - untuk badan karakter dari prim agar tidak bersudut."""
+    m = obj.modifiers.new("Smooth", "SUBSURF")
+    m.levels = m.render_levels = min(levels, 2)
+    return obj
+
+
+def outline(obj, thickness=0.02, color=(0.02, 0.015, 0.01)):
+    """Garis tepi kartun (inverted hull) di sekeliling objek mesh/metaball - membuat karakter lebih 'kartun 3D'."""
+    if obj.type not in ("MESH", "CURVE", "FONT", "META"):
+        return obj
+    mat = bpy.data.materials.get("_Outline")
+    if mat is None:
+        mat = bpy.data.materials.new("_Outline")
+        mat.use_nodes = True
+        p = mat.node_tree.nodes.get("Principled BSDF")
+        p.inputs["Base Color"].default_value = (*color, 1)
+        p.inputs["Roughness"].default_value = 1.0
+        mat.use_backface_culling = True
+    if obj.type == "META":
+        return obj  # metaball tidak mendukung modifier; pakai warna kontras saja
+    obj.data.materials.append(mat)
+    sol = obj.modifiers.new("Outline", "SOLIDIFY")
+    sol.thickness = thickness
+    sol.offset = 1
+    sol.use_flip_normals = True
+    sol.material_offset = len(obj.data.materials) - 1
+    return obj
+
+
+def eyes(parent_loc, spacing=0.18, size=0.08, forward=(0, -1, 0), up=0.05, name="Eye"):
+    """Sepasang mata kartun (putih + pupil + kilau) di depan titik kepala. forward = arah wajah menghadap."""
+    fx, fy, fz = forward
+    side = Vector((fy, -fx, 0)).normalized() if (fx or fy) else Vector((1, 0, 0))
+    base = Vector(parent_loc) + Vector(forward) * 0.0 + Vector((0, 0, up))
+    white = material((0.95, 0.95, 0.95), 0.3, name="EyeWhite")
+    black = material((0.01, 0.01, 0.01), 0.2, name="Pupil")
+    shine = material((1, 1, 1), 0.1, emission=(1, 1, 1), emission_strength=3, name="Shine")
+    out = []
+    for s in (-1, 1):
+        c = base + side * (s * spacing / 2)
+        w = prim("sphere", tuple(c), (size, size, size), mat=white, name=name)
+        pupil = prim("sphere", tuple(c + Vector(forward) * size * 0.55), (size * 0.6,) * 3, mat=black, name=name + "P")
+        hl = prim("sphere", tuple(c + Vector(forward) * size * 0.95 + Vector((0, 0, size * 0.3)) + side * size * 0.2), (size * 0.18,) * 3, mat=shine, name=name + "H")
+        out += [w, pupil, hl]
+    return out
+
+
+def title(cam, text, frame=0, color="#ffd23f", y=0.28, width=0.82, distance=6.0, emission=1.5, extrude=0.06, duration=8):
+    """Judul 3D yang SELALU terbaca dan tidak terpotong: menempel di depan kamera (ikut bergerak), diskalakan otomatis
+    selebar `width` x lebar frame, di posisi vertikal y (-0.5 bawah .. 0.5 atas; 0.28 = sepertiga atas). Muncul dengan pop di frame."""
+    sc = bpy.context.scene
+    cd = cam.data
+    aspect = sc.render.resolution_x / sc.render.resolution_y
+    big = cd.sensor_width / cd.lens * distance  # ukuran sisi terpanjang frame pada jarak ini
+    vis_w, vis_h = (big, big / aspect) if aspect >= 1 else (big * aspect, big)
+    mat = material(hex_color(color), 0.35, emission=hex_color(color), emission_strength=emission, name="Title")
+    t = text3d(text, (0, 0, 0), size=1.0, extrude=extrude, mat=mat, rotation=(0, 0, 0))
+    bpy.context.view_layer.update()
+    w, h = max(t.dimensions.x, 1e-3), max(t.dimensions.y, 1e-3)
+    s = min(vis_w * width / w, vis_h * 0.16 / h)
+    t.parent = cam
+    t.location = (0, vis_h * y, -distance)
+    t.rotation_euler = (0, 0, 0)
+    t.scale = (s, s, s)
+    pop_in(t, frame, duration, to_scale=(s, s, s))
+    return t

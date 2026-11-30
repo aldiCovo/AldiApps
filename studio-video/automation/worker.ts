@@ -92,9 +92,9 @@ async function uploadVideo(renderId: string, file: string) {
         retries = 0;
         process.stdout.write(`\r  Upload ${((offset / size) * 100).toFixed(0)}%   `);
       } catch (e) {
-        if ((e as Error).message.includes("tidak lagi mengenali") || ++retries > 5) throw e;
+        if ((e as Error).message.includes("tidak lagi mengenali") || ++retries > 12) throw e;
         log(`Upload terputus (${(e as Error).message}), coba lagi...`);
-        await sleep(3000 * retries);
+        await sleep(Math.min(60_000, 5000 * retries)); // internet lambat: tunggu makin lama, total ~8 menit
       }
     }
     process.stdout.write("\n");

@@ -15,6 +15,7 @@ import { tiktokAuthorizeUrl, tiktokExchangeCode, tiktokKeys, tiktokProfile } fro
 import { checkPost, creatorInfo, directPost, NeedsLogin, parsePostOptions, userAccessToken, waitPublish, type CreatorInfo } from "./upload/tiktok-post";
 import { createInvite, DATA_DIR, getUser, inviteUsable, listInvites, listUsers, newUser, normalizeCode, owner, publicUser, revokeInvite, saveUser, takeInvite, updateUser, type User } from "./users";
 import { viaAccess } from "./access";
+import { posterFor } from "./poster";
 import { appendChunk, checkWorkerAuth, claimNext, complete, fail, isNeededFile, reportProgress, workerStatus } from "./queue";
 
 const PORT = Number(process.env.STUDIO_PORT ?? 4321);
@@ -466,6 +467,14 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const id = safeId(decodeURIComponent(mm[1]));
     const j = id && mine(id) ? loadJob(id) : null;
     return j ? json(res, 200, j) : json(res, 404, { error: "Job tidak ditemukan" });
+  }
+
+  mm = p.match(/^\/media\/([^/]+)\/poster\.jpg$/);
+  if (m === "GET" && mm) {
+    const id = safeId(decodeURIComponent(mm[1]));
+    if (!id || !mine(id)) return json(res, 404, { error: "File tidak ditemukan" });
+    const poster = await posterFor(jobDirOf(id));
+    return poster ? sendFile(req, res, poster) : json(res, 404, { error: "Sampul belum ada" });
   }
 
   mm = p.match(/^\/media\/([^/]+)\/(video\.mp4|subtitles\.srt|storyboard\.json)$/);

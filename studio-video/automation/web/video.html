@@ -405,7 +405,7 @@ function renderTable(list) {
   $("#vids").innerHTML = rows.length ? rows.map((v) => {
     const [cls, label] = STATUS_PILL[v.status];
     const pv = v.hasVideo
-      ? `<span class="pv ${v.rasio === "16:9" ? "h" : ""}"><video muted playsinline loop preload="none" data-src="/media/${encodeURIComponent(v.id)}/video.mp4#t=1"></video></span>`
+      ? `<span class="pv ${v.rasio === "16:9" ? "h" : ""}"><video muted playsinline loop preload="none" poster="/media/${encodeURIComponent(v.id)}/poster.jpg" data-src="/media/${encodeURIComponent(v.id)}/video.mp4#t=1"></video></span>`
       : `<span class="pv no ${v.rasio === "16:9" ? "h" : ""}">${play}</span>`;
     const info = [v.rasio, durasi(v.durasi)].filter(Boolean).join(" · ");
     const tgl = new Date(v.created).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" });

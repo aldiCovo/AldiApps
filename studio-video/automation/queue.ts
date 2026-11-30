@@ -19,11 +19,16 @@ type RenderItem = {
   worker: string | null;
   lastSeen: number;
   claimedAt: number;
+  prevWorker?: string | null; // worker terakhir sebelum dikembalikan ke antrean (boleh menyambung lagi)
   reporter: Reporter;
   finish: (error: string | null) => void;
 };
 
-const STALE_MS = 90_000; // worker diam lebih dari ini -> pekerjaan dikembalikan ke antrean
+// Worker diam lebih dari ini -> pekerjaan dikembalikan ke antrean. Render 3D berjalan lama dan tetap
+// jalan di laptop walau internet putus, jadi diberi kelonggaran lebih panjang.
+const STALE_MS = 90_000;
+const STALE_BLENDER_MS = 10 * 60_000;
+const staleMs = (it: RenderItem) => (it.job.engine === "blender" ? STALE_BLENDER_MS : STALE_MS);
 const items = new Map<string, RenderItem>();
 const workers = new Map<string, number>(); // nama -> terakhir terlihat
 
@@ -51,9 +56,10 @@ export function workerStatus() {
 function requeueStale() {
   const now = Date.now();
   for (const it of items.values()) {
-    if (it.status === "claimed" && now - it.lastSeen > STALE_MS) {
+    if (it.status === "claimed" && now - it.lastSeen > staleMs(it)) {
       it.reporter.log(`Laptop render "${it.worker}" tidak merespons, pekerjaan dikembalikan ke antrean.`);
       it.status = "waiting";
+      it.prevWorker = it.worker;
       it.worker = null;
       fs.rmSync(it.partFile, { force: true });
     }
@@ -107,13 +113,21 @@ export function claimNext(worker: string) {
   it.worker = worker;
   it.lastSeen = Date.now();
   it.claimedAt = Date.now();
+  it.prevWorker = null;
   it.reporter.log(`Laptop render "${worker}" mulai merender.`);
   return { renderId: it.renderId, jobId: it.jobId, job: it.job, code: it.code, files: neededFiles(it.job) };
 }
 
 const get = (renderId: string, worker: string) => {
   const it = items.get(renderId);
-  if (!it || it.worker !== worker) return null;
+  if (!it) return null;
+  if (it.status === "waiting" && it.prevWorker === worker && !it.worker) {
+    // Laptop yang sama tersambung lagi sebelum ada yang mengambil ulang: lanjutkan render-nya.
+    it.status = "claimed";
+    it.worker = worker;
+    it.reporter.log(`Laptop render "${worker}" tersambung lagi, render dilanjutkan.`);
+  }
+  if (it.worker !== worker) return null;
   it.lastSeen = Date.now();
   workers.set(worker, Date.now());
   return it;

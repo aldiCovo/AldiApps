@@ -1,0 +1,476 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Video &amp; upload · Aldi Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/dasbor.css">
+<style>
+  /* Tambahan khusus Video & upload. Warna status memakai palet seri yang sama dengan Token & biaya. */
+  :root { --st-up: #1baf7a; --st-siap: #2a78d6; --st-proses: #eda100;
+    --p-tiktok: #111; --p-youtube: #e62117; --p-instagram: #c13584; --p-facebook: #1877f2; }
+
+  /* Alur: dibuat -> jadi -> diupload */
+  .flow { display: grid; gap: 12px; }
+  .flow .st { display: grid; grid-template-columns: 34px 1fr auto; gap: 12px; align-items: center; }
+  .flow .st i { width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+  .flow .st i svg { width: 17px; height: 17px; }
+  .flow .st .nm { font-weight: 500; font-size: 14px; }
+  .flow .st .nm small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+  .flow .st .v { font: 600 22px/1 var(--display); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  .flow .bar { grid-column: 2 / 4; height: 8px; border-radius: 6px; background: rgba(28,20,70,0.06); overflow: hidden; margin-top: -4px; }
+  .flow .bar b { display: block; height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, #7b4dff, #b18cff); transition: width .9s var(--ease); }
+
+  /* Upload terakhir */
+  .feed { display: grid; gap: 2px; }
+  .feed .ev { display: grid; grid-template-columns: 30px 1fr auto; gap: 12px; align-items: center; padding: 9px 8px; margin: 0 -8px; border-radius: 12px; text-decoration: none; transition: background .15s; }
+  .feed a.ev:hover { background: rgba(123,77,255,0.06); }
+  .feed .ev .t { min-width: 0; font-size: 13.5px; }
+  .feed .ev .t b { font-weight: 500; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .feed .ev .t small { color: var(--muted); font-size: 12px; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .feed .ev .w { color: var(--muted); font-size: 12px; white-space: nowrap; text-align: right; }
+  .feed .ev .w.bad { color: var(--bad); }
+  .feed .up:hover { transform: none; }
+
+  /* Saring + cari */
+  .filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 12px; }
+  .filters .seg button .c { margin-left: 6px; font-size: 11.5px; opacity: .7; font-variant-numeric: tabular-nums; }
+  .search { position: relative; margin-left: auto; }
+  .search input { border: 0; border-radius: 999px; padding: 9px 14px 9px 36px; width: 230px; max-width: 100%; background: rgba(255,255,255,0.75); box-shadow: inset 0 1px 0 #fff, inset 0 0 0 1px var(--line); font-size: 13.5px; outline: none; transition: box-shadow .2s; }
+  .search input:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+  .search svg { position: absolute; left: 12px; top: 50%; width: 16px; height: 16px; transform: translateY(-50%); color: var(--muted); }
+
+  /* Pratinjau video kecil di tabel */
+  .vt .pv { flex: none; position: relative; width: 36px; height: 64px; border-radius: 9px; overflow: hidden; background: linear-gradient(160deg, #8b5dff, #ff8fb1); box-shadow: 0 8px 18px -10px rgba(28,20,70,0.5); }
+  .vt .pv.h { width: 64px; height: 36px; }
+  .vt .pv video { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .vt .pv.no { background: rgba(28,20,70,0.07); display: grid; place-items: center; color: var(--muted); box-shadow: none; }
+  .vt .pv.no svg { width: 16px; height: 16px; }
+  .vt .tx { min-width: 0; }
+  .vt .tx small { display: block; color: var(--muted); font-size: 12px; margin-top: 2px; }
+  .pill.siap { background: #e3eefc; color: #1f5fae; }
+  .pill.proses { background: #fdf1d8; color: #8a5a00; }
+  .pill.fail { background: #fdebe7; color: var(--bad); }
+  .pill i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  a.up { text-decoration: none; }
+  td .ups { flex-wrap: nowrap; }
+  .up .tt { max-width: 280px; white-space: normal; width: max-content; }
+  .up .tt small { display: block; opacity: .7; margin-top: 2px; }
+
+  .hb .top .nm .pi { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; background: rgba(28,20,70,0.06); }
+  .hb .top .nm .pi svg { width: 13px; height: 13px; }
+
+  .m-date { display: none; }
+  @media (max-width: 760px) {
+    /* Tabel jadi kartu: judul di atas, status + ikon upload di bawah, biaya di kanan. */
+    #vidTbl thead { display: none; }
+    #vidTbl tr.go { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px 12px; padding: 14px 12px; border-bottom: 1px solid var(--line); }
+    #vidTbl tr.go:last-child { border-bottom: 0; }
+    #vidTbl tr.go td { padding: 0; border: 0; }
+    #vidTbl td.c-vid { grid-column: 1 / 3; }
+    #vidTbl td.c-date { display: none; }
+    #vidTbl td.c-st { grid-column: 1; }
+    #vidTbl td.c-up { grid-column: 1; }
+    #vidTbl td.c-usd { grid-column: 2; grid-row: 2 / 4; align-self: center; }
+    .m-date { display: inline; }
+    .vt { min-width: 0; }
+    .search { margin-left: 0; width: 100%; }
+    .search input { width: 100%; }
+    .filters .seg { max-width: 100%; }
+  }
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="app">
+  <aside>
+    <a class="brand" href="/"><svg viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" fill="#1c1446"/><text x="512" y="610" text-anchor="middle" font-family="Inter, Helvetica, sans-serif" font-weight="600" font-size="400" letter-spacing="-20" fill="#f3f3f8">AB</text><path d="M220 690 L220 750 L272 720 Z" fill="#7b4dff"/></svg> Aldi Studio</a>
+    <nav class="side-nav">
+      <a href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 9l1.5-4.2h14.3L20 9M9.5 5l-1.5 4M15 5l-1.5 4"/></svg>Studio</a>
+      <a href="/dasbor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Token &amp; biaya</a>
+      <a href="/dasbor/video" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/></svg>Video &amp; upload</a>
+    </nav>
+  </aside>
+
+  <main>
+    <div class="head">
+      <div>
+        <h1>Video &amp; upload</h1>
+        <p id="headSub">Video yang Anda buat, ke mana diupload, dan biayanya.</p>
+      </div>
+      <div class="tools">
+        <div class="seg" id="period" role="tablist" aria-label="Periode">
+          <button data-p="bulan" class="on">Bulan ini</button>
+          <button data-p="lalu">Bulan lalu</button>
+          <button data-p="30">30 hari</button>
+          <button data-p="semua">Semua</button>
+        </div>
+        <button class="btn" id="csv" title="Unduh daftar video periode ini sebagai CSV"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>CSV</button>
+      </div>
+    </div>
+
+    <div class="err hidden" id="err"></div>
+
+    <section class="kpis">
+      <div class="card kpi hero"><div class="lbl"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/></svg></i>Video dibuat</div><div class="val" id="kDibuat"><span class="skel" style="display:block;height:34px;width:40%"></span></div><div class="foot" id="kDibuatFoot">&nbsp;</div><div class="meter"><b id="kMeter" style="width:0"></b></div></div>
+      <div class="card kpi"><div class="lbl"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4M7 9l5-5 5 5M5 20h14"/></svg></i>Terupload</div><div class="val" id="kUp">–</div><div class="foot" id="kUpFoot">&nbsp;</div></div>
+      <div class="card kpi"><div class="lbl"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.5 2"/></svg></i>Siap diupload</div><div class="val" id="kSiap">–</div><div class="foot" id="kSiapFoot">&nbsp;</div></div>
+      <div class="card kpi"><div class="lbl"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 9v4M12 17h.01M10.3 3.9L2.4 18a2 2 0 0 0 1.7 3h15.8a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></i>Upload gagal</div><div class="val" id="kGagal">–</div><div class="foot" id="kGagalFoot">&nbsp;</div></div>
+      <div class="card kpi"><div class="lbl"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3v18M16.5 7.5c-.8-1.3-2.4-2-4.5-2-2.7 0-4.5 1.3-4.5 3.2 0 4.6 9.5 2.1 9.5 6.8 0 2-1.9 3.4-5 3.4-2.3 0-4.1-.8-5-2.3"/></svg></i>Biaya per video</div><div class="val" id="kBiaya">–</div><div class="foot" id="kBiayaFoot">&nbsp;</div></div>
+    </section>
+
+    <section class="grid2">
+      <div class="card">
+        <div class="card-head"><div><h2 id="dailyTitle">Video per hari</h2><p class="sub">Menurut tanggal dibuat dan status uploadnya sekarang.</p></div><button class="link r" id="tblToggle">Lihat tabel</button></div>
+        <div class="chart" id="daily"><div class="skel" style="height:240px"></div></div>
+        <div class="legend" id="legend"></div>
+        <div class="tbl-wrap hidden" id="dailyTbl"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><h2>Per platform</h2><p class="sub">Berapa video yang sudah tayang di tiap platform.</p></div></div>
+        <div class="hbars" id="plats"></div>
+      </div>
+    </section>
+
+    <section class="grid2b">
+      <div class="card">
+        <div class="card-head"><div><h2>Dari ide sampai tayang</h2><p class="sub">Berapa video yang sampai ke tiap tahap.</p></div></div>
+        <div class="flow" id="flow"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><h2>Upload terakhir</h2><p class="sub">Semua percobaan upload, termasuk yang gagal.</p></div></div>
+        <div class="feed" id="feed"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><div><h2>Semua video</h2><p class="sub">Klik baris untuk membuka video di Studio. Klik ikon platform untuk membuka postingannya.</p></div><span class="r sub" id="vidCount"></span></div>
+      <div class="filters">
+        <div class="seg" id="filter" role="tablist" aria-label="Saring status">
+          <button data-f="semua" class="on">Semua<span class="c"></span></button>
+          <button data-f="up">Terupload<span class="c"></span></button>
+          <button data-f="siap">Siap diupload<span class="c"></span></button>
+          <button data-f="gagal">Ada yang gagal<span class="c"></span></button>
+          <button data-f="proses">Belum jadi<span class="c"></span></button>
+        </div>
+        <label class="search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg><input id="q" type="search" placeholder="Cari judul video" aria-label="Cari judul video"></label>
+      </div>
+      <div class="tbl-wrap"><table id="vidTbl">
+        <thead><tr><th data-k="judul">Video<span class="ar"></span></th><th data-k="created">Dibuat<span class="ar"></span></th><th>Status</th><th>Upload</th><th class="n" data-k="usd">Biaya<span class="ar"></span></th></tr></thead>
+        <tbody id="vids"></tbody>
+      </table></div>
+    </section>
+  </main>
+</div>
+
+<div class="tip" id="tip"></div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const PLAT = [["TikTok", `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16.6 5.82A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5 2.6 2.6 0 0 1 0-5.2c.27 0 .53.04.77.12V9.66a5.7 5.7 0 0 0-.77-.05 5.69 5.69 0 1 0 5.69 5.69V9.01a7.35 7.35 0 0 0 4.3 1.38V7.3a4.3 4.3 0 0 1-3.25-1.48z"/></svg>`], ["YouTube", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="4"/><path d="M10 9.3v5.4l4.6-2.7z" fill="currentColor"/></svg>`], ["Instagram", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r=".8" fill="currentColor"/></svg>`], ["Facebook", `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 21v-7.5h2.6l.4-3H14V8.7c0-.9.3-1.5 1.6-1.5H17V4.6c-.3 0-1.2-.1-2.3-.1-2.3 0-3.8 1.4-3.8 3.9v2.1H8.3v3H11V21"/></svg>`]];
+// Status video, urutan tumpukan grafik dari bawah ke atas.
+const STATUS = [["up", "Terupload", "--st-up"], ["siap", "Siap diupload", "--st-siap"], ["proses", "Belum jadi", "--st-proses"]];
+const PRIV = { PUBLIC_TO_EVERYONE: "Publik", MUTUAL_FOLLOW_FRIENDS: "Teman", FOLLOWER_OF_CREATOR: "Pengikut", SELF_ONLY: "Hanya saya" };
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const usd = (v) => "$" + (v > 0 && v < 0.01 ? v.toFixed(4) : v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+const num = (v) => v.toLocaleString("id-ID");
+const pct = (a, b) => b ? Math.round(a / b * 100) : 0;
+const durasi = (s) => !s ? "" : s < 60 ? Math.round(s) + " dtk" : Math.floor(s / 60) + ":" + String(Math.round(s % 60)).padStart(2, "0");
+// Semua tanggal memakai WIB (UTC+7), sama dengan dasbor Token & biaya.
+const wib = (iso) => new Date(Date.parse(iso) + 7 * 3600e3).toISOString();
+const dayOf = (iso) => wib(iso).slice(0, 10);
+const monthOf = (iso) => wib(iso).slice(0, 7);
+const fmtDay = (d) => new Date(d + "T00:00:00Z").toLocaleDateString("id-ID", { day: "numeric", month: "short", timeZone: "UTC" });
+const fmtMonth = (m) => new Date(m + "-01T00:00:00Z").toLocaleDateString("id-ID", { month: "long", year: "numeric", timeZone: "UTC" });
+const fmtWhen = (iso) => new Date(iso).toLocaleString("id-ID", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" });
+const ago = (iso) => {
+  const m = Math.round((Date.now() - Date.parse(iso)) / 60000);
+  if (m < 1) return "baru saja"; if (m < 60) return m + " mnt lalu";
+  const h = Math.round(m / 60); if (h < 24) return h + " jam lalu";
+  const d = Math.round(h / 24); return d < 7 ? d + " hari lalu" : fmtDay(dayOf(iso));
+};
+const isFail = (v) => /^GAGAL/i.test(String(v));
+const reason = (v) => String(v).replace(/^GAGAL:\s*/i, "");
+
+let data = null, videos = [], period = "bulan", filter = "semua", q = "", sortK = "created", sortDir = -1;
+
+function range() {
+  const now = wib(new Date().toISOString());
+  const m = now.slice(0, 7);
+  if (period === "bulan") return { test: (iso) => monthOf(iso) === m, label: fmtMonth(m), from: m + "-01", to: now.slice(0, 10) };
+  if (period === "lalu") {
+    const d = new Date(m + "-01T00:00:00Z"); d.setUTCMonth(d.getUTCMonth() - 1);
+    const lm = d.toISOString().slice(0, 7);
+    const last = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).toISOString().slice(0, 10);
+    return { test: (iso) => monthOf(iso) === lm, label: fmtMonth(lm), from: lm + "-01", to: last };
+  }
+  if (period === "30") {
+    const from = new Date(Date.parse(now.slice(0, 10)) - 29 * 864e5).toISOString().slice(0, 10);
+    return { test: (iso) => dayOf(iso) >= from, label: "30 hari terakhir", from, to: now.slice(0, 10) };
+  }
+  const first = videos.length ? videos.reduce((a, v) => v.created < a ? v.created : a, videos[0].created) : new Date().toISOString();
+  return { test: () => true, label: "Semua waktu", from: dayOf(first), to: now.slice(0, 10) };
+}
+
+/** Satukan job, biaya (dari catatan pemakaian), dan status upload per platform. */
+function build() {
+  const cost = {};
+  for (const e of data.entries) if (e.jobId) {
+    const c = (cost[e.jobId] ??= { usd: 0, partial: false });
+    if (e.langkah !== "render") { c.usd += e.usd ?? 0; if (e.usd === null) c.partial = true; }
+  }
+  videos = data.jobs.map((j) => {
+    const got = Object.fromEntries(Object.entries(j.uploads || {}).map(([k, v]) => [k.toLowerCase(), String(v)]));
+    const log = (j.uploadLog || []).slice().sort((a, b) => a.at.localeCompare(b.at));
+    const plat = {};
+    for (const [n] of PLAT) {
+      const v = got[n.toLowerCase()];
+      if (v == null) continue;
+      const last = [...log].reverse().find((e) => e.platform.toLowerCase() === n.toLowerCase());
+      plat[n] = { ok: !isFail(v), result: v, at: last?.at ?? null, account: last?.account ?? null, privacy: last?.privacy ?? null, link: linkOf(n, v, last) };
+    }
+    const okN = Object.values(plat).filter((p) => p.ok).length;
+    const failN = Object.values(plat).filter((p) => !p.ok).length;
+    const status = okN ? "up" : j.hasVideo ? "siap" : "proses";
+    const c = cost[j.id] ?? (j.biaya ? { usd: j.biaya.usd, partial: j.biaya.partial } : null);
+    return { ...j, plat, okN, failN, status, usd: c?.usd ?? 0, partial: c?.partial ?? false, hasCost: !!c, log };
+  });
+}
+
+function linkOf(name, v, last) {
+  const url = String(v).match(/https?:\/\/\S+/)?.[0];
+  if (url) return url.replace(/[),.]+$/, "");
+  if (name === "TikTok" && !isFail(v) && last?.account) return "https://www.tiktok.com/@" + encodeURIComponent(last.account);
+  return null;
+}
+
+/* ---------- Angka utama ---------- */
+function renderKpis(list, r) {
+  const up = list.filter((v) => v.status === "up").length, siap = list.filter((v) => v.status === "siap").length;
+  const jadi = list.filter((v) => v.hasVideo).length;
+  $("#kDibuat").textContent = num(list.length);
+  $("#kDibuatFoot").textContent = list.length ? `${pct(up, list.length)}% sudah diupload · ${r.label}` : `belum ada video · ${r.label}`;
+  $("#kMeter").style.width = pct(up, list.length) + "%";
+  $("#kUp").textContent = num(up);
+  const tayang = list.reduce((a, v) => a + v.okN, 0);
+  $("#kUpFoot").textContent = tayang ? `${num(tayang)} postingan di semua platform` : "belum ada postingan";
+  $("#kSiap").textContent = num(siap);
+  $("#kSiapFoot").textContent = siap ? "sudah jadi, belum diupload" : jadi ? "semua video jadi sudah diupload" : "belum ada video jadi";
+  const gagal = list.reduce((a, v) => a + v.failN, 0);
+  $("#kGagal").textContent = num(gagal);
+  $("#kGagalFoot").textContent = gagal ? `di ${num(list.filter((v) => v.failN).length)} video, bisa dicoba lagi` : "tidak ada";
+  const withCost = list.filter((v) => v.hasCost), total = withCost.reduce((a, v) => a + v.usd, 0);
+  const partial = withCost.some((v) => v.partial) ? "≥ " : "";
+  $("#kBiaya").textContent = withCost.length ? partial + usd(total / withCost.length) : "–";
+  $("#kBiayaFoot").textContent = withCost.length ? `total ${partial}${usd(total)} untuk ${num(withCost.length)} video` : "belum ada catatan biaya";
+}
+
+/* ---------- Grafik video per hari (batang bertumpuk per status) ---------- */
+function niceCount(v) {
+  v = Math.max(v, 3); // minimal 0..3 supaya grafik tidak hanya punya garis 0 dan 1
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((s) => Math.ceil(v / s) <= 5) ?? Math.ceil(v / 5);
+  const n = Math.ceil(v / step);
+  return { max: n * step, ticks: Array.from({ length: n + 1 }, (_, i) => i * step) };
+}
+
+function renderDaily(list, r) {
+  const days = [];
+  for (let d = Date.parse(r.from); d <= Date.parse(r.to); d += 864e5) days.push(new Date(d).toISOString().slice(0, 10));
+  const byMonth = days.length > 62;
+  const keys = byMonth ? [...new Set(days.map((d) => d.slice(0, 7)))] : days;
+  const map = new Map(keys.map((k) => [k, { key: k, per: {}, n: 0, items: [] }]));
+  for (const v of list) {
+    const b = map.get(byMonth ? monthOf(v.created) : dayOf(v.created)); if (!b) continue;
+    b.per[v.status] = (b.per[v.status] || 0) + 1; b.n++; b.items.push(v);
+  }
+  const buckets = [...map.values()];
+  $("#dailyTitle").textContent = byMonth ? "Video per bulan" : "Video per hari";
+  const el = $("#daily");
+  const used = STATUS.filter(([k]) => buckets.some((b) => b.per[k]));
+  $("#legend").innerHTML = used.map(([, l, c]) => `<span><i style="background:var(${c})"></i>${l}</span>`).join("");
+  if (!list.length) { el.innerHTML = `<div class="empty">Belum ada video pada periode ini.<br>Buat video baru di halaman Studio.</div>`; $("#dailyTbl").innerHTML = ""; return; }
+  const W = el.clientWidth || 700, H = 260, L = 34, R = 6, T = 10, B = 26;
+  const { max, ticks } = niceCount(Math.max(...buckets.map((b) => b.n)));
+  const step = (W - L - R) / buckets.length, bw = Math.max(3, Math.min(34, step * 0.62));
+  const y = (v) => T + (H - T - B) * (1 - v / max);
+  const every = Math.ceil(buckets.length / Math.max(2, Math.floor((W - L) / 64)));
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${byMonth ? "Video per bulan" : "Video per hari"}">`;
+  svg += `<g class="grid">${ticks.map((v) => `<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/>`).join("")}</g>`;
+  svg += `<g class="axis">${ticks.map((v) => `<text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${v}</text>`).join("")}`;
+  svg += buckets.map((b, i) => i % every ? "" : `<text x="${L + step * i + step / 2}" y="${H - 6}" text-anchor="middle">${byMonth ? new Date(b.key + "-01T00:00:00Z").toLocaleDateString("id-ID", { month: "short", timeZone: "UTC" }) : fmtDay(b.key)}</text>`).join("") + `</g>`;
+  buckets.forEach((b, i) => {
+    const x = L + step * i + (step - bw) / 2;
+    let acc = 0, segs = "";
+    const parts = STATUS.filter(([k]) => b.per[k] > 0);
+    parts.forEach(([k, , c], j) => {
+      const v = b.per[k], y1 = y(acc + v), y0 = y(acc);
+      const h = Math.max(0, y0 - y1 - (j < parts.length - 1 ? 2 : 0));
+      const top = j === parts.length - 1, rr = Math.min(4, bw / 2, h);
+      segs += top
+        ? `<path class="seg" fill="var(${c})" d="M${x},${y0} V${y1 + rr} Q${x},${y1} ${x + rr},${y1} H${x + bw - rr} Q${x + bw},${y1} ${x + bw},${y1 + rr} V${y0} Z"/>`
+        : `<rect class="seg" x="${x}" y="${y0 - h}" width="${bw}" height="${h}" fill="var(${c})"/>`;
+      acc += v;
+    });
+    svg += `<g class="col" data-i="${i}">${segs}<rect class="hit" x="${L + step * i}" y="${T}" width="${step}" height="${H - T - B}"/></g>`;
+  });
+  el.innerHTML = svg + `</svg>`;
+  const tip = $("#tip");
+  el.querySelectorAll(".col").forEach((g) => {
+    const b = buckets[+g.dataset.i];
+    g.addEventListener("pointerenter", () => {
+      el.querySelectorAll(".col").forEach((o) => o.classList.toggle("dim", o !== g));
+      const rows = STATUS.filter(([k]) => b.per[k]).reverse().map(([k, l, c]) => `<div class="r"><span><i style="background:var(${c})"></i>${l}</span>${b.per[k]}</div>`).join("");
+      const names = b.items.slice(0, 3).map((v) => `<div class="r"><span>· ${esc(v.judul.length > 34 ? v.judul.slice(0, 33) + "…" : v.judul)}</span></div>`).join("") + (b.items.length > 3 ? `<div class="r"><span>· dan ${b.items.length - 3} lagi</span></div>` : "");
+      tip.innerHTML = `<b>${byMonth ? fmtMonth(b.key) : new Date(b.key + "T00:00:00Z").toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" })}</b>${rows || `<div class="r"><span>Tidak ada video</span></div>`}${b.n ? `<div class="tot">${names}</div>` : ""}`;
+      tip.classList.add("on");
+    });
+    g.addEventListener("pointermove", (ev) => {
+      const w = tip.offsetWidth, h = tip.offsetHeight;
+      let x = ev.clientX + 16, yy = ev.clientY - h - 12;
+      if (x + w > innerWidth - 8) x = ev.clientX - w - 16;
+      if (yy < 8) yy = ev.clientY + 16;
+      tip.style.left = x + scrollX + "px"; tip.style.top = yy + scrollY + "px";
+    });
+    g.addEventListener("pointerleave", () => { tip.classList.remove("on"); el.querySelectorAll(".col").forEach((o) => o.classList.remove("dim")); });
+  });
+  $("#dailyTbl").innerHTML = `<table><thead><tr><th>${byMonth ? "Bulan" : "Tanggal"}</th>${used.map(([, l]) => `<th class="n">${l}</th>`).join("")}<th class="n">Total</th></tr></thead><tbody>${
+    buckets.filter((b) => b.n).map((b) => `<tr><td>${byMonth ? fmtMonth(b.key) : fmtDay(b.key)}</td>${used.map(([k]) => `<td class="n">${b.per[k] || "–"}</td>`).join("")}<td class="n"><b>${b.n}</b></td></tr>`).join("")}</tbody></table>`;
+}
+
+/* ---------- Per platform ---------- */
+function renderPlats(list) {
+  const jadi = list.filter((v) => v.hasVideo).length;
+  $("#plats").innerHTML = PLAT.map(([n, ic]) => {
+    const ok = list.filter((v) => v.plat[n]?.ok).length, fail = list.filter((v) => v.plat[n] && !v.plat[n].ok).length;
+    const times = list.map((v) => v.plat[n]?.ok && v.plat[n].at).filter(Boolean).sort();
+    const meta = [`${ok} dari ${jadi} video jadi`, fail ? `${fail} gagal` : "", times.length ? `terakhir ${ago(times[times.length - 1])}` : ""].filter(Boolean).join(" · ");
+    const color = `var(--p-${n.toLowerCase()})`;
+    return `<div class="hb"><div class="top"><span class="nm"><span class="pi" style="color:${color}">${ic}</span>${n}</span><span class="v">${ok}</span><span class="pc">${pct(ok, jadi)}%</span></div>
+      <div class="track"><b data-w="${jadi ? ok / jadi * 100 : 0}" style="background:${color}"></b></div><div class="meta">${meta}</div></div>`;
+  }).join("");
+  requestAnimationFrame(() => $("#plats").querySelectorAll("b[data-w]").forEach((b) => b.style.width = b.dataset.w + "%"));
+}
+
+/* ---------- Alur dan upload terakhir ---------- */
+function renderFlow(list) {
+  const n = list.length, jadi = list.filter((v) => v.hasVideo).length, up = list.filter((v) => v.okN).length, semua = list.filter((v) => v.okN >= 2).length;
+  const steps = [
+    ["Dibuat", "storyboard disetujui", n, `<path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/>`],
+    ["Video jadi", "selesai dirender", jadi, `<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/>`],
+    ["Diupload", "tayang di minimal 1 platform", up, `<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>`],
+    ["Lintas platform", "tayang di 2 platform atau lebih", semua, `<circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="6" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M8.2 10.8l7.6-3.6M8.2 13.2l7.6 3.6"/>`],
+  ];
+  $("#flow").innerHTML = steps.map(([nm, d, v, ic]) => `<div class="st"><i><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ic}</svg></i><span class="nm">${nm}<small>${d}</small></span><span class="v">${num(v)}</span><div class="bar"><b data-w="${pct(v, n)}"></b></div></div>`).join("");
+  requestAnimationFrame(() => $("#flow").querySelectorAll("b[data-w]").forEach((b) => b.style.width = b.dataset.w + "%"));
+}
+
+function renderFeed(r) {
+  const ev = [];
+  for (const v of videos) for (const e of v.log) if (r.test(e.at)) ev.push({ ...e, v });
+  ev.sort((a, b) => b.at.localeCompare(a.at));
+  const icon = (n) => PLAT.find(([p]) => p.toLowerCase() === n.toLowerCase())?.[1] ?? "";
+  $("#feed").innerHTML = ev.length ? ev.slice(0, 7).map((e) => {
+    const p = e.v.plat[e.platform], link = e.ok ? (p?.link ?? null) : null, n = e.platform.toLowerCase();
+    const sub = e.ok ? [e.account ? "@" + e.account : "", PRIV[e.privacy] ?? ""].filter(Boolean).join(" · ") || "berhasil" : reason(e.result);
+    const inner = `<span class="up ${n} ${e.ok ? "ok" : "fail"}">${icon(e.platform)}</span><span class="t"><b>${esc(e.v.judul)}</b><small>${esc(sub)}</small></span><span class="w ${e.ok ? "" : "bad"}">${e.ok ? "" : "gagal · "}${ago(e.at)}</span>`;
+    return link ? `<a class="ev" href="${esc(link)}" target="_blank" rel="noopener">${inner}</a>` : `<div class="ev">${inner}</div>`;
+  }).join("") : `<div class="empty" style="height:180px">Belum ada upload tercatat pada periode ini.<br><small>Upload sebelum dasbor ini dibuat tidak punya waktu, tapi statusnya tetap tampil di tabel.</small></div>`;
+}
+
+/* ---------- Tabel semua video ---------- */
+const FILTERS = { semua: () => true, up: (v) => v.status === "up", siap: (v) => v.status === "siap", gagal: (v) => v.failN > 0, proses: (v) => v.status === "proses" };
+const STATUS_PILL = { up: ["ok", "Terupload"], siap: ["siap", "Siap diupload"], proses: ["proses", "Belum jadi"] };
+let io = null;
+
+function renderTable(list) {
+  document.querySelectorAll("#filter button").forEach((b) => b.querySelector(".c").textContent = list.filter(FILTERS[b.dataset.f]).length);
+  const needle = q.trim().toLowerCase();
+  const rows = list.filter(FILTERS[filter]).filter((v) => !needle || v.judul.toLowerCase().includes(needle));
+  rows.sort((a, b) => { const x = a[sortK], y = b[sortK]; return (typeof x === "string" ? x.localeCompare(y) : x - y) * sortDir; });
+  document.querySelectorAll("th[data-k] .ar").forEach((s) => s.textContent = s.parentElement.dataset.k === sortK ? (sortDir > 0 ? "▲" : "▼") : "");
+  $("#vidCount").textContent = rows.length ? `${rows.length} video` : "";
+  const ups = (v) => `<div class="ups">${PLAT.map(([n, ic]) => {
+    const p = v.plat[n], st = !p ? "" : p.ok ? "ok" : "fail";
+    const ket = st === "ok" ? "sudah diupload" : st === "fail" ? "gagal diupload" : "belum diupload";
+    const det = !p ? "" : p.ok ? [p.account ? "@" + p.account : "", PRIV[p.privacy] ?? "", p.at ? fmtWhen(p.at) : ""].filter(Boolean).join(" · ") : reason(p.result);
+    const tt = `<span class="tt">${n} · ${ket}${det ? `<small>${esc(det)}</small>` : ""}</span>`;
+    return p?.ok && p.link
+      ? `<a class="up ${n.toLowerCase()} ok" href="${esc(p.link)}" target="_blank" rel="noopener" aria-label="${n}: ${ket}, buka postingan">${ic}${tt}</a>`
+      : `<span class="up ${n.toLowerCase()} ${st}" aria-label="${n}: ${ket}">${ic}${tt}</span>`;
+  }).join("")}</div>`;
+  const play = `<svg viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l10.5-6.5z"/></svg>`;
+  $("#vids").innerHTML = rows.length ? rows.map((v) => {
+    const [cls, label] = STATUS_PILL[v.status];
+    const pv = v.hasVideo
+      ? `<span class="pv ${v.rasio === "16:9" ? "h" : ""}"><video muted playsinline loop preload="none" data-src="/media/${encodeURIComponent(v.id)}/video.mp4#t=1"></video></span>`
+      : `<span class="pv no ${v.rasio === "16:9" ? "h" : ""}">${play}</span>`;
+    const info = [v.rasio, durasi(v.durasi)].filter(Boolean).join(" · ");
+    const tgl = new Date(v.created).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" });
+    return `<tr class="go" data-id="${esc(v.id)}">
+      <td class="c-vid"><div class="vt">${pv}<span class="tx"><b>${esc(v.judul)}</b><small>${esc(info)}<span class="m-date"> · ${tgl}</span></small></span></div></td>
+      <td class="c-date" style="white-space:nowrap">${tgl}</td>
+      <td class="c-st"><span class="pill ${cls}"><i></i>${label}</span>${v.failN ? `<span class="pill fail">${v.failN} gagal</span>` : ""}</td>
+      <td class="c-up">${ups(v)}</td>
+      <td class="n c-usd"><b>${v.hasCost ? (v.partial ? "≥ " : "") + usd(v.usd) : "–"}</b></td></tr>`;
+  }).join("")
+    : `<tr><td colspan="5"><div class="empty" style="height:120px">${needle || filter !== "semua" ? "Tidak ada video yang cocok." : "Belum ada video pada periode ini."}</div></td></tr>`;
+  document.querySelectorAll("#vids tr.go").forEach((tr) => tr.onclick = (ev) => { if (!ev.target.closest("a")) location.href = "/?job=" + encodeURIComponent(tr.dataset.id); });
+  // Pratinjau: muat bingkai pertama saat terlihat, putar tanpa suara saat kursor di atas baris.
+  io?.disconnect();
+  io = "IntersectionObserver" in window ? new IntersectionObserver((es) => es.forEach((e) => {
+    if (!e.isIntersecting) return;
+    const vd = e.target; vd.preload = "metadata"; vd.src = vd.dataset.src; io.unobserve(vd);
+  }), { rootMargin: "200px" }) : null;
+  document.querySelectorAll("#vids video[data-src]").forEach((vd) => {
+    if (io) io.observe(vd); else { vd.preload = "metadata"; vd.src = vd.dataset.src; }
+    const tr = vd.closest("tr");
+    tr.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse" && vd.src && !matchMedia("(prefers-reduced-motion: reduce)").matches) vd.play().catch(() => {}); });
+    tr.addEventListener("pointerleave", () => vd.pause());
+  });
+}
+document.querySelectorAll("th[data-k]").forEach((th) => th.onclick = () => { const k = th.dataset.k; sortDir = sortK === k ? -sortDir : (k === "judul" ? 1 : -1); sortK = k; draw(); });
+
+function draw() {
+  if (!data) return;
+  const r = range();
+  const list = videos.filter((v) => r.test(v.created));
+  $("#headSub").textContent = `${r.label} · ${num(videos.length)} video sepanjang waktu`;
+  renderKpis(list, r); renderDaily(list, r); renderPlats(list); renderFlow(list); renderFeed(r); renderTable(list);
+}
+
+document.querySelectorAll("#period button").forEach((b) => b.onclick = () => {
+  period = b.dataset.p; document.querySelectorAll("#period button").forEach((o) => o.classList.toggle("on", o === b)); draw();
+});
+document.querySelectorAll("#filter button").forEach((b) => b.onclick = () => {
+  filter = b.dataset.f; document.querySelectorAll("#filter button").forEach((o) => o.classList.toggle("on", o === b)); draw();
+});
+$("#q").addEventListener("input", (e) => { q = e.target.value; const r = range(); renderTable(videos.filter((v) => r.test(v.created))); });
+$("#tblToggle").onclick = () => { const t = $("#dailyTbl"); t.classList.toggle("hidden"); $("#tblToggle").textContent = t.classList.contains("hidden") ? "Lihat tabel" : "Sembunyikan tabel"; };
+$("#csv").onclick = () => {
+  if (!data) return;
+  const r = range();
+  const cell = (v) => { let t = String(v ?? ""); if (/^[=+\-@]/.test(t)) t = "'" + t; return /[",\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const head = ["dibuat_wib", "judul", "rasio", "durasi_detik", "status", ...PLAT.map(([n]) => n.toLowerCase()), "biaya_usd"];
+  const lines = [head.join(",")].concat(videos.filter((v) => r.test(v.created)).sort((a, b) => a.created.localeCompare(b.created)).map((v) =>
+    [wib(v.created).slice(0, 19).replace("T", " "), v.judul, v.rasio, Math.round(v.durasi || 0), STATUS_PILL[v.status][1], ...PLAT.map(([n]) => v.plat[n]?.result ?? ""), v.hasCost ? v.usd.toFixed(4) : ""].map(cell).join(",")));
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
+  a.download = `aldi-studio-video-${r.from}-${r.to}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+let rt; addEventListener("resize", () => { clearTimeout(rt); rt = setTimeout(() => { const r = range(); renderDaily(videos.filter((v) => r.test(v.created)), r); }, 150); });
+
+(async function init() {
+  try {
+    const res = await fetch("/api/usage");
+    if (res.status === 401) { location.href = "/"; return; }
+    data = await res.json();
+    if (!res.ok) throw new Error(data.error || "HTTP " + res.status);
+    build(); draw();
+  } catch (e) { $("#err").textContent = "Gagal memuat data: " + e.message; $("#err").classList.remove("hidden"); }
+})();
+</script>
+</body>
+</html>

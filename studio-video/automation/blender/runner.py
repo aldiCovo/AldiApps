@@ -74,12 +74,7 @@ def setup(duration):
     return sc
 
 
-try:
-    import gpu
-    print(f"STUDIO_GPU {gpu.platform.renderer_get()}", flush=True)
-except Exception:
-    pass
-
+gpu_logged = False
 t_all = time.time()
 for i, s in enumerate(job["scenes"]):
     if only is not None and i != only:
@@ -109,6 +104,14 @@ for i, s in enumerate(job["scenes"]):
     total = end + 1
 
     def on_write(scene, *_):
+        global gpu_logged
+        if not gpu_logged:  # modul gpu baru siap setelah Eevee merender
+            gpu_logged = True
+            try:
+                import gpu
+                print(f"STUDIO_GPU {gpu.platform.vendor_get()} | {gpu.platform.renderer_get()}", flush=True)
+            except Exception as e:
+                print(f"STUDIO_GPU tidak diketahui ({e})", flush=True)
         print(f"STUDIO_PROGRESS {i + 1} {scene.frame_current + 1} {total}", flush=True)
 
     bpy.app.handlers.render_write.clear()

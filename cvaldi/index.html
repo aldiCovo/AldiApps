@@ -441,14 +441,13 @@ footer span:last-child{font-family:var(--mono)}
     themeButton.setAttribute('aria-pressed',String(dark));
     themeButton.textContent=dark?UI[lang].light:UI[lang].dark;
   }
-  function setLang(next,save){
+  function setLang(next){
     lang=next==='id'?'id':'en';
     var dict=lang==='id'?ID:EN;
     nodes.forEach(function(el){var k=el.getAttribute('data-i18n');if(dict[k]!=null)el.innerHTML=dict[k]});
     root.setAttribute('lang',lang);
     document.querySelectorAll('.lang-switch button').forEach(function(b){b.setAttribute('aria-pressed',String(b.getAttribute('data-lang')===lang))});
     syncTheme();
-    if(save){try{localStorage.setItem('aldi-cv-lang',lang)}catch(e){}}
   }
 
   var savedTheme=null;
@@ -464,10 +463,10 @@ footer span:last-child{font-family:var(--mono)}
   var initial=null;
   var m=location.search.match(/[?&]lang=(en|id)\b/);
   if(m)initial=m[1];
-  if(!initial){try{initial=localStorage.getItem('aldi-cv-lang')}catch(e){}}
-  setLang(initial||'en',false);
+  try{localStorage.removeItem('aldi-cv-lang')}catch(e){}  // selalu buka dalam bahasa Inggris; ID lewat tombol atau ?lang=id
+  setLang(initial||'en');
   document.querySelectorAll('.lang-switch button').forEach(function(b){
-    b.addEventListener('click',function(){setLang(b.getAttribute('data-lang'),true)});
+    b.addEventListener('click',function(){setLang(b.getAttribute('data-lang'))});
   });
 
   document.getElementById('printBtn').addEventListener('click',function(){window.print()});

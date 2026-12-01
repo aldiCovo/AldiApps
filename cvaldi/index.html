@@ -35,7 +35,8 @@ button{font:inherit}
 .hero:before,.hero:after{content:"";position:absolute;z-index:-1;border:1px solid rgba(255,255,255,.12);border-radius:50%;pointer-events:none}
 .hero:before{width:420px;height:420px;right:-115px;top:-250px;box-shadow:0 0 0 35px rgba(255,255,255,.025),0 0 0 75px rgba(255,255,255,.025)}
 .hero:after{width:270px;height:270px;right:70px;bottom:-230px;box-shadow:0 0 0 28px rgba(214,173,91,.08)}
-.hero-grid{display:grid;grid-template-columns:1fr auto;gap:30px;align-items:start}
+.hero-grid{display:grid;grid-template-columns:auto 1fr auto;gap:30px;align-items:center}
+.avatar{width:128px;height:128px;border-radius:50%;object-fit:cover;display:block;border:3px solid var(--gold);box-shadow:0 0 0 6px rgba(214,173,91,.14),0 14px 34px rgba(0,0,0,.28)}
 .eyebrow{display:flex;align-items:center;gap:10px;color:#d8e2f5;text-transform:uppercase;letter-spacing:.18em;font:500 11px var(--mono);margin:0 0 18px}
 .eyebrow:before{content:"";width:27px;height:2px;background:var(--gold)}
 h1{font:800 clamp(34px,5vw,54px)/1.08 var(--display);letter-spacing:-.055em;margin:0;max-width:650px}
@@ -120,8 +121,8 @@ section+section{margin-top:34px}
 .earlier-item b span{display:inline;margin:0;font-size:inherit}
 footer{display:flex;justify-content:space-between;gap:10px;color:var(--muted);font-size:11px;padding:18px 5px 0}
 footer span:last-child{font-family:var(--mono)}
-@media screen and (max-width:850px){.hero{padding:36px 30px 28px}.hero-grid{grid-template-columns:1fr}.hero-actions{justify-content:flex-start}.content{grid-template-columns:1fr}.sidebar{order:2;border-right:0;border-top:1px solid var(--line)}.main{padding:32px 30px}.sidebar{padding:30px}.metrics .metric{padding:18px}.metric strong{font-size:23px}}
-@media screen and (max-width:540px){.page{padding:0;margin:0}.resume{border-radius:0;border-left:0;border-right:0}.hero{padding:30px 22px 25px}.hero-bottom{align-items:flex-start;flex-direction:column;margin-top:25px}.metrics{grid-template-columns:repeat(2,1fr)}.metric:nth-child(2){border-right:0}.metric:nth-child(-n+2){border-bottom:1px solid var(--line)}.main,.sidebar{padding:27px 22px}.profile-points{grid-template-columns:1fr}.job-head{display:block}.when{margin-top:8px}.job h3{font-size:16px}footer{padding:16px 20px 24px;flex-direction:column}}
+@media screen and (max-width:850px){.hero{padding:36px 30px 28px}.hero-grid{grid-template-columns:auto 1fr}.hero-actions{grid-column:1/-1;justify-content:flex-start}.avatar{width:104px;height:104px}.content{grid-template-columns:1fr}.sidebar{order:2;border-right:0;border-top:1px solid var(--line)}.main{padding:32px 30px}.sidebar{padding:30px}.metrics .metric{padding:18px}.metric strong{font-size:23px}}
+@media screen and (max-width:540px){.avatar{width:84px;height:84px}.page{padding:0;margin:0}.resume{border-radius:0;border-left:0;border-right:0}.hero{padding:30px 22px 25px}.hero-bottom{align-items:flex-start;flex-direction:column;margin-top:25px}.metrics{grid-template-columns:repeat(2,1fr)}.metric:nth-child(2){border-right:0}.metric:nth-child(-n+2){border-bottom:1px solid var(--line)}.main,.sidebar{padding:27px 22px}.profile-points{grid-template-columns:1fr}.job-head{display:block}.when{margin-top:8px}.job h3{font-size:16px}footer{padding:16px 20px 24px;flex-direction:column}}
 @media print{
   @page{size:A4;margin:9mm 8mm}
   :root,html[data-theme="dark"]{--bg:#fff;--paper:#fff;--panel:#f5f7fa;--ink:#17243a;--muted:#4f5d72;--line:#dfe5ed;--navy:#101d35;--navy2:#192d50;--blue:#2858c7;--blue-soft:#eaf0ff;--gold:#c69a3e;--gold-soft:#f8f0df;--teal:#087d72;--teal-soft:#e3f6f2}
@@ -131,7 +132,8 @@ footer span:last-child{font-family:var(--mono)}
   .resume{box-shadow:none;border:0;border-radius:10px;overflow:visible}
   .hero{border-radius:10px 10px 0 0;padding:20px 26px 16px}
   .hero:before,.hero:after{display:none}
-  .hero-grid{grid-template-columns:1fr}.hero-actions{display:none}
+  .hero-grid{grid-template-columns:auto 1fr;gap:18px}.hero-actions{display:none}
+  .avatar{width:84px;height:84px;border-width:2px;box-shadow:none}
   .eyebrow{margin-bottom:8px;font-size:9px}
   h1{font-size:30px}
   .role{font-size:14px;margin:6px 0 2px}.company{font-size:11px}
@@ -153,7 +155,7 @@ footer span:last-child{font-family:var(--mono)}
   .chips{gap:4px}.chip{font-size:9.5px;padding:2px 7px;border-radius:5px}
   .edu-list{gap:9px}.edu-item b{font-size:10px}.edu-item span{font-size:9.5px;margin-top:1px}.edu-item .year{margin-top:2px}
   .summary{font-size:10.5px;line-height:1.6}
-  .profile-points{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:10px}
+  .profile-points{display:none}
   .profile-point{padding:7px 9px;border-radius:8px}.profile-point b{font-size:10px}.profile-point span{font-size:9.5px;margin-top:1px}
   .job{padding-bottom:14px}
   .job h3{font-size:13px}.when{font-size:9px;padding:2px 7px}.org{font-size:10px;margin-top:2px}
@@ -161,7 +163,7 @@ footer span:last-child{font-family:var(--mono)}
   .lead-badge{margin-top:6px;font-size:9px;padding:3px 7px}
   .job ul{margin-top:7px;gap:3px}.job li{font-size:10px;line-height:1.5;break-inside:avoid}
   .tags{margin-top:7px}.tags span{font-size:8.5px;padding:1px 5px}
-  .earlier-list{gap:6px;margin-top:8px}.earlier-item{padding:7px 10px;break-inside:avoid}.earlier-item b{font-size:10px}.earlier-item span{font-size:9.5px}
+  .earlier-list{gap:3px;margin-top:6px}.earlier-item{padding:0 0 0 2px;border:0;background:none;break-inside:avoid}.earlier-item span{display:inline}.earlier-item b+span:before{content:" — "}.earlier-item b{font-size:10px}.earlier-item span{font-size:9.5px}
   .edu-item,.profile-point,.skill-group{break-inside:avoid}
   footer{display:none}
 }
@@ -172,6 +174,7 @@ footer span:last-child{font-family:var(--mono)}
 <article class="resume">
   <header class="hero">
     <div class="hero-grid">
+      <img class="avatar" src="photo.jpg" width="128" height="128" alt="Aldi Lukito Diono">
       <div>
         <p data-i18n="eyebrow" class="eyebrow">Engineering · Infrastructure · Delivery</p>
         <h1>Aldi Lukito Diono</h1>
@@ -215,8 +218,9 @@ footer span:last-child{font-family:var(--mono)}
         <div class="skill-group"><h3 data-i18n="g2">CI/CD & source control</h3><div class="chips"><span class="chip teal">Jenkins</span><span class="chip teal">Bitbucket Pipelines</span><span class="chip teal">Git</span><span class="chip teal">ArgoCD (GitOps)</span><span class="chip teal">Sealed Secrets</span><span class="chip teal">Nexus</span><span class="chip teal">GHCR</span></div></div>
         <div class="skill-group"><h3 data-i18n="g3">Cloud & operating systems</h3><div class="chips"><span class="chip gold">BytePlus</span><span class="chip gold">Linux</span><span class="chip gold">Bash</span><span class="chip gold">Cloudflare (Tunnel · Access · DNS)</span><span class="chip gold">MetalLB</span></div></div>
         <div class="skill-group"><h3 data-i18n="g7">Observability</h3><div class="chips"><span class="chip">Prometheus</span><span class="chip">Grafana</span><span class="chip">Loki</span><span class="chip">Alertmanager</span></div></div>
+        <div class="skill-group"><h3 data-i18n="g8">AI & media</h3><div class="chips"><span class="chip">Claude API</span><span class="chip">LLM automation</span><span class="chip">Remotion</span><span class="chip">Blender (Python)</span><span class="chip">TikTok API</span></div></div>
         <div class="skill-group"><h3 data-i18n="g4">Databases</h3><div class="chips"><span class="chip">MySQL</span><span class="chip">PostgreSQL</span><span class="chip">MongoDB</span><span class="chip">Oracle</span><span class="chip">Elasticsearch</span><span class="chip">RabbitMQ</span><span class="chip">NATS</span></div></div>
-        <div class="skill-group"><h3 data-i18n="g5">Software development</h3><div class="chips"><span class="chip">Java</span><span class="chip">Spring Boot</span><span class="chip">JavaScript</span><span class="chip">React JS</span><span class="chip">PHP</span><span class="chip">Go</span><span class="chip">SQL</span></div></div>
+        <div class="skill-group"><h3 data-i18n="g5">Software development</h3><div class="chips"><span class="chip">Java</span><span class="chip">Spring Boot</span><span class="chip">JavaScript</span><span class="chip">React JS</span><span class="chip">PHP</span><span class="chip">Go</span><span class="chip">TypeScript</span><span class="chip">Node.js</span><span class="chip">Python</span><span class="chip">SQL</span></div></div>
         <div class="skill-group"><h3 data-i18n="g6">Languages</h3><div class="chips"><span class="chip">Bahasa Indonesia</span><span data-i18n="english" class="chip">English</span></div></div>
       </section>
 
@@ -233,7 +237,7 @@ footer span:last-child{font-family:var(--mono)}
     <div class="main">
       <section>
         <h2 data-i18n="tProfile" class="section-title">Professional Profile</h2>
-        <p data-i18n="summary" class="summary">DevOps Engineer at <strong>NEXSOFT</strong> with 7+ years of software engineering experience and a foundation in enterprise Distribution Management Systems (DMS). After working as a Full Stack Java Developer from 2019 to 2025—including two years leading the ND6 Bug Team—I now focus on containerized application delivery, Kubernetes operations, GitOps and CI/CD automation, observability, Linux administration, and production database reliability. I bring a practical blend of development context, incident troubleshooting, and delivery ownership.</p>
+        <p data-i18n="summary" class="summary">DevOps Engineer at <strong>NEXSOFT</strong> with 7+ years in software engineering, built on six years as a Full Stack Java Developer for enterprise Distribution Management Systems (DMS), two of them leading the ND6 Bug Team. I now run containerized delivery end to end: Kubernetes operations, GitOps and CI/CD automation, observability, Linux administration, and production database reliability. Outside work I build and operate my own platform, from Go microservices to an AI video studio, using the same practices.</p>
         <div class="profile-points">
           <div class="profile-point"><b data-i18n="pp0b">Automation & delivery</b><span data-i18n="pp0s">Build, package, deploy, and improve repeatable release workflows.</span></div>
           <div class="profile-point"><b data-i18n="pp1b">Production operations</b><span data-i18n="pp1s">Troubleshoot application and infrastructure issues with a stability-first mindset.</span></div>
@@ -288,6 +292,8 @@ footer span:last-child{font-family:var(--mono)}
               <div class="earlier-item"><b>Medical Representative · PT. Meprofarm <span style="font-weight:500;color:var(--muted)">(2013–2014)</span></b><span data-i18n="ea2">Promoted pharmaceutical products to hospitals, clinics, and pharmacies.</span></div>
               <div class="earlier-item"><b data-i18n="ea3b">Analyst Staff, R&D Lab · PT. BW Plantation Tbk <span style="font-weight:500;color:var(--muted)">(2013–2014)</span></b><span data-i18n="ea3">Analyzed soil, leaf, fertilizer, and CPO quality and coordinated laboratory analysts.</span></div>
             </div>
+          </article>
+        </div>
       </section>
 
       <section>
@@ -300,10 +306,34 @@ footer span:last-child{font-family:var(--mono)}
             <ul>
               <li data-i18n="p1a">Built and operate a single-node kubeadm Kubernetes cluster with MetalLB, Traefik ingress, and Cloudflare Tunnel, serving public HTTPS sites without opening any inbound ports; private apps sit behind Cloudflare Access.</li>
               <li data-i18n="p1b">Set up GitOps delivery with ArgoCD: application code and Kustomize manifests live in separate repositories, a Bash build script pushes commit-tagged images to GHCR and bumps the manifest tag, and ArgoCD syncs it to the cluster.</li>
-              <li data-i18n="p1c">Run four live applications: this CV, an e-commerce shop of 10 Go microservices (PostgreSQL, Elasticsearch, RabbitMQ, NATS, WebSockets), a daily stock-signal service, and an AI video studio with a remote render worker.</li>
+              <li data-i18n="p1c">Runs four live applications: this CV, the e-commerce shop and AI video studio below, and a daily LQ45 stock-signal service.</li>
               <li data-i18n="p1d">Built the monitoring stack: Prometheus, Alertmanager, Grafana, Loki with Grafana Alloy, plus node, blackbox, PostgreSQL, NATS and kube-state-metrics exporters.</li>
             </ul>
             <div class="tags"><span>kubeadm</span><span>ArgoCD</span><span>Kustomize</span><span>Traefik</span><span>Cloudflare</span><span>Prometheus</span><span>Grafana</span><span>Go</span></div>
+          </article>
+
+          <article class="job current">
+            <span class="dot" aria-hidden="true"></span>
+            <div class="job-head"><h3 data-i18n="p2t">Studio Video — AI Video Production Platform</h3><span data-i18n="p2w" class="when">NOV 2026 — PRESENT</span></div>
+            <div class="org" data-i18n="p2o">Personal project · Node.js & TypeScript · <a href="https://studio.aldiab.ai.id" target="_blank" rel="noreferrer">studio.aldiab.ai.id</a></div>
+            <ul>
+              <li data-i18n="p2a">Turns a one-line idea into a finished short video: Claude writes the storyboard, narration and animation code (Remotion/React or Blender Python), and build or render errors are fed back to the model automatically until the scene works.</li>
+              <li data-i18n="p2b">Renders on a remote GPU worker that polls the cluster-hosted server over HTTPS: headless Blender (Eevee) for 3D scenes, with a Python asset kit and a pre-render geometry check, then Remotion adds narration and karaoke subtitles.</li>
+              <li data-i18n="p2d">Invite-only for creators with TikTok Login Kit sign-in, per-user limits and a token/USD cost ledger per video; publishes through the TikTok Content Posting API (Direct Post) and to YouTube, Instagram and Facebook.</li>
+            </ul>
+            <div class="tags"><span>TypeScript</span><span>Node.js</span><span>Claude API</span><span>Remotion</span><span>Blender</span><span>Python</span><span>TikTok API</span></div>
+          </article>
+
+          <article class="job current">
+            <span class="dot" aria-hidden="true"></span>
+            <div class="job-head"><h3 data-i18n="p3t">Prastika — E-commerce Microservices</h3><span data-i18n="p3w" class="when">NOV 2026 — PRESENT</span></div>
+            <div class="org" data-i18n="p3o">Personal project · Go · <a href="https://prastika.aldiab.ai.id" target="_blank" rel="noreferrer">prastika.aldiab.ai.id</a></div>
+            <ul>
+              <li data-i18n="p3a">Designed an online shop as 10 Go microservices (catalog, search, users, cart, orders, payments, real-time, notifications, chat, admin) with separate customer and admin sites, Google OAuth and WhatsApp one-time-code sign-in.</li>
+              <li data-i18n="p3b">Orders run as a saga across services, with the transactional outbox pattern over RabbitMQ and NATS so no event is lost; WebSockets push order status to the browser.</li>
+              <li data-i18n="p3d">Elasticsearch product search, customer–admin chat, and Prometheus metrics from every service on a separate internal port.</li>
+            </ul>
+            <div class="tags"><span>Go</span><span>PostgreSQL</span><span>Elasticsearch</span><span>RabbitMQ</span><span>NATS</span><span>WebSockets</span><span>OAuth</span><span>Prometheus</span></div>
           </article>
         </div>
       </section>
@@ -344,7 +374,7 @@ footer span:last-child{font-family:var(--mono)}
  "e1": "Program Mobile & Web Developer · Jakarta",
  "e2": "Program Sarjana (S1) · Yogyakarta",
  "e3": "Diploma (D3) Teknik Telekomunikasi · Yogyakarta",
- "summary": "DevOps Engineer di <strong>NEXSOFT</strong> dengan pengalaman lebih dari 7 tahun di bidang software engineering dan latar belakang kuat di Distribution Management System (DMS) skala enterprise. Setelah berkarier sebagai Full Stack Java Developer pada 2019–2025—termasuk dua tahun memimpin ND6 Bug Team—kini saya berfokus pada delivery aplikasi berbasis container, operasional Kubernetes, GitOps dan otomasi CI/CD, observability, administrasi Linux, dan keandalan database di lingkungan produksi. Saya memadukan pemahaman pengembangan aplikasi, kemampuan troubleshooting insiden, dan tanggung jawab penuh atas proses delivery.",
+ "summary": "DevOps Engineer di <strong>NEXSOFT</strong> dengan pengalaman lebih dari 7 tahun di software engineering, berbekal enam tahun sebagai Full Stack Java Developer untuk Distribution Management System (DMS) skala enterprise, dua tahun di antaranya memimpin ND6 Bug Team. Kini saya menangani delivery berbasis container dari ujung ke ujung: operasional Kubernetes, GitOps dan otomasi CI/CD, observability, administrasi Linux, dan keandalan database produksi. Di luar pekerjaan, saya membangun dan mengoperasikan platform sendiri, dari microservice Go hingga studio video AI, dengan praktik yang sama.",
  "pp0b": "Otomasi & delivery",
  "pp0s": "Membangun, mengemas, men-deploy, dan menyempurnakan alur rilis yang konsisten.",
  "pp1b": "Operasional produksi",
@@ -377,9 +407,22 @@ footer span:last-child{font-family:var(--mono)}
  "p1o": "Proyek pribadi · self-hosted di AldiServer",
  "p1a": "Membangun dan mengoperasikan cluster Kubernetes kubeadm single-node dengan MetalLB, ingress Traefik, dan Cloudflare Tunnel, sehingga situs HTTPS publik berjalan tanpa membuka port masuk; aplikasi privat dilindungi Cloudflare Access.",
  "p1b": "Menyiapkan delivery GitOps dengan ArgoCD: kode aplikasi dan manifest Kustomize dipisah di dua repository, script build Bash mendorong image bertag commit ke GHCR dan memperbarui tag di manifest, lalu ArgoCD menyinkronkannya ke cluster.",
- "p1c": "Menjalankan empat aplikasi live: CV ini, toko e-commerce dengan 10 microservice Go (PostgreSQL, Elasticsearch, RabbitMQ, NATS, WebSocket), layanan sinyal saham harian, dan studio video AI dengan worker render terpisah.",
+ "p1c": "Menjalankan empat aplikasi live: CV ini, toko e-commerce dan studio video AI di bawah, serta layanan sinyal saham LQ45 harian.",
  "p1d": "Membangun stack monitoring: Prometheus, Alertmanager, Grafana, Loki dengan Grafana Alloy, serta exporter node, blackbox, PostgreSQL, NATS, dan kube-state-metrics.",
  "tagDb": "Database",
+ "g8": "AI & media",
+ "p2t": "Studio Video — Platform Produksi Video AI",
+ "p2w": "NOV 2026 — SEKARANG",
+ "p2o": "Proyek pribadi · Node.js & TypeScript · <a href=\"https://studio.aldiab.ai.id\" target=\"_blank\" rel=\"noreferrer\">studio.aldiab.ai.id</a>",
+ "p2a": "Mengubah ide satu kalimat menjadi video pendek jadi: Claude menulis storyboard, narasi, dan kode animasi (Remotion/React atau Python Blender), dan error build atau render dikirim kembali ke model secara otomatis sampai scene berhasil.",
+ "p2b": "Merender di worker GPU terpisah yang mengambil pekerjaan dari server di cluster lewat HTTPS: Blender headless (Eevee) untuk scene 3D, dengan kit aset Python dan pengecekan geometri sebelum render, lalu Remotion menambahkan narasi dan subtitle karaoke.",
+ "p2d": "Khusus kreator undangan dengan login TikTok Login Kit, batas per pengguna, dan catatan biaya token/USD per video; memposting lewat TikTok Content Posting API (Direct Post) serta ke YouTube, Instagram, dan Facebook.",
+ "p3t": "Prastika — E-commerce Microservices",
+ "p3w": "NOV 2026 — SEKARANG",
+ "p3o": "Proyek pribadi · Go · <a href=\"https://prastika.aldiab.ai.id\" target=\"_blank\" rel=\"noreferrer\">prastika.aldiab.ai.id</a>",
+ "p3a": "Merancang toko online sebagai 10 microservice Go (katalog, pencarian, pengguna, keranjang, pesanan, pembayaran, real-time, notifikasi, chat, admin) dengan situs pelanggan dan admin terpisah, serta login Google OAuth dan kode sekali pakai WhatsApp.",
+ "p3b": "Pesanan berjalan sebagai saga lintas layanan, memakai pola transactional outbox di atas RabbitMQ dan NATS agar tidak ada event yang hilang; WebSocket mengirim status pesanan ke browser.",
+ "p3d": "Pencarian produk dengan Elasticsearch, chat pelanggan–admin, dan metrik Prometheus dari setiap layanan di port internal terpisah.",
  "earlier": "Karier Sebelumnya — Komersial & Laboratorium",
  "ea1": "Mengoordinasikan medical representative dan mendukung pencapaian target penjualan regional.",
  "ea2": "Mempromosikan produk farmasi ke rumah sakit, klinik, dan apotek.",

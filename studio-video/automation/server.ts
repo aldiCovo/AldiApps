@@ -513,7 +513,14 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     if (creatorGate()) return;
     if (busy(me.openId)) return json(res, 409, { error: "Masih ada proses berjalan. Tunggu sampai selesai." });
     const body = await readBody(req);
-    const parsed = PlanSchema.safeParse(body.plan);
+    // Storyboard dari klien lama/gaya lain belum punya kolom diorama: isi default.
+    const raw = (body.plan ?? {}) as { kicker?: string; judulPendek?: string; scenes?: Record<string, unknown>[] };
+    const parsed = PlanSchema.safeParse({
+      ...raw,
+      kicker: raw.kicker ?? "",
+      judulPendek: raw.judulPendek ?? "",
+      scenes: Array.isArray(raw.scenes) ? raw.scenes.map((s) => ({ tahap: "", ket: "", bernomor: false, ...s })) : raw.scenes,
+    });
     if (!parsed.success || !parsed.data.scenes.length) return json(res, 400, { error: "Storyboard tidak valid." });
     const plan = parsed.data;
     plan.scenes = plan.scenes.filter((s) => s.narasi.trim());

@@ -8,6 +8,9 @@ export type JobScene = {
   durationInFrames: number;
   audio: string | null; // path relatif terhadap public/
   words?: SceneWord[]; // timing per kata dari TTS (subtitle karaoke & sinkron animasi)
+  tahap?: string; // gaya diorama: judul tahap besar (mis. "Penguapan")
+  ket?: string; // gaya diorama: keterangan singkat di bawah judul tahap
+  nomor?: number; // gaya diorama: nomor tahap (1..n); kosong = scene pembuka/penutup tanpa nomor
 };
 
 export type JobData = {
@@ -18,6 +21,9 @@ export type JobData = {
   music: string | null; // path relatif terhadap public/
   sfx?: boolean; // true jika public/sfx/*.wav tersedia (whoosh antar-scene)
   engine?: "remotion" | "blender"; // kosong = remotion; "blender" = scene.py dirender Blender di laptop
+  style?: "diorama"; // tampilan infografis: label + judul kiri atas, teks tahap kiri bawah, progress bersegmen, tanpa subtitle karaoke
+  kicker?: string; // gaya diorama: label kecil di atas judul (mis. "PROSES TERBENTUKNYA")
+  title?: string; // gaya diorama: judul pendek kiri atas (mis. "Air Pegunungan")
   scenes: JobScene[];
 };
 

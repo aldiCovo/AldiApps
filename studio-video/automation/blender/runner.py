@@ -66,8 +66,12 @@ def setup(duration):
     sc.render.image_settings.quality = 92
     sc.render.use_motion_blur = False
     try:
-        sc.view_settings.view_transform = "AgX"
-        sc.view_settings.look = "AgX - Punchy"
+        # Standard = warna kartun cerah & pekat (AgX membuat warna pudar); eksposur sedikit turun agar tidak silau.
+        vt = os.environ.get("STUDIO_VIEW", "Standard")
+        sc.view_settings.view_transform = vt
+        if vt == "AgX":
+            sc.view_settings.look = "AgX - Punchy"
+        sc.view_settings.exposure = float(os.environ.get("STUDIO_EXPOSURE", "-0.6" if vt == "Standard" else "0"))
     except Exception:
         pass
     sc.world = bpy.data.worlds.new("World")

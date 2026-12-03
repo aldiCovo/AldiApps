@@ -1041,6 +1041,46 @@ def mascot(name="Mascot", location=(0, 0, 0), height=1.2, heading=0, color="#c98
     return m
 
 
+# Maskot tetap Studio (pemandu di setiap video 3D). Desain dikunci di sini agar sama persis di semua video:
+# robot kecil, badan biru, kepala putih, lengan/kaki abu, topi kuning, lampu dada & antena kuning menyala.
+HOST_NAME = "Robo"
+HOST_STYLE = dict(color="#3d7bd9", belly=None, limbs="#b8c4d6", head_color="#eef2f7", body="tall", head_size=1.05,
+                  ears="none", snout="none", eyes="cute", cheeks=True, tail="none", hat="cap", hat_color="#ffc83d")
+
+
+def host(location=(0, 0, 0), height=1.2, heading=0):
+    """Maskot pemandu Studio (robot kecil) dengan desain tetap. Tidak ada parameter warna/bentuk: selalu on-model.
+    Satu per scene. Kembalikan Mascot yang sama seperti S.mascot (idle, walk, wave, point, cheer, ...)."""
+    if any(o.get("studio_host") for o in bpy.data.objects):
+        raise RuntimeError("S.host() hanya boleh dipanggil sekali per scene.")
+    m = mascot(HOST_NAME, location, height, heading, **HOST_STYLE)
+    m.root["studio_host"] = 1
+    bw, bd, bh = _BODY[HOST_STYLE["body"]]
+    rh = 0.27 * HOST_STYLE["head_size"]
+    bz = bh + 0.14
+    hc = Vector((0, 0, bh + rh * 0.55 - bh * 0.8))  # pusat kepala relatif leher (lihat mascot)
+    glow = material(_col("#ffd23f"), 0.3, emission=_col("#ffd23f"), emission_strength=2.5, name=HOST_NAME + "Glow")
+    steel = material(_col("#8a97ab"), 0.35, metallic=0.6, name=HOST_NAME + "Steel")
+    # lampu dada (tertanam sedikit di badan) + cincin
+    _sph(m.hips, HOST_NAME + ".chest_ring", (0, -bd * 0.9, bz + bh * 0.12), (0.11, 0.05, 0.11), steel)
+    _sph(m.hips, HOST_NAME + ".chest_light", (0, -bd * 0.98, bz + bh * 0.12), (0.075, 0.04, 0.075), glow)
+    # antena dari dalam kepala menembus topi, bola menyala di ujung
+    tip = hc + Vector((0, 0, rh * 1.75))
+    _part(tube([tuple(hc + Vector((0, 0, rh * 0.8))), tuple(tip)], rh * 0.05, steel, smooth=False), m.neck, HOST_NAME + ".antenna")
+    _sph(m.neck, HOST_NAME + ".antenna_ball", tuple(tip), rh * 0.13, glow)
+    # baut telinga kiri-kanan
+    for sx in (1, -1):
+        _sph(m.neck, f"{HOST_NAME}.bolt{sx}", tuple(hc + Vector((sx * rh * 1.0, 0, 0))), (rh * 0.12, rh * 0.18, rh * 0.18), steel)
+    return m
+
+
+def check_host(scene_index):
+    """Pemandu wajib muncul di setiap scene. Kembalikan pesan masalah atau None."""
+    if not any(o.get("studio_host") for o in bpy.data.objects):
+        return f"scene {scene_index + 1} tidak memuat maskot pemandu: panggil m = S.host(...) dan animasikan di scene ini."
+    return None
+
+
 def _descendants(obj):
     out = []
     for c in obj.children:

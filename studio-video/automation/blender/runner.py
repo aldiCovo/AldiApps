@@ -96,6 +96,10 @@ def build(i, s):
 todo = [(i, s) for i, s in enumerate(job["scenes"]) if only is None or i == only]
 for i, s in todo:
     sc, dur, took = build(i, s)
+    missing = S.check_host(i)
+    if missing:
+        print(f"STUDIO_ERROR {missing}", flush=True)
+        raise SystemExit(1)
     problems = S.check_mascots(sorted({0, dur // 2, max(0, dur - 1)}))
     if problems:
         print(f"STUDIO_ERROR scene {i + 1}: bagian karakter tidak menempel. Perbaiki posisi/attach agar menancap:\n- "

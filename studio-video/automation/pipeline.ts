@@ -182,7 +182,7 @@ export async function produce(
     height,
     music: tracks.length ? `music/${tracks[Math.floor(Math.random() * tracks.length)]}` : null,
     sfx: true,
-    ...(engine === "blender" ? { engine } : {}),
+    ...(engine === "blender" ? { engine, maskot: cfg.maskot } : {}),
     ...(cfg.gaya === "diorama" ? { style: "diorama" as const, kicker: plan.kicker || undefined, title: plan.judulPendek || plan.judul } : {}),
     scenes: plan.scenes.map((s, i) => ({
       narasi: s.narasi,

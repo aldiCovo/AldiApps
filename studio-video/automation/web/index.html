@@ -217,6 +217,13 @@
   .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
   .grid .wide { grid-column: span 3; }
   .seg { display: flex; gap: 8px; }
+  .maskot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 10px; }
+  .maskot-card { border: 1px solid rgba(28,20,70,0.13); background: rgba(255,255,255,0.9); border-radius: 16px; padding: 8px; cursor: pointer; text-align: left; transition: all .25s var(--ease); font: inherit; color: var(--ink); }
+  .maskot-card img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 11px; display: block; background: var(--accent-soft); }
+  .maskot-card b { display: block; margin: 8px 4px 2px; font-size: 15px; }
+  .maskot-card span { display: block; margin: 0 4px 4px; font-size: 12px; line-height: 1.35; color: var(--muted); }
+  .maskot-card:hover { border-color: var(--ink); }
+  .maskot-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 12px 26px -14px rgba(123,77,255,0.7); }
   .seg button { flex: 1; border: 1px solid rgba(28,20,70,0.13); background: rgba(255,255,255,0.9); border-radius: 12px; padding: 10px; cursor: pointer; font-weight: 500; transition: all .25s var(--ease); }
   .seg button:hover { border-color: var(--ink); }
   .seg button.on { border-color: var(--ink); background: var(--ink); color: #fff; box-shadow: 0 10px 22px -12px rgba(28,20,70,0.6); }
@@ -449,6 +456,11 @@
         </div>
         <div><label for="suara">Suara narator</label><select id="suara"></select></div>
         <div class="wide"><label for="gaya">Gaya animasi</label><select id="gaya"></select><small id="gaya3d" class="hidden" style="display:block;margin-top:6px;color:var(--muted)">Gaya 3D dirender Blender di laptop render: laptop harus menyala dan menjalankan worker. Render bisa 20-60 menit.</small></div>
+        <div class="wide hidden" id="maskotBox" style="grid-column: 1 / -1">
+          <label>Maskot pemandu</label>
+          <div class="seg" id="maskotPakai" style="max-width:320px"><button data-v="1" class="on">Pakai maskot</button><button data-v="0">Tanpa maskot</button></div>
+          <div class="maskot-grid" id="maskotGrid"></div>
+        </div>
         <div><label for="audiens">Target penonton</label><input type="text" id="audiens" /></div>
         <div class="wide" style="grid-column: span 2"><label for="gayaNarasi">Gaya narasi</label><input type="text" id="gayaNarasi" /></div>
         <div class="wide"><label for="catatan">Catatan tambahan <span class="opt">(opsional)</span></label><input type="text" id="catatan" placeholder="Contoh: sebutkan 3 fakta, akhiri dengan pertanyaan ke penonton" /></div>
@@ -618,7 +630,8 @@ async function busyBtn(btn, label, fn) {
 /* ---------- konfigurasi ---------- */
 function getConfig() {
   return { topik: $("#topik").value, judul: $("#judul").value, durasi: Number($("#durasi").value), rasio: cfgRasio,
-    gaya: $("#gaya").value, audiens: $("#audiens").value, gayaNarasi: $("#gayaNarasi").value, suara: $("#suara").value, catatan: $("#catatan").value };
+    gaya: $("#gaya").value, audiens: $("#audiens").value, gayaNarasi: $("#gayaNarasi").value, suara: $("#suara").value, catatan: $("#catatan").value,
+    maskot: cfgMaskotPakai ? cfgMaskot : "none" };
 }
 function setConfig(c) {
   if (!c) return;
@@ -627,7 +640,20 @@ function setConfig(c) {
   if (c.gaya) { $("#gaya").value = c.gaya; $("#gaya3d")?.classList.toggle("hidden", c.gaya !== "3d" && c.gaya !== "diorama"); }
   if (c.suara) $("#suara").value = c.suara;
   if (c.rasio) setRasio(c.rasio);
+  if (c.maskot) { cfgMaskotPakai = c.maskot !== "none"; if (c.maskot !== "none") cfgMaskot = c.maskot; renderMaskot(); }
+  sync3d();
 }
+/* ---------- maskot pemandu (gaya 3D & diorama) ---------- */
+let cfgMaskot = "robo", cfgMaskotPakai = true, maskotList = [];
+function renderMaskot() {
+  document.querySelectorAll("#maskotPakai button").forEach(b => b.classList.toggle("on", (b.dataset.v === "1") === cfgMaskotPakai));
+  const grid = $("#maskotGrid");
+  grid.classList.toggle("hidden", !cfgMaskotPakai);
+  grid.innerHTML = maskotList.map(m => `<button type="button" class="maskot-card${m.id === cfgMaskot ? " on" : ""}" data-id="${m.id}">
+    <img src="/maskot/${m.id}.jpg" alt="${m.nama}" loading="lazy" /><b>${m.nama}</b><span>${m.ket}</span></button>`).join("");
+  grid.querySelectorAll(".maskot-card").forEach(b => b.onclick = () => { cfgMaskot = b.dataset.id; renderMaskot(); saveDraft(); });
+}
+document.querySelectorAll("#maskotPakai button").forEach(b => b.onclick = () => { cfgMaskotPakai = b.dataset.v === "1"; renderMaskot(); saveDraft(); });
 function setRasio(v) { cfgRasio = v; document.querySelectorAll("#rasio button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); }
 document.querySelectorAll("#rasio button").forEach(b => b.onclick = () => { setRasio(b.dataset.v); saveDraft(); });
 
@@ -692,7 +718,11 @@ $("#addScene").onclick = () => { plan.scenes.push({ narasi: "", visual: "", taha
 let preUsage = [];
 function saveDraft() { store.set("draft", { config: getConfig(), prompt: $("#prompt").value, plan, preUsage }); }
 ["topik","judul","durasi","gaya","audiens","gayaNarasi","suara","catatan","prompt"].forEach(id => $("#"+id).addEventListener("input", saveDraft));
-const sync3d = () => $("#gaya3d").classList.toggle("hidden", !["3d", "diorama"].includes($("#gaya").value));
+function sync3d() {
+  const blender = ["3d", "diorama"].includes($("#gaya").value);
+  $("#gaya3d").classList.toggle("hidden", !blender);
+  $("#maskotBox").classList.toggle("hidden", !blender);
+}
 $("#gaya").addEventListener("change", () => { sync3d(); if (plan) renderScenes(); });
 
 /* ---------- langkah ---------- */
@@ -951,6 +981,7 @@ $("#newBtn").onclick = () => {
     $("#plats").innerHTML = status.platforms.map(p => `<label class="plat"><input type="checkbox" value="${p.name}" ${p.ready ? "" : "disabled"}> ${p.name} ${p.ready ? "" : "<small>— belum disetel (lihat README)</small>"}</label>`).join("");
     $("#gaya").innerHTML = Object.entries(status.gaya).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
     $("#suara").innerHTML = status.suara.map(s => `<option value="${s.id}">${s.label}</option>`).join("");
+    maskotList = status.maskot || [];
     setConfig(status.defaults);
     const d = store.get("draft");
     if (d) { if (Array.isArray(d.preUsage)) preUsage = d.preUsage; setConfig(d.config); if (d.prompt) { $("#prompt").value = d.prompt; unlock(2); markDone(1); } if (d.plan) { fillPlan(d.plan); unlock(3); markDone(2); } }

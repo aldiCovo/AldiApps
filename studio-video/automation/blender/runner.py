@@ -27,6 +27,7 @@ raytrace = os.environ.get("STUDIO_RAYTRACE", "0") == "1"  # pantulan raytracing 
 
 with open(job_path, encoding="utf-8") as f:
     job = json.load(f)
+S.HOST_ID = job.get("maskot") or "robo"
 code = open(code_path, encoding="utf-8").read()
 ns = {"__name__": "scene"}
 exec(compile(code, "scene.py", "exec"), ns)

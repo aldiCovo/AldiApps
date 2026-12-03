@@ -12,6 +12,7 @@ export type VideoConfig = {
   audiens: string;
   gayaNarasi: string;
   suara: string; // id suara Edge TTS
+  maskot: string; // gaya 3D/diorama: id maskot pemandu (lihat MASKOT) atau "none" = tanpa maskot
   catatan?: string; // permintaan tambahan bebas
 };
 
@@ -23,6 +24,7 @@ export const DEFAULT_CONFIG: VideoConfig = {
   audiens: "Umum, remaja dan dewasa muda Indonesia",
   gayaNarasi: "Santai, cepat, bertenaga, tetap sopan",
   suara: "id-ID-GadisNeural",
+  maskot: "robo",
 };
 
 export const GAYA_LABEL: Record<Gaya, string> = {
@@ -35,6 +37,26 @@ export const GAYA_LABEL: Record<Gaya, string> = {
 /** Mesin render untuk gaya ini. Gaya 3D & diorama dibuat Blender di laptop render, sisanya Remotion. */
 export type Engine = "remotion" | "blender";
 export const engineOf = (gaya: Gaya): Engine => (gaya === "3d" || gaya === "diorama" ? "blender" : "remotion");
+
+/** Maskot pemandu untuk gaya Blender (3D & diorama). Model 3D-nya ada di automation/blender/studio_kit.py (HOSTS),
+ * gambar contohnya di automation/web/maskot/<id>.jpg. Menambah maskot: buat modelnya di kit, render gambarnya, tambah di sini. */
+export type Maskot = { id: string; nama: string; ket: string; prompt: string };
+export const MASKOT: Maskot[] = [
+  {
+    id: "robo",
+    nama: "Robo",
+    ket: "Robot putih ramah: helm dengan visor gelap, mata biru menyala, telinga oranye dan dua antena.",
+    prompt:
+      "a friendly white robot (helmet head with a dark visor and glowing blue eyes, orange ear pods with two antennas, white body with orange collar and blue chest light, jointed arms and legs)",
+  },  {
+    id: "oyen",
+    nama: "Oyen",
+    ket: "Kucing oranye lucu: kepala besar, mata hijau berkilau, senyum lebar, kalung merah dengan lonceng emas.",
+    prompt:
+      "a cute orange tabby cat (big round head with forehead stripes, huge shiny green eyes, wide open smile, pink-lined pointy ears, whiskers, red collar with a gold bell, cream belly and paws, curled tail)",
+  },
+];
+export const maskotOf = (id: string) => MASKOT.find((m) => m.id === id) ?? null;
 
 export const SUARA: { id: string; label: string }[] = [
   { id: "id-ID-GadisNeural", label: "Gadis (perempuan)" },
@@ -62,6 +84,7 @@ export function normalizeConfig(c: Partial<VideoConfig>): VideoConfig {
     rasio: d.rasio === "16:9" ? "16:9" : "9:16",
     gaya: d.gaya === "kartun" || d.gaya === "3d" || d.gaya === "diorama" ? d.gaya : "kinetic",
     suara: SUARA.some((s) => s.id === d.suara) ? d.suara : DEFAULT_CONFIG.suara,
+    maskot: d.maskot === "none" || maskotOf(String(d.maskot)) ? String(d.maskot) : DEFAULT_CONFIG.maskot,
     catatan: d.catatan?.trim() || undefined,
   };
 }

@@ -6,7 +6,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { apiKeyReady, makeMasterPrompt, makePlan, MODE_LABEL, PlanSchema, type AiMode } from "./claude";
-import { DEFAULT_CONFIG, GAYA_LABEL, normalizeConfig, SUARA } from "./config";
+import { DEFAULT_CONFIG, GAYA_LABEL, MASKOT, normalizeConfig, SUARA } from "./config";
 import { env, ROOT } from "./env";
 import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, uploadJob, type Reporter, type Stage } from "./pipeline";
 import { appendLedger, cleanEntries, PRE_LANGKAH, thisMonth, type UsageEntry } from "./usage";
@@ -303,6 +303,10 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   }
   if (m === "GET" && (p === "/" || p === "/index.html")) return sendFile(req, res, path.join(WEB, me ? "index.html" : "landing.html"));
   if (m === "GET" && (p === "/terms" || p === "/privacy")) return sendFile(req, res, path.join(WEB, `${p.slice(1)}.html`));
+  // Gambar contoh maskot pemandu (galeri di form Studio).
+  const mk = p.match(/^\/maskot\/([a-z0-9-]+\.jpg)$/);
+  if ((m === "GET" || m === "HEAD") && mk) return sendFile(req, res, path.join(WEB, "maskot", mk[1]), false, "public, max-age=3600");
+
   // Contoh video hasil Studio untuk halaman depan (file tetap di automation/web/showcase).
   const sm = p.match(/^\/showcase\/([a-z0-9-]+\.(?:mp4|jpg))$/);
   if ((m === "GET" || m === "HEAD") && sm) return sendFile(req, res, path.join(WEB, "showcase", sm[1]), false, "public, max-age=86400");
@@ -428,6 +432,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       defaults: DEFAULT_CONFIG,
       gaya: GAYA_LABEL,
       suara: SUARA,
+      maskot: MASKOT.map(({ id, nama, ket }) => ({ id, nama, ket })),
       // Kreator tidak melihat job orang lain di antrean render.
       render: isOwner ? render : { ...render, queue: render.queue.map((q) => ({ ...q, jobId: mine(q.jobId) ? q.jobId : "" })) },
       task: t,

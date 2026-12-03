@@ -21,6 +21,7 @@ export type JobData = {
   music: string | null; // path relatif terhadap public/
   sfx?: boolean; // true jika public/sfx/*.wav tersedia (whoosh antar-scene)
   engine?: "remotion" | "blender"; // kosong = remotion; "blender" = scene.py dirender Blender di laptop
+  maskot?: string; // gaya Blender: id maskot pemandu, "none" = tanpa maskot; kosong = "robo" (job lama)
   style?: "diorama"; // tampilan infografis: label + judul kiri atas, teks tahap kiri bawah, progress bersegmen, tanpa subtitle karaoke
   kicker?: string; // gaya diorama: label kecil di atas judul (mis. "PROSES TERBENTUKNYA")
   title?: string; // gaya diorama: judul pendek kiri atas (mis. "Air Pegunungan")

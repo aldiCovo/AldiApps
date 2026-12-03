@@ -1424,18 +1424,139 @@ def _robot(name, location, height, heading):
     return m
 
 
+def _cat(name, location, height, heading):
+    """Kucing oranye "Oyen": kepala besar chibi, mata besar berkilau, mulut terbuka tersenyum, loreng, kumis,
+    kalung merah dengan lonceng emas, ekor melengkung. API sama dengan Mascot (idle, walk, wave, point, ...)."""
+    m = Mascot(name)
+    orange = material(_col("#f39a3d"), 0.6, name=name + "Fur")
+    stripe = material(_col("#d06a1c"), 0.6, name=name + "Stripe")
+    cream = material(_col("#fff1dc"), 0.65, name=name + "Cream")
+    pink = material(_col("#f7a1ad"), 0.5, name=name + "Pink")
+    dark = material(_col("#2a1d24"), 0.35, name=name + "Dark")
+    white = material(_col("#ffffff"), 0.25, name=name + "White")
+    iris = material(_col("#56b36b"), 0.3, name=name + "Iris")
+    shine = material((1, 1, 1), 0.1, emission=(1, 1, 1), emission_strength=2.5, name=name + "Shine")
+    red = material(_col("#d8343a"), 0.45, name=name + "Collar")
+    gold = material(_col("#f2c14e"), 0.25, metallic=0.8, name=name + "Gold")
+    mouth_m = material(_col("#8c2a3c"), 0.5, name=name + "Mouth")
+    blush = material(_col("#f47c95"), 0.6, name=name + "Blush")
+
+    BZ, BODY = 0.29, (0.17, 0.15, 0.2)        # badan
+    NECK = 0.47                               # leher (pivot kepala)
+    hc = Vector((0, 0, 0.23))                 # pusat kepala relatif leher
+    H = (0.3, 0.26, 0.25)                     # setengah ukuran kepala
+    unit = height / (NECK + hc.z + H[2])
+
+    root = _empty(name, None, location)
+    root.scale = (unit, unit, unit)
+    root.rotation_euler = (0, 0, math.radians(heading))
+    root["studio_mascot"] = name
+    hips = _empty(name + ".hips", root)
+    m.root, m.hips = root, hips
+
+    def on_head(d, inset=0.0):
+        d = Vector(d).normalized()
+        return hc + d * (_ell(H, d) - inset)
+
+    _sph(hips, name + ".body", (0, 0, BZ), BODY, orange)
+    _sph(hips, name + ".belly", (0, -0.085, BZ - 0.02), (0.11, 0.08, 0.15), cream)
+    for k, z in enumerate((0.34, 0.27)):
+        for sx in (1, -1):
+            st = _sph(hips, f"{name}.bstripe{k}{sx}", (sx * 0.15, 0.03, BZ + z - 0.29), (0.035, 0.07, 0.016), stripe)
+            st.rotation_euler = (0, math.radians(sx * 25), 0)
+    _part(tube([(0, 0.12, 0.17), (0.05, 0.26, 0.2), (0.12, 0.3, 0.38), (0.1, 0.24, 0.52)], 0.04, orange,
+               taper=(0.045, 0.03)), hips, name + ".tail")
+    _sph(hips, name + ".tailtip", (0.1, 0.24, 0.53), 0.034, stripe)
+    m.anchors["belly"] = _empty(name + ".a_belly", hips, (0, -0.17, BZ))
+    m.anchors["back"] = _empty(name + ".a_back", hips, (0, 0.16, BZ + 0.05))
+    m.anchors["feet"] = _empty(name + ".a_feet", root, (0, 0, 0))
+
+    for side, sx in (("l", 1), ("r", -1)):
+        sh = _empty(f"{name}.arm_{side}", hips, (sx * 0.13, -0.02, 0.4))
+        _capsule(sh, f"{name}.arm_{side}.limb", 0.04, -0.17, 0.045, orange)
+        _sph(sh, f"{name}.paw_{side}", (0, -0.01, -0.18), (0.052, 0.05, 0.045), cream)
+        m.anchors["hand_" + side] = _empty(f"{name}.a_hand_{side}", sh, (0, -0.04, -0.2))
+        hp = _empty(f"{name}.leg_{side}", hips, (sx * 0.085, 0, 0.17))
+        _capsule(hp, f"{name}.leg_{side}.limb", 0.05, -0.13, 0.06, orange)
+        _sph(hp, f"{name}.foot_{side}", (0, -0.04, -0.14), (0.07, 0.09, 0.04), cream)
+        m.joints["arm_" + side], m.joints["leg_" + side] = sh, hp
+
+    neck = _empty(name + ".neck", hips, (0, 0, NECK))
+    m.neck = neck
+    _part(prim("torus", (0, 0, 0.0), (0.135, 0.12, 0.09), mat=red), neck, name + ".collar")
+    _sph(neck, name + ".bell", (0, -0.13, -0.045), 0.038, gold)
+    m.head = _sph(neck, name + ".head", tuple(hc), H, orange)
+    _sph(neck, name + ".jowl", tuple(hc + Vector((0, -0.01, -0.07))), (0.31, 0.24, 0.16), orange)
+    for sx in (1, -1):  # dua pipi moncong khas kucing
+        _sph(neck, f"{name}.muzzle{sx}", tuple(on_head((sx * 0.2, -1, -0.5), 0.035)), (0.08, 0.06, 0.065), cream)
+    # loreng dahi: menempel datar di permukaan kepala
+    for k, x in enumerate((-0.5, 0, 0.5)):
+        d = Vector((x * 0.32, -0.62, 0.78)).normalized()
+        st = _sph(neck, f"{name}.stripe{k}", tuple(on_head(d, 0.012)), (0.022, 0.05, 0.018), stripe)
+        st.rotation_euler = Vector((0, 0, 1)).rotation_difference(d).to_euler()
+    # telinga runcing
+    for sx in (1, -1):
+        d = Vector((sx * 0.62, 0.0, 0.79)).normalized()
+        base = on_head(d, 0.05)
+        h = 0.2
+        e = _part(prim("cone", tuple(base + d * h * 0.5), (0.1, 0.06, h / 2), mat=orange), neck, f"{name}.ear{sx}")
+        _along(e, d)
+        ei = _part(prim("cone", tuple(base + d * h * 0.42 + Vector((0, -0.03, 0))), (0.06, 0.025, h * 0.36), mat=pink),
+                   neck, f"{name}.earIn{sx}")
+        _along(ei, d)
+    # mata besar
+    for sx in (1, -1):
+        d = Vector((sx * 0.4, -0.88, 0.1)).normalized()
+        piv = _empty(f"{name}.eye{sx}", neck, tuple(on_head(d, 0.02)))
+        m.eye_pivots.append(piv)
+        fwd = d * 0.025
+        _sph(piv, f"{name}.eyeW{sx}", (0, 0, 0), (0.085, 0.04, 0.095), white)
+        _sph(piv, f"{name}.iris{sx}", tuple(fwd), (0.066, 0.035, 0.076), iris)
+        _sph(piv, f"{name}.pupil{sx}", tuple(fwd * 1.5), (0.042, 0.03, 0.05), dark)
+        _sph(piv, f"{name}.shine{sx}", tuple(fwd * 2.0 + Vector((-sx * 0.018, 0, 0.03))), 0.019, shine)
+        _sph(piv, f"{name}.shine2{sx}", tuple(fwd * 1.9 + Vector((sx * 0.02, 0, -0.03))), 0.009, shine)
+        cd = Vector((sx * 0.62, -0.7, -0.3)).normalized()
+        _sph(neck, f"{name}.cheek{sx}", tuple(on_head(cd, 0.01)), (0.05, 0.02, 0.03), blush)
+        for k, (dz, ang) in enumerate(((0.0, 8), (-0.025, -4), (-0.05, -16))):
+            p0 = on_head(Vector((sx * 0.45, -0.85, -0.38 + dz)), 0.03)
+            p1 = p0 + Vector((sx * 0.17, -0.02, math.sin(math.radians(ang)) * 0.17))
+            _part(tube([tuple(p0), tuple(p1)], 0.0045, dark, smooth=False), neck, f"{name}.whisker{sx}{k}")
+    # hidung, senyum "w" di atas pipi moncong, mulut terbuka di bawahnya (semua menancap di permukaan wajah)
+    _sph(neck, name + ".nose", tuple(on_head((0, -1, -0.36), -0.005)), (0.03, 0.02, 0.02), pink)
+    # mulut terbuka tersenyum: setengah lingkaran tertanam rata di wajah, lidah di dalamnya
+    mo = on_head((0, -1, -0.6), -0.028)
+    mouth = _sph(neck, name + ".mouth", tuple(mo), (0.066, 0.022, 0.046), mouth_m)
+    mouth.rotation_euler = (math.radians(-28), 0, 0)
+    tg = _sph(neck, name + ".tongue", tuple(mo + Vector((0, -0.014, -0.028))), (0.038, 0.012, 0.02), pink)
+    tg.rotation_euler = (math.radians(-28), 0, 0)
+    m.anchors["head"] = _empty(name + ".a_head", neck, tuple(hc))
+    m.anchors["head_top"] = _empty(name + ".a_top", neck, tuple(hc + Vector((0, 0, H[2]))))
+    m.anchors["face"] = _empty(name + ".a_face", neck, tuple(hc + Vector((0, -H[1] - 0.04, 0))))
+    return m
+
+
+HOSTS = {"robo": (_robot, "Robo"), "oyen": (_cat, "Oyen")}  # id -> (pembuat model, nama objek)
+
+HOST_ID = "robo"  # diisi runner dari job.json ("maskot"); "none" = video tanpa maskot pemandu
+
+
 def host(location=(0, 0, 0), height=1.2, heading=0):
-    """Maskot pemandu Studio "Robo" (robot putih) dengan desain tetap. Tidak ada parameter warna/bentuk: selalu on-model.
-    Satu per scene. Kembalikan Mascot yang sama seperti S.mascot (idle, walk, wave, point, cheer, ...)."""
+    """Maskot pemandu pilihan pengguna (HOST_ID: robo, oyen, ...) dengan desain tetap. Tidak ada parameter warna/bentuk:
+    selalu on-model. Satu per scene. Kembalikan Mascot yang sama seperti S.mascot (idle, walk, wave, point, cheer, ...)."""
+    if HOST_ID == "none":
+        raise RuntimeError("Video ini tanpa maskot pemandu: hapus semua pemanggilan S.host().")
     if any(o.get("studio_host") for o in bpy.data.objects):
         raise RuntimeError("S.host() hanya boleh dipanggil sekali per scene.")
-    m = _robot(HOST_NAME, location, height, heading)
+    build, name = HOSTS.get(HOST_ID, HOSTS["robo"])
+    m = build(name, location, height, heading)
     m.root["studio_host"] = 1
     return m
 
 
 def check_host(scene_index):
-    """Pemandu wajib muncul di setiap scene. Kembalikan pesan masalah atau None."""
+    """Pemandu wajib muncul di setiap scene (kecuali video tanpa maskot). Kembalikan pesan masalah atau None."""
+    if HOST_ID == "none":
+        return None
     if not any(o.get("studio_host") for o in bpy.data.objects):
         return f"scene {scene_index + 1} tidak memuat maskot pemandu: panggil m = S.host(...) dan animasikan di scene ini."
     return None

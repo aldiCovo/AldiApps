@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { SceneWord } from "../src/auto/types";
-import { DEFAULT_CONFIG, engineOf, GAYA_LABEL, maxWords, sceneRange, size, SUARA, type VideoConfig } from "./config";
+import { DEFAULT_CONFIG, engineOf, GAYA_LABEL, maskotOf, maxWords, sceneRange, size, SUARA, type VideoConfig } from "./config";
 import { env, ROOT } from "./env";
 import { priceUsd, type Langkah, type OnUsage, type UsageEntry } from "./usage";
 
@@ -205,8 +205,18 @@ export async function makePlan(prompt: string, cfg: VideoConfig = DEFAULT_CONFIG
     cfg.gaya === "diorama"
       ? `\n\nGAYA DIORAMA 3D (BLENDER) - menggantikan aturan VISUAL di atas\n- Video berupa infografis 3D low-poly yang rapi dan cerah, seperti diagram proses di buku pelajaran yang hidup: SATU diorama/potongan dunia yang sama dipakai di semua scene (mis. potongan gunung terbelah yang memperlihatkan lapisan tanah, batuan, dan air tanah; laut di satu sisi; pohon cemara low-poly; matahari; awan), kamera bergerak pelan dan menyambung antar scene, menyorot bagian yang sedang dijelaskan.\n- Proses digambarkan dengan partikel dan aliran yang bergerak: uap heksagon naik, awan berkumpul, hujan turun, air meresap lewat lapisan, mengalir di bawah tanah, keluar sebagai mata air, panah alur.\n- Robo (maskot robot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.\n- Tidak ada teks 3D di dalam dunia. Teks layar dibuat otomatis dari kicker, judulPendek, tahap, dan ket.\n- Isi kicker + judulPendek. Tiap scene: tahap (judul tahap singkat), ket (keterangan maks 60 karakter), bernomor (true untuk tahap proses; false untuk pembuka dan penutup). Usahakan 3-6 tahap bernomor.\n- Deskripsikan per scene di visual: bagian diorama yang disorot, partikel/aliran yang bergerak, posisi & gerak kamera (dari mana ke mana, menyambung dari scene sebelumnya), dan aksi Robo.`
       : "";
+  const mk = maskotOf(cfg.maskot);
+  const pemandu =
+    cfg.gaya === "3d" || cfg.gaya === "diorama"
+      ? mk
+        ? `\n- MASKOT PEMANDU: ${mk.nama} (${mk.ket}) muncul di setiap scene sebagai pemandu yang menjelaskan ke penonton.`
+        : "\n- Tanpa maskot pemandu: jangan menulis karakter pemandu."
+      : "";
   const PLAN_SYSTEM =
-    planSystem(cfg) + "\n" + (cfg.gaya === "3d" || cfg.gaya === "diorama" ? PLAN_RULES.split("\n\nVISUAL")[0] : PLAN_RULES) + kartun + tiga + diorama;
+    planSystem(cfg) + "\n" + (cfg.gaya === "3d" || cfg.gaya === "diorama" ? PLAN_RULES.split("\n\nVISUAL")[0] : PLAN_RULES) + kartun + tiga + diorama.replace(
+      "\n- Robo (maskot robot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.",
+      mk ? `\n- ${mk.nama} (maskot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.` : "",
+    ).replace(", dan aksi Robo.", mk ? `, dan aksi ${mk.nama}.` : ".") + pemandu;
   if (mode === "langganan") {
     const res = await runClaudeCli(
       [
@@ -252,7 +262,7 @@ export function codeSystem(cfg: VideoConfig = DEFAULT_CONFIG): string {
 }
 
 /** Prompt sistem penulis skrip Blender (gaya 3D). Kit: automation/blender/studio_kit.py. */
-export function blenderSystem(cfg: VideoConfig): string {
+function blenderSystemBase(cfg: VideoConfig): string {
   const { width: w, height: h } = size(cfg.rasio);
   const frame =
     cfg.rasio === "16:9"
@@ -266,6 +276,34 @@ export function blenderSystem(cfg: VideoConfig): string {
   const [head, rest] = BLENDER_SYSTEM.split("\nART DIRECTION\n");
   const code = rest.slice(rest.indexOf("\nCODE RULES"));
   return head.replace("__FRAME__", dframe).replace("- Headlines: ONLY via S.title", DIORAMA_KIT + "\n- Headlines (NOT used in this style): S.title") + DIORAMA_ART + code;
+}
+
+/** Prompt sistem penulis skrip Blender, disesuaikan dengan maskot pemandu pilihan (atau tanpa maskot). */
+export function blenderSystem(cfg: VideoConfig): string {
+  return withMaskot(blenderSystemBase(cfg), cfg.maskot);
+}
+
+const ROBO_DESC =
+  'a friendly white robot (helmet head with a dark visor and glowing blue eyes, orange ear pods with two antennas, white body with orange collar and blue chest light, jointed arms and legs)';
+
+/** Teks prompt ditulis untuk Robo; ganti dengan maskot lain, atau buang aturan pemandu jika tanpa maskot. */
+function withMaskot(text: string, id: string): string {
+  if (id === "none") {
+    return text
+      .split("\n")
+      .filter((l) => !/S\.host|^- PRESENTER|^- FRAMING ROBO/.test(l))
+      .join("\n")
+      .replace("trees, rocks, Robo and particles", "trees, rocks and particles")
+      .replace("Other characters the topic needs (the animal, person or creature the video is about) stand next to Robo. ", "")
+      .replace(" Every other character MUST be S.mascot (usually none in this style).", " Characters, if any, MUST be S.mascot.");
+  }
+  const m = maskotOf(id);
+  if (!m || m.id === "robo") return text;
+  return text
+    .replace(ROBO_DESC, m.prompt)
+    .replace("FRAMING ROBO", "FRAMING THE PRESENTER")
+    .replace("antennas to feet", "head to feet")
+    .replace(/\bRobo\b/g, m.nama);
 }
 
 const DIORAMA_KIT = `- DIORAMA TOOLS (use these for this style):

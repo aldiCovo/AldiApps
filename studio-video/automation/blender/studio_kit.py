@@ -1042,35 +1042,125 @@ def mascot(name="Mascot", location=(0, 0, 0), height=1.2, heading=0, color="#c98
 
 
 # Maskot tetap Studio (pemandu di setiap video 3D). Desain dikunci di sini agar sama persis di semua video:
-# robot kecil, badan biru, kepala putih, lengan/kaki abu, topi kuning, lampu dada & antena kuning menyala.
+# robot putih bersendi: kepala helm dengan visor gelap & mata biru menyala, "telinga" oranye + antena, badan putih
+# dengan kerah oranye dan panel dada biru berlampu, lengan/kaki bersegmen dengan sendi abu gelap.
 HOST_NAME = "Robo"
-HOST_STYLE = dict(color="#3d7bd9", belly=None, limbs="#b8c4d6", head_color="#eef2f7", body="tall", head_size=1.05,
-                  ears="none", snout="none", eyes="cute", cheeks=True, tail="none", hat="cap", hat_color="#ffc83d")
+
+
+def _rbox(parent, name, loc, half, mat, r=0.03):
+    """Kotak membulat (ukuran setengah = half) yang tetap rapi walau tidak kubus."""
+    bpy.ops.mesh.primitive_cube_add(size=2)
+    o = bpy.context.active_object
+    for v in o.data.vertices:
+        v.co = (v.co.x * half[0], v.co.y * half[1], v.co.z * half[2])
+    o.location = loc
+    bv = o.modifiers.new("Bevel", "BEVEL")
+    bv.width = min(r, *[h * 0.98 for h in half])
+    bv.segments = 6
+    bv.harden_normals = True
+    bpy.ops.object.shade_smooth()
+    _apply_mat(o, mat)
+    return _part(o, parent, name)
+
+
+def _capsule(parent, name, top, bottom, radius, mat, x=0.0, y=0.0):
+    """Kapsul tegak dari z=top ke z=bottom (bottom < top) untuk lengan/kaki."""
+    c0, c1 = top - radius, bottom + radius
+    prof = [(radius * math.sin(math.radians(a)), c1 - radius * math.cos(math.radians(a))) for a in range(0, 91, 15)]
+    prof += [(radius * math.sin(math.radians(a)), c0 - radius * math.cos(math.radians(a))) for a in range(90, 181, 15)]
+    o = lathe(prof, mat, name=name, location=(x, y, 0), segments=40)
+    return _part(o, parent, name)
+
+
+def _robot(name, location, height, heading):
+    m = Mascot(name)
+    white = material(_col("#f3f5f8"), 0.32, name=name + "White")
+    dark = material(_col("#2c3546"), 0.45, name=name + "Dark")
+    visor = material(_col("#141b2b"), 0.12, name=name + "Visor")
+    orange = material(_col("#f5a524"), 0.4, name=name + "Orange")
+    blue = material(_col("#3d7bd9"), 0.35, name=name + "Blue")
+    glow = material(_col("#1fa2ff"), 0.2, emission=_col("#1f9bff"), emission_strength=1.2, name=name + "Glow")
+
+    HIP, TORSO_Z, TOP = 0.40, 0.60, 0.74       # pinggul, pusat badan, puncak badan
+    hc_z, hr = 0.95, (0.225, 0.19, 0.18)    # pusat & setengah ukuran kepala
+    unit = height / (hc_z + hr[2])
+
+    root = _empty(name, None, location)
+    root.scale = (unit, unit, unit)
+    root.rotation_euler = (0, 0, math.radians(heading))
+    root["studio_mascot"] = name
+    hips = _empty(name + ".hips", root)
+    m.root, m.hips = root, hips
+
+    # badan
+    _rbox(hips, name + ".body", (0, 0, TORSO_Z), (0.15, 0.11, 0.135), white, 0.07)
+    _rbox(hips, name + ".collar", (0, 0, TOP - 0.01), (0.115, 0.085, 0.022), orange, 0.02)
+    _rbox(hips, name + ".chest", (0, -0.1, TORSO_Z + 0.005), (0.07, 0.03, 0.075), blue, 0.025)
+    lamp = _part(prim("cylinder", (0, -0.128, TORSO_Z + 0.015), (0.042, 0.042, 0.012), (90, 0, 0), mat=glow), hips, name + ".chest_light")
+    lamp.name = name + ".chest_light"
+    _rbox(hips, name + ".belt", (0, 0, 0.475), (0.135, 0.1, 0.022), dark, 0.02)
+    _rbox(hips, name + ".buckle", (0, -0.1, 0.475), (0.04, 0.015, 0.018), orange, 0.01)
+    _rbox(hips, name + ".pelvis", (0, 0, 0.42), (0.12, 0.09, 0.05), white, 0.04)
+    m.anchors["belly"] = _empty(name + ".a_belly", hips, (0, -0.16, TORSO_Z))
+    m.anchors["back"] = _empty(name + ".a_back", hips, (0, 0.14, TORSO_Z + 0.03))
+    m.anchors["feet"] = _empty(name + ".a_feet", root, (0, 0, 0))
+
+    for side, sx in (("l", 1), ("r", -1)):  # kiri karakter = +X (karakter menghadap -Y)
+        sh = _empty(f"{name}.arm_{side}", hips, (sx * 0.19, 0, TOP - 0.06))
+        _sph(sh, f"{name}.shoulder_{side}", (0, 0, 0), 0.062, orange if side == "l" else blue)
+        _capsule(sh, f"{name}.upper_{side}", -0.02, -0.15, 0.04, white)
+        _sph(sh, f"{name}.elbow_{side}", (0, 0, -0.155), 0.04, dark)
+        _capsule(sh, f"{name}.fore_{side}", -0.15, -0.285, 0.046, white)
+        _part(prim("cylinder", (0, 0, -0.265), (0.05, 0.05, 0.014), mat=orange), sh, f"{name}.cuff_{side}")
+        _sph(sh, f"{name}.hand_{side}", (0, -0.005, -0.315), (0.042, 0.03, 0.05), dark)
+        _sph(sh, f"{name}.thumb_{side}", (-sx * 0.03, -0.022, -0.3), (0.016, 0.016, 0.026), dark)
+        m.anchors["hand_" + side] = _empty(f"{name}.a_hand_{side}", sh, (0, -0.03, -0.33))
+
+        hp = _empty(f"{name}.leg_{side}", hips, (sx * 0.068, 0, HIP))
+        _capsule(hp, f"{name}.thigh_{side}", 0.02, -0.15, 0.048, white)
+        _sph(hp, f"{name}.knee_{side}", (0, -0.005, -0.165), 0.045, dark)
+        _capsule(hp, f"{name}.shin_{side}", -0.15, -0.33, 0.052, white)
+        _rbox(hp, f"{name}.boot_{side}", (0, -0.025, -HIP + 0.05), (0.062, 0.095, 0.045), white, 0.035)
+        _rbox(hp, f"{name}.sole_{side}", (0, -0.025, -HIP + 0.012), (0.066, 0.1, 0.014), dark, 0.012)
+        m.joints["arm_" + side], m.joints["leg_" + side] = sh, hp
+
+    # leher & kepala
+    neck = _empty(name + ".neck", hips, (0, 0, TOP))
+    m.neck = neck
+    _part(prim("cylinder", (0, 0, 0.03), (0.05, 0.05, 0.045), mat=dark), neck, name + ".neckpipe")
+    hc = Vector((0, 0, hc_z - TOP))
+    m.head = _rbox(neck, name + ".head", tuple(hc), hr, white, 0.12)
+    _rbox(neck, name + ".visor", tuple(hc + Vector((0, -0.172, 0.028))), (0.165, 0.03, 0.085), visor, 0.06)
+    for sx in (1, -1):
+        piv = _empty(f"{name}.eye{sx}", neck, tuple(hc + Vector((sx * 0.065, -0.204, 0.032))))
+        m.eye_pivots.append(piv)
+        _sph(piv, f"{name}.eyeglow{sx}", (0, 0, 0), (0.032, 0.012, 0.044), glow)
+        # telinga oranye + antena biru
+        _part(prim("cylinder", tuple(hc + Vector((sx * 0.225, 0, 0.0))), (0.062, 0.062, 0.028), (0, 90, 0), mat=orange),
+              neck, f"{name}.ear{sx}")
+        _part(prim("cylinder", tuple(hc + Vector((sx * 0.252, 0, 0.0))), (0.035, 0.035, 0.012), (0, 90, 0), mat=white),
+              neck, f"{name}.earcap{sx}")
+        _part(tube([tuple(hc + Vector((sx * 0.235, 0, 0.03))), tuple(hc + Vector((sx * 0.24, 0, 0.29)))], 0.009, dark, smooth=False),
+              neck, f"{name}.antenna{sx}")
+        _sph(neck, f"{name}.antenna_ball{sx}", tuple(hc + Vector((sx * 0.24, 0, 0.305))), 0.026, glow)
+    pts = []
+    for k in range(7):  # senyum di bawah visor
+        t = -1 + k / 3
+        pts.append(tuple(hc + Vector((t * 0.05, -0.176, -0.1 - 0.018 * (1 - t * t)))))
+    _part(tube(pts, 0.007, dark), neck, name + ".mouth")
+    m.anchors["head"] = _empty(name + ".a_head", neck, tuple(hc))
+    m.anchors["head_top"] = _empty(name + ".a_top", neck, tuple(hc + Vector((0, 0, hr[2]))))
+    m.anchors["face"] = _empty(name + ".a_face", neck, tuple(hc + Vector((0, -0.215, 0))))
+    return m
 
 
 def host(location=(0, 0, 0), height=1.2, heading=0):
-    """Maskot pemandu Studio (robot kecil) dengan desain tetap. Tidak ada parameter warna/bentuk: selalu on-model.
+    """Maskot pemandu Studio "Robo" (robot putih) dengan desain tetap. Tidak ada parameter warna/bentuk: selalu on-model.
     Satu per scene. Kembalikan Mascot yang sama seperti S.mascot (idle, walk, wave, point, cheer, ...)."""
     if any(o.get("studio_host") for o in bpy.data.objects):
         raise RuntimeError("S.host() hanya boleh dipanggil sekali per scene.")
-    m = mascot(HOST_NAME, location, height, heading, **HOST_STYLE)
+    m = _robot(HOST_NAME, location, height, heading)
     m.root["studio_host"] = 1
-    bw, bd, bh = _BODY[HOST_STYLE["body"]]
-    rh = 0.27 * HOST_STYLE["head_size"]
-    bz = bh + 0.14
-    hc = Vector((0, 0, bh + rh * 0.55 - bh * 0.8))  # pusat kepala relatif leher (lihat mascot)
-    glow = material(_col("#ffd23f"), 0.3, emission=_col("#ffd23f"), emission_strength=2.5, name=HOST_NAME + "Glow")
-    steel = material(_col("#8a97ab"), 0.35, metallic=0.6, name=HOST_NAME + "Steel")
-    # lampu dada (tertanam sedikit di badan) + cincin
-    _sph(m.hips, HOST_NAME + ".chest_ring", (0, -bd * 0.9, bz + bh * 0.12), (0.11, 0.05, 0.11), steel)
-    _sph(m.hips, HOST_NAME + ".chest_light", (0, -bd * 0.98, bz + bh * 0.12), (0.075, 0.04, 0.075), glow)
-    # antena dari dalam kepala menembus topi, bola menyala di ujung
-    tip = hc + Vector((0, 0, rh * 1.75))
-    _part(tube([tuple(hc + Vector((0, 0, rh * 0.8))), tuple(tip)], rh * 0.05, steel, smooth=False), m.neck, HOST_NAME + ".antenna")
-    _sph(m.neck, HOST_NAME + ".antenna_ball", tuple(tip), rh * 0.13, glow)
-    # baut telinga kiri-kanan
-    for sx in (1, -1):
-        _sph(m.neck, f"{HOST_NAME}.bolt{sx}", tuple(hc + Vector((sx * rh * 1.0, 0, 0))), (rh * 0.12, rh * 0.18, rh * 0.18), steel)
     return m
 
 

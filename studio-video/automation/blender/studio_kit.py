@@ -53,9 +53,12 @@ def _index(kind):
     return _INDEX[kind]
 
 
-def find_asset(kind, query):
-    """Id aset Poly Haven paling cocok untuk kata kunci (bahasa Inggris). kind: hdris | textures | models."""
+def find_asset(kind, query, max_poly=None):
+    """Id aset Poly Haven paling cocok untuk kata kunci (bahasa Inggris). kind: hdris | textures | models.
+    max_poly: lewati model yang polycount-nya di atas batas ini (agar render tetap cepat)."""
     idx = _index(kind)
+    if max_poly:
+        idx = {k: v for k, v in idx.items() if (v.get("polycount") or 0) <= max_poly}
     if query in idx:
         return query
     words = [w for w in re.split(r"[^a-z0-9]+", query.lower()) if w]
@@ -70,6 +73,8 @@ def find_asset(kind, query):
         if s > score:
             best, score = aid, s
     if not best:
+        if max_poly:
+            raise HeavyModel(f"Tidak ada model Poly Haven ringan untuk '{query}'; pakai S.tree / S.blob / S.lathe.")
         raise ValueError(f"Tidak ada aset Poly Haven ({kind}) yang cocok dengan '{query}'")
     return best
 
@@ -162,23 +167,10 @@ def point_light(location, energy=300.0, color=(1, 0.8, 0.5), radius=0.2):
     return obj
 
 
-def fog(density=0.02, color=(0.6, 0.7, 0.9), size=200.0):
-    """Kabut volumetrik dalam kubus besar (pakai density kecil: 0.005-0.05)."""
-    bpy.ops.mesh.primitive_cube_add(size=size, location=(0, 0, size / 2 - 1))
-    cube = bpy.context.active_object
-    cube.name = "Fog"
-    mat = bpy.data.materials.new("Fog")
-    mat.use_nodes = True
-    nt = mat.node_tree
-    nt.nodes.clear()
-    vol = nt.nodes.new("ShaderNodeVolumePrincipled")
-    vol.inputs["Density"].default_value = density
-    vol.inputs["Color"].default_value = (*color, 1)
-    out = nt.nodes.new("ShaderNodeOutputMaterial")
-    nt.links.new(vol.outputs["Volume"], out.inputs["Volume"])
-    cube.data.materials.append(mat)
-    cube.visible_shadow = False
-    return cube
+def fog(density=0.0, color=(0.6, 0.7, 0.9), size=200.0):
+    """Dinonaktifkan: kabut volumetrik membuat seluruh gambar pucat keputihan (juga di density 0.004) dan memperlambat
+    render. Tetap ada agar skrip lama tidak error."""
+    return None
 
 
 # ---------------------------------------------------------------- material
@@ -318,7 +310,10 @@ def group(name, children, location=(0, 0, 0)):
 def model(query, location=(0, 0, 0), rotation=(0, 0, 0), height=None, res="1k", name=None):
     """Impor model Poly Haven (mis. 'dead tree', 'rock', 'fern', 'boulder', 'wooden crate'). Kembali sebagai empty induk.
     height = tinggi akhir dalam meter (skala otomatis)."""
-    aid = find_asset("models", query)
+    words = set(re.split(r"[^a-z0-9]+", query.lower()))
+    if words & {"tree", "trees", "palm", "pine", "forest", "bush", "plant"} and not words & {"stump", "log", "trunk"}:
+        raise HeavyModel(f"S.model('{query}'): pakai S.tree(...) untuk pohon/tanaman (model Poly Haven terlalu berat).")
+    aid = find_asset("models", query, max_poly=MODEL_MAX_POLY)
     g = _files(aid)["gltf"][res]["gltf"]
     base = os.path.join(CACHE, "models", aid, res)
     main = _get(g["url"], os.path.join(base, os.path.basename(g["url"])))
@@ -327,6 +322,12 @@ def model(query, location=(0, 0, 0), rotation=(0, 0, 0), height=None, res="1k", 
     before = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=main)
     new = [o for o in bpy.data.objects if o not in before]
+    faces = sum(len(me.polygons) for me in {o.data for o in new if o.type == "MESH"})
+    if faces > MODEL_MAX_FACES:
+        for o in new:
+            bpy.data.objects.remove(o, do_unlink=True)
+        raise HeavyModel(f"S.model('{query}') -> {aid} terlalu berat ({faces} face); pakai S.tree / S.blob / S.lathe.")
+    _fast_alpha(new)
     tops = [o for o in new if o.parent is None or o.parent not in new]
     root = group(name or aid, tops)
     if height:
@@ -337,6 +338,27 @@ def model(query, location=(0, 0, 0), rotation=(0, 0, 0), height=None, res="1k", 
     root.location = location
     root.rotation_euler = [math.radians(a) for a in rotation]
     return root
+
+
+MODEL_MAX_POLY = 150_000   # batas polycount (indeks Poly Haven) saat memilih model
+MODEL_MAX_FACES = 400_000  # batas setelah impor; pohon Poly Haven bisa >3 juta face: render ~20x lebih lambat
+
+
+class HeavyModel(ValueError):
+    pass
+
+
+def _fast_alpha(objs):
+    """Transparansi BLENDED (lambat & berkedip di Eevee) diganti DITHERED."""
+    for o in objs:
+        for slot in getattr(o, "material_slots", []):
+            m = slot.material
+            if m is None:
+                continue
+            if getattr(m, "surface_render_method", "") == "BLENDED":
+                m.surface_render_method = "DITHERED"
+            elif hasattr(m, "blend_method") and m.blend_method == "BLEND":
+                m.blend_method = "HASHED"
 
 
 def duplicate(obj, location, rotation=(0, 0, 0), scale=None):
@@ -643,6 +665,55 @@ def shape(points2d, depth=0.2, bevel=0.03, mat=None, name="Shape", location=(0, 
     return obj
 
 
+_TREE_COLORS = {"round": ("#5cb85c", "#8a5a3b"), "pine": ("#2f8f5b", "#7a4e34"), "palm": ("#4caf50", "#a7784f"),
+                "autumn": ("#f0a030", "#8a5a3b"), "blossom": ("#f7a8c8", "#7a4e34")}
+
+
+def tree(location=(0, 0, 0), height=3.0, kind="round", seed=1, leaf=None, trunk=None, name="Tree"):
+    """Pohon kartun ringan & cerah (jauh lebih cepat dirender daripada S.model). kind: round | pine | palm | autumn | blossom.
+    leaf/trunk = warna hex opsional. Kembalikan empty induk (pakai S.duplicate untuk hutan, S.key/S.pop_in untuk animasi)."""
+    r = rand(seed)
+    shape = "round" if kind in ("autumn", "blossom") else kind
+    lc, tc = _TREE_COLORS.get(kind, _TREE_COLORS["round"])
+    leaf_m = material(hex_color(leaf or lc), 0.6, name=name + "Leaf")
+    trunk_m = material(hex_color(trunk or tc), 0.75, name=name + "Trunk")
+    parts = []
+    u = height / 3.0
+    if shape == "pine":
+        parts.append(lathe([(0.16 * u, 0), (0.12 * u, 0.9 * u), (0, 0.95 * u)], trunk_m, name + "Trunk"))
+        for k, (rad, z0, h) in enumerate([(0.95, 0.55, 1.1), (0.75, 1.25, 0.95), (0.52, 1.9, 0.9)]):
+            parts.append(lathe([(0, z0 * u), (rad * u, z0 * u), (rad * 0.9 * u, (z0 + 0.06) * u), (0, (z0 + h) * u)],
+                               leaf_m, f"{name}Cone{k}", segments=32))
+    elif shape == "palm":
+        lean = r.uniform(0.2, 0.45) * u
+        pts = [(0, 0, 0), (lean * 0.3, 0, 1.1 * u), (lean, 0, 2.6 * u)]
+        parts.append(tube(pts, 0.12 * u, trunk_m, name + "Trunk", taper=(0.14 * u, 0.08 * u)))
+        top = Vector((lean, 0, 2.6 * u))
+        for k in range(7):
+            a = 2 * math.pi * k / 7 + r.uniform(-0.2, 0.2)
+            d = Vector((math.cos(a), math.sin(a), 0))
+            leaf_pts = [tuple(top), tuple(top + d * 0.6 * u + Vector((0, 0, 0.25 * u))),
+                        tuple(top + d * 1.2 * u + Vector((0, 0, 0.05 * u))), tuple(top + d * 1.55 * u - Vector((0, 0, 0.45 * u)))]
+            parts.append(tube(leaf_pts, 0.1 * u, leaf_m, f"{name}Frond{k}", taper=(0.12 * u, 0.02 * u)))
+        for k in range(3):
+            parts.append(prim("sphere", tuple(top + Vector((0.12 * math.cos(k * 2.1) * u, 0.12 * math.sin(k * 2.1) * u, -0.12 * u))),
+                              (0.1 * u,) * 3, mat=material(hex_color("#7a5230"), 0.6, name=name + "Coco")))
+    else:
+        parts.append(lathe([(0.2 * u, 0), (0.13 * u, 0.4 * u), (0.11 * u, 1.4 * u), (0, 1.5 * u)], trunk_m, name + "Trunk"))
+        for k in range(6):
+            a = 2 * math.pi * k / 6 + r.uniform(-0.3, 0.3)
+            rad = r.uniform(0.5, 0.65) * u
+            c = (math.cos(a) * 0.45 * u, math.sin(a) * 0.35 * u, r.uniform(1.75, 2.1) * u)
+            parts.append(prim("sphere", c, (rad, rad, rad * 0.9), mat=leaf_m))
+        parts.append(prim("sphere", (0, 0, 2.35 * u), (0.68 * u, 0.68 * u, 0.6 * u), mat=leaf_m))
+    for o in parts:
+        if o.type == "MESH" and o.name.startswith("Sphere"):
+            o.name = name + "Puff"
+    root = group(name, parts)
+    root.location = location
+    return root
+
+
 def smooth(obj, levels=2):
     """Haluskan mesh (subdivision) - untuk badan karakter dari prim agar tidak bersudut."""
     m = obj.modifiers.new("Smooth", "SUBSURF")
@@ -691,7 +762,7 @@ def eyes(parent_loc, spacing=0.18, size=0.08, forward=(0, -1, 0), up=0.05, name=
     return out
 
 
-def title(cam, text, frame=0, color="#ffd23f", y=0.28, width=0.82, distance=6.0, emission=1.5, extrude=0.06, duration=8):
+def title(cam, text, frame=0, color="#ffd23f", y=0.28, width=0.82, distance=0.6, emission=0.6, extrude=0.06, duration=8):
     """Judul 3D yang SELALU terbaca dan tidak terpotong: menempel di depan kamera (ikut bergerak), diskalakan otomatis
     selebar `width` x lebar frame, di posisi vertikal y (-0.5 bawah .. 0.5 atas; 0.28 = sepertiga atas). Muncul dengan pop di frame."""
     sc = bpy.context.scene

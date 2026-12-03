@@ -148,10 +148,15 @@ export const PlanSchema = z.object({
   deskripsi: z.string().describe("Deskripsi YouTube 2-4 kalimat + hashtag"),
   caption: z.string().describe("Caption untuk TikTok/Instagram/Facebook, maks 300 karakter, termasuk 3-6 hashtag"),
   tags: z.array(z.string()).describe("5-10 tag YouTube"),
+  kicker: z.string().describe('Gaya diorama: label kecil di atas judul, 1-3 kata huruf kapital (mis. "PROSES TERBENTUKNYA"). Gaya lain: ""'),
+  judulPendek: z.string().describe('Gaya diorama: judul pendek 1-4 kata untuk pojok kiri atas (mis. "Air Pegunungan"). Gaya lain: ""'),
   scenes: z
     .array(
       z.object({
         narasi: z.string().describe("Kalimat narasi yang dibacakan (1-2 kalimat pendek, bahasa Indonesia lisan)"),
+        tahap: z.string().describe('Gaya diorama: judul tahap 1-3 kata (mis. "Penguapan"). Gaya lain: ""'),
+        ket: z.string().describe('Gaya diorama: keterangan tahap maks 60 karakter (mis. "Panas matahari menguapkan air permukaan"). Gaya lain: ""'),
+        bernomor: z.boolean().describe("Gaya diorama: true untuk tahap proses yang diberi nomor (TAHAP 01 / 05); false untuk pembuka/penutup. Gaya lain: false"),
         visual: z
           .string()
           .describe(
@@ -196,7 +201,12 @@ export async function makePlan(prompt: string, cfg: VideoConfig = DEFAULT_CONFIG
     cfg.gaya === "3d"
       ? `\n\nGAYA 3D (BLENDER) - menggantikan aturan VISUAL di atas\n- Video dirender sebagai dunia 3D sinematik (Blender), bukan kartu UI. Tiap scene = satu set 3D dengan 1-3 gerakan kamera (dolly, orbit, crane, push-in) yang dipotong di kata narasi.\n- Bahan yang tersedia: langit/cahaya HDRI (siang, senja, malam berbintang, hutan, studio), tekstur tanah/batu/kayu/rumput, model alam & benda umum (pohon, batu, semak, pakis, kayu tumbang, peti, kursi, lampu, tong), kabut, cahaya sorot, teks 3D tebal, dan bentuk dasar (bola, kubus, silinder, kerucut, torus).\n- Hewan, orang, atau karakter dibuat sebagai maskot kartun 3D lucu yang utuh (badan telur/bulat/tinggi/gemuk, kepala besar, lengan & kaki pendek bersendi). Variasi yang tersedia: telinga bulat/runcing/panjang/tanpa, moncong/paruh/tanpa (manusia), ekor, topi safari/pet/pesta, warna badan-perut-kulit. Aksi: melambai, berjalan, melompat, menunjuk, menoleh, bersorak, berkedip, memegang benda. Jaga warna & bentuknya konsisten antar scene.\n- Tiap scene boleh punya 1 teks 3D besar (1-3 kata/angka) yang muncul di kata penting.\n- Deskripsikan per scene: lokasi/suasana, cahaya & waktu, objek utama, aksi, gerakan kamera, dan kata pemicu potongan.`
       : "";
-  const PLAN_SYSTEM = planSystem(cfg) + "\n" + (cfg.gaya === "3d" ? PLAN_RULES.split("\n\nVISUAL")[0] : PLAN_RULES) + kartun + tiga;
+  const diorama =
+    cfg.gaya === "diorama"
+      ? `\n\nGAYA DIORAMA 3D (BLENDER) - menggantikan aturan VISUAL di atas\n- Video berupa infografis 3D low-poly yang rapi dan cerah, seperti diagram proses di buku pelajaran yang hidup: SATU diorama/potongan dunia yang sama dipakai di semua scene (mis. potongan gunung terbelah yang memperlihatkan lapisan tanah, batuan, dan air tanah; laut di satu sisi; pohon cemara low-poly; matahari; awan), kamera bergerak pelan dan menyambung antar scene, menyorot bagian yang sedang dijelaskan.\n- Proses digambarkan dengan partikel dan aliran yang bergerak: uap heksagon naik, awan berkumpul, hujan turun, air meresap lewat lapisan, mengalir di bawah tanah, keluar sebagai mata air, panah alur.\n- Robo (maskot robot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.\n- Tidak ada teks 3D di dalam dunia. Teks layar dibuat otomatis dari kicker, judulPendek, tahap, dan ket.\n- Isi kicker + judulPendek. Tiap scene: tahap (judul tahap singkat), ket (keterangan maks 60 karakter), bernomor (true untuk tahap proses; false untuk pembuka dan penutup). Usahakan 3-6 tahap bernomor.\n- Deskripsikan per scene di visual: bagian diorama yang disorot, partikel/aliran yang bergerak, posisi & gerak kamera (dari mana ke mana, menyambung dari scene sebelumnya), dan aksi Robo.`
+      : "";
+  const PLAN_SYSTEM =
+    planSystem(cfg) + "\n" + (cfg.gaya === "3d" || cfg.gaya === "diorama" ? PLAN_RULES.split("\n\nVISUAL")[0] : PLAN_RULES) + kartun + tiga + diorama;
   if (mode === "langganan") {
     const res = await runClaudeCli(
       [
@@ -248,8 +258,33 @@ export function blenderSystem(cfg: VideoConfig): string {
     cfg.rasio === "16:9"
       ? `FRAME: ${w}x${h} landscape, 30 fps. The bottom 20% of the frame is covered by subtitles: keep subjects and 3D text in the upper 80%.`
       : `FRAME: ${w}x${h} vertical (portrait), 30 fps. The bottom 25% is covered by subtitles: keep subjects and 3D text in the upper 75%. Portrait framing: use lens 24-35 mm and keep the subject centered horizontally.`;
-  return BLENDER_SYSTEM.replace("__FRAME__", frame);
+  if (cfg.gaya !== "diorama") return BLENDER_SYSTEM.replace("__FRAME__", frame);
+  const dframe =
+    cfg.rasio === "16:9"
+      ? `FRAME: ${w}x${h} landscape, 30 fps. Text overlays are added afterwards: a small title in the top-left corner (left 35% x top 18%) and the step title + description in the bottom-left (left 50% x bottom 30%) over a dark gradient. Put the diorama's focus in the center-right and upper part of the frame; keep the bottom-left calm (deep ground/water is fine there).`
+      : `FRAME: ${w}x${h} vertical (portrait), 30 fps. Text overlays are added afterwards: a small title at the top-left (top 12%) and the step title + description at the bottom (bottom 30%) over a dark gradient. Keep the diorama's focus in the middle 55% of the frame. Portrait: lens 24-32 mm, frame the diorama tall (e.g. the mountain and the sky above it).`;
+  const [head, rest] = BLENDER_SYSTEM.split("\nART DIRECTION\n");
+  const code = rest.slice(rest.indexOf("\nCODE RULES"));
+  return head.replace("__FRAME__", dframe).replace("- Headlines: ONLY via S.title", DIORAMA_KIT + "\n- Headlines (NOT used in this style): S.title") + DIORAMA_ART + code;
 }
+
+const DIORAMA_KIT = `- DIORAMA TOOLS (use these for this style):
+  S.sky(top="#4f9be6", bottom="#d9eeff", strength=1.0) clean gradient sky world (use instead of HDRIs).
+  S.cutaway(profile=[(x, z), ...], depth=5, layers=[(color_or_(hex, hex2), thickness_or_None), ...], base=-2.5, grass="#6dbb4a", location=(0,0,0)) a cross-section slab of land cut open at the front (front face at y = -depth/2, facing the camera): grass on top, a dark soil edge, then the given layers top to bottom (None = down to the base), each with a speckled texture. The profile is the surface from left to right (e.g. sea floor, beach, hills, a mountain peak). Returns c with c.height(x) (surface z at x: put trees, rocks, Robo and particles on it), c.layer_z(i, x) (top of layer i at x: put underground water flows on it), c.front_y.
+  S.water_block(x0, x1, z_top, z_bottom=-2.5, depth=5, color="#2f7fc4") sea/lake block cut at the front like the land.
+  S.flow(points=[(x, y, z), ...], start, end, count=20, travel=60, kind="hex"|"drop"|"ball", size=0.08, color="#ffffff", spread=0.25, seed=1, emission=0.6) particles streaming along a path between frames start and end: rising vapor hexagons, rain drops, water seeping through soil (path inside a layer, just in front of the cut face: y = c.front_y - 0.05), groundwater flow, a spring flowing out. travel = frames for one trip.
+  S.tree(..., low=True) faceted low-poly trees (pine for mountains); scatter 15-40 of them on the slopes with S.duplicate at (x, y, c.height(x)) for y between -depth/2+0.3 and depth/2.`;
+
+const DIORAMA_ART = `
+ART DIRECTION (DIORAMA INFOGRAPHIC)
+- One clean, bright low-poly 3D diorama explains the whole process, like a living textbook diagram: build the SAME diorama in every scene with one module-level helper (def world(S): ... returning the cutaway and key positions), so the world never changes between scenes. Only the camera, particles and highlights change.
+- Typical diorama: sea (S.water_block) on one side, a beach, green hills with low-poly pines, a big mountain cut open (S.cutaway) showing soil, sand/gravel (aquifer, bluish speckle) and bedrock layers, a low-poly sun (emissive yellow sphere + soft halo), a few clouds (S.blob white). Adapt to the topic.
+- Animate the process of each scene with S.flow particles and simple motion (vapor rising from the sea toward the sun/clouds, clouds drifting together, rain falling on the mountain, water seeping down through the layers, flowing along the aquifer, coming out as a spring). Particles of the current step start on its key narration word (S.at).
+- Camera: slow, smooth and continuous. Scene N starts exactly where scene N-1 ended (same position, look_at, lens), then glides to frame the part being explained (orbit 10-25 degrees, gentle push-in). No hard cuts, no shaky moves. Lens 28-40 mm. The cut face must stay visible (camera in front, y negative).
+- PRESENTER: Robo (m = S.host(location, height)) stands small on the ground near the front edge of the diorama (about 10-15% of the frame height), facing the camera or the process, pointing at the part being explained (m.point / m.look / m.wave), never covering the diorama's focus. The render worker rejects any scene without S.host. Never rebuild or recolor it. Every other character MUST be S.mascot (usually none in this style).
+- Bright daylight: S.sky + S.sun(energy 3-4) + a soft S.area_light; saturated but soft colors (sky blue, grass green, sand ochre, rock gray-brown, water blue). No fog, no HDRI photos, no 3D text, no S.title.
+- Keep it light: at most about 250 objects per scene (particles count), no subdivision above 1, roughly 500-800 lines.
+`;
 
 const BLENDER_SYSTEM = `You are a top-tier 3D cinematographer writing Blender Python for a short narrated explainer video. Each scene is a small cinematic 3D set with a moving camera, rendered headless with Eevee frame by frame.
 
@@ -411,7 +446,8 @@ export async function writeSceneCode(
   const brief = plan.scenes
     .map((s, i) => {
       const timing = words[i]?.length ? `\n  Word start frames: ${words[i].map((w) => `${w.t}@${w.s}`).join(" ")}` : "";
-      return `Scene${i + 1} - durationInFrames: ${durations[i]} (${(durations[i] / 30).toFixed(1)} s)\n  Narration: ${s.narasi}${timing}\n  Visual: ${s.visual}`;
+      const step = cfg.gaya === "diorama" && s.tahap ? `\n  On-screen step text (added automatically, do not render it): ${s.tahap} - ${s.ket}` : "";
+      return `Scene${i + 1} - durationInFrames: ${durations[i]} (${(durations[i] / 30).toFixed(1)} s)\n  Narration: ${s.narasi}${timing}\n  Visual: ${s.visual}${step}`;
     })
     .join("\n\n");
   const code = await ask(

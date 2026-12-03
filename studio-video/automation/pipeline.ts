@@ -183,11 +183,15 @@ export async function produce(
     music: tracks.length ? `music/${tracks[Math.floor(Math.random() * tracks.length)]}` : null,
     sfx: true,
     ...(engine === "blender" ? { engine } : {}),
+    ...(cfg.gaya === "diorama" ? { style: "diorama" as const, kicker: plan.kicker || undefined, title: plan.judulPendek || plan.judul } : {}),
     scenes: plan.scenes.map((s, i) => ({
       narasi: s.narasi,
       durationInFrames: durations[i],
       audio: `jobs/${id}/s${i + 1}.mp3`,
       words: sceneWords[i],
+      ...(cfg.gaya === "diorama"
+        ? { tahap: s.tahap || undefined, ket: s.ket || undefined, nomor: s.bernomor ? plan.scenes.slice(0, i + 1).filter((x) => x.bernomor).length : undefined }
+        : {}),
     })),
   };
   fs.writeFileSync(path.join(jobDir, "job.json"), JSON.stringify(job, null, 2));

@@ -624,7 +624,7 @@ function setConfig(c) {
   if (!c) return;
   for (const k of ["topik","judul","audiens","gayaNarasi","catatan"]) if (c[k] !== undefined) $("#"+k).value = c[k] || "";
   if (c.durasi) { const sel = $("#durasi"); if (![...sel.options].some(o => o.value == c.durasi)) sel.add(new Option(c.durasi + " detik", c.durasi)); sel.value = c.durasi; }
-  if (c.gaya) { $("#gaya").value = c.gaya; $("#gaya3d")?.classList.toggle("hidden", c.gaya !== "3d"); }
+  if (c.gaya) { $("#gaya").value = c.gaya; $("#gaya3d")?.classList.toggle("hidden", c.gaya !== "3d" && c.gaya !== "diorama"); }
   if (c.suara) $("#suara").value = c.suara;
   if (c.rasio) setRasio(c.rasio);
 }
@@ -642,10 +642,19 @@ function renderScenes() {
     el.innerHTML = `<div class="scene-head">Scene ${i+1}<span class="tools">
       <button class="icon-btn" title="Naik" data-a="up">↑</button><button class="icon-btn" title="Turun" data-a="down">↓</button><button class="icon-btn" title="Hapus" data-a="del">✕</button></span></div>
       <div class="two"><div><label>Narasi</label><textarea rows="4" data-f="narasi"></textarea></div>
-      <div><label>Arahan visual</label><textarea rows="4" data-f="visual"></textarea></div></div>`;
+      <div><label>Arahan visual</label><textarea rows="4" data-f="visual"></textarea></div></div>
+      ${$("#gaya").value === "diorama" ? `<div class="two"><div><label>Judul tahap (teks layar)</label><input type="text" data-f="tahap" /></div>
+      <div><label>Keterangan tahap</label><input type="text" data-f="ket" maxlength="70" /></div></div>
+      <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" data-f="bernomor" style="width:auto" /> Tahap bernomor (TAHAP 01 / 05)</label>` : ""}`;
     el.querySelector('[data-f=narasi]').value = s.narasi;
     el.querySelector('[data-f=visual]').value = s.visual;
-    el.querySelectorAll("textarea").forEach(t => t.oninput = () => { s[t.dataset.f] = t.value; updateMeter(); saveDraft(); });
+    if (el.querySelector('[data-f=tahap]')) {
+      el.querySelector('[data-f=tahap]').value = s.tahap || "";
+      el.querySelector('[data-f=ket]').value = s.ket || "";
+      el.querySelector('[data-f=bernomor]').checked = !!s.bernomor;
+    }
+    el.querySelectorAll("textarea, input[type=text]").forEach(t => t.oninput = () => { s[t.dataset.f] = t.value; updateMeter(); saveDraft(); });
+    el.querySelectorAll("input[type=checkbox]").forEach(t => t.onchange = () => { s[t.dataset.f] = t.checked; saveDraft(); });
     el.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
       const a = b.dataset.a;
       if (a === "del" && plan.scenes.length > 1) plan.scenes.splice(i, 1);
@@ -672,18 +681,19 @@ function fillPlan(p) {
 function readPlan() {
   return { judul: $("#pJudul").value.trim(), caption: $("#pCaption").value.trim(), deskripsi: $("#pDesk").value.trim(),
     tags: $("#pTags").value.split(",").map(s => s.trim()).filter(Boolean),
-    scenes: plan.scenes.map(s => ({ narasi: s.narasi.trim(), visual: s.visual.trim() })).filter(s => s.narasi) };
+    kicker: plan.kicker || "", judulPendek: plan.judulPendek || "",
+    scenes: plan.scenes.map(s => ({ narasi: s.narasi.trim(), visual: s.visual.trim(), tahap: (s.tahap || "").trim(), ket: (s.ket || "").trim(), bernomor: !!s.bernomor })).filter(s => s.narasi) };
 }
 for (const id of ["pJudul","pCaption","pDesk","pTags"]) $("#"+id).oninput = () => { if (plan) { Object.assign(plan, readPlan(), { scenes: plan.scenes }); saveDraft(); } };
-$("#addScene").onclick = () => { plan.scenes.push({ narasi: "", visual: "" }); renderScenes(); };
+$("#addScene").onclick = () => { plan.scenes.push({ narasi: "", visual: "", tahap: "", ket: "", bernomor: false }); renderScenes(); };
 
 /* ---------- draft ---------- */
 // Biaya langkah prompt & storyboard (sebelum job ada); dikirim bersama /api/produce.
 let preUsage = [];
 function saveDraft() { store.set("draft", { config: getConfig(), prompt: $("#prompt").value, plan, preUsage }); }
 ["topik","judul","durasi","gaya","audiens","gayaNarasi","suara","catatan","prompt"].forEach(id => $("#"+id).addEventListener("input", saveDraft));
-const sync3d = () => $("#gaya3d").classList.toggle("hidden", $("#gaya").value !== "3d");
-$("#gaya").addEventListener("change", sync3d);
+const sync3d = () => $("#gaya3d").classList.toggle("hidden", !["3d", "diorama"].includes($("#gaya").value));
+$("#gaya").addEventListener("change", () => { sync3d(); if (plan) renderScenes(); });
 
 /* ---------- langkah ---------- */
 $("#toPrompt").onclick = (e) => busyBtn(e.currentTarget, "AI menyusun prompt…", async () => {

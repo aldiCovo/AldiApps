@@ -1,15 +1,18 @@
+import { useEffect, useState } from "react";
 import {
   AbsoluteFill,
   Audio,
   Easing,
   Series,
+  continueRender,
+  delayRender,
   interpolate,
   spring,
   staticFile,
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
-import type { JobData, SceneComponent, SceneWord } from "./types";
+import type { JobData, JobScene, SceneComponent, SceneWord } from "./types";
 
 const CAPTION_ACCENT = "#ffd23f";
 const BRAND = "#ff5a36";
@@ -127,7 +130,135 @@ const ProgressBar: React.FC<{ total: number }> = ({ total }) => {
   );
 };
 
+// ---------- Gaya diorama: teks infografis (judul kiri atas, tahap kiri bawah, progress bersegmen) ----------
+
+const UI_FONT = '"Poppins", "Segoe UI", Arial, sans-serif';
+const UI_ACCENT = "#8fd3ff";
+
+/** Muat Poppins (public/fonts, lisensi OFL) sebelum frame pertama dirender. */
+const usePoppins = () => {
+  const [handle] = useState(() => delayRender("Memuat font Poppins"));
+  useEffect(() => {
+    const faces = [400, 500, 600, 700].map((w) => {
+      const name = { 400: "Regular", 500: "Medium", 600: "SemiBold", 700: "Bold" }[w];
+      return new FontFace("Poppins", `url(${staticFile(`fonts/Poppins-${name}.ttf`)})`, { weight: String(w) });
+    });
+    Promise.all(faces.map((f) => f.load().then((ff) => (document.fonts as unknown as { add: (f: FontFace) => void }).add(ff))))
+      .catch(() => undefined) // font gagal dimuat: pakai cadangan (Segoe UI/Arial)
+      .finally(() => continueRender(handle));
+  }, [handle]);
+};
+
+const rise = (frame: number, fps: number, delay: number) => {
+  const p = spring({ frame: frame - delay, fps, config: { damping: 16, stiffness: 120 } });
+  return { opacity: Math.min(1, p * 1.4), transform: `translateY(${(1 - p) * 28}px)` };
+};
+
+const StepText: React.FC<{ scene: JobScene; steps: number }> = ({ scene, steps }) => {
+  const frame = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
+  const landscape = width > height;
+  const k = landscape ? width / 1920 : width / 1080;
+  if (!scene.tahap && !scene.ket) return null;
+  const label = scene.nomor ? `TAHAP ${String(scene.nomor).padStart(2, "0")} / ${String(steps).padStart(2, "0")}` : null;
+  return (
+    <div
+      style={{
+        position: "absolute",
+        left: 66 * k,
+        right: landscape ? width * 0.42 : 66 * k,
+        bottom: (landscape ? 96 : 150) * k,
+        fontFamily: UI_FONT,
+        color: "#fff",
+      }}
+    >
+      {label ? (
+        <div style={{ ...rise(frame, fps, 2), fontSize: 24 * k, fontWeight: 500, letterSpacing: "0.28em", color: UI_ACCENT, opacity: 0.85 * rise(frame, fps, 2).opacity }}>
+          {label}
+        </div>
+      ) : null}
+      {scene.tahap ? (
+        <div style={{ ...rise(frame, fps, 5), fontSize: (landscape ? 92 : 96) * k, fontWeight: 700, lineHeight: 1.05, marginTop: 10 * k, textShadow: "0 4px 24px rgba(0,0,0,0.35)" }}>
+          {scene.tahap}
+        </div>
+      ) : null}
+      {scene.ket ? (
+        <div style={{ ...rise(frame, fps, 10), fontSize: (landscape ? 34 : 40) * k, fontWeight: 400, lineHeight: 1.3, marginTop: 14 * k, opacity: 0.92 * rise(frame, fps, 10).opacity }}>
+          {scene.ket}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+const DioramaFrame: React.FC<{ job: JobData }> = ({ job }) => {
+  const frame = useCurrentFrame();
+  const { fps, width, height } = useVideoConfig();
+  const landscape = width > height;
+  const k = landscape ? width / 1920 : width / 1080;
+  const intro = rise(frame, fps, 4);
+  // progress bersegmen: satu segmen per scene, segmen aktif terisi sesuai waktu
+  let start = 0;
+  const segs = job.scenes.map((s) => {
+    const p = Math.max(0, Math.min(1, (frame - start) / s.durationInFrames));
+    start += s.durationInFrames;
+    return p;
+  });
+  return (
+    <AbsoluteFill style={{ fontFamily: UI_FONT, color: "#fff" }}>
+      <AbsoluteFill style={{ background: "linear-gradient(to top, rgba(12,16,28,0.88) 0%, rgba(12,16,28,0.55) 22%, rgba(12,16,28,0) 45%)" }} />
+      <AbsoluteFill style={{ background: "linear-gradient(to bottom, rgba(12,16,28,0.35) 0%, rgba(12,16,28,0) 18%)" }} />
+      <div style={{ position: "absolute", left: 66 * k, top: (landscape ? 58 : 110) * k, ...intro }}>
+        {job.kicker ? (
+          <div style={{ fontSize: 22 * k, fontWeight: 500, letterSpacing: "0.32em", opacity: 0.88, textTransform: "uppercase" }}>{job.kicker}</div>
+        ) : null}
+        {job.title ? (
+          <div style={{ fontSize: (landscape ? 50 : 54) * k, fontWeight: 700, marginTop: 4 * k, textShadow: "0 3px 18px rgba(0,0,0,0.3)" }}>{job.title}</div>
+        ) : null}
+      </div>
+      <div style={{ position: "absolute", left: 66 * k, right: 66 * k, bottom: (landscape ? 52 : 90) * k, display: "flex", gap: 14 * k }}>
+        {segs.map((p, i) => (
+          <div key={i} style={{ flex: 1, height: 6 * k, borderRadius: 6 * k, background: "rgba(255,255,255,0.28)", overflow: "hidden" }}>
+            <div style={{ width: `${p * 100}%`, height: "100%", background: UI_ACCENT }} />
+          </div>
+        ))}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+const DioramaVideo: React.FC<{ job: JobData; scenes: SceneComponent[] }> = ({ job, scenes }) => {
+  usePoppins();
+  const steps = job.scenes.filter((s) => s.nomor).length;
+  return (
+    <AbsoluteFill style={{ backgroundColor: "#0c0c10" }}>
+      {job.music ? <Audio src={staticFile(job.music)} volume={0.08} loop /> : null}
+      <Series>
+        {job.scenes.map((s, i) => {
+          const Scene = scenes[i];
+          const words = s.words?.length ? s.words : estimateWords(s.narasi, s.durationInFrames);
+          return (
+            <Series.Sequence key={i} durationInFrames={s.durationInFrames}>
+              {Scene ? <Scene durationInFrames={s.durationInFrames} words={words} /> : null}
+              {s.audio ? <Audio src={staticFile(s.audio)} /> : null}
+            </Series.Sequence>
+          );
+        })}
+      </Series>
+      <DioramaFrame job={job} />
+      <Series>
+        {job.scenes.map((s, i) => (
+          <Series.Sequence key={i} durationInFrames={s.durationInFrames}>
+            <StepText scene={s} steps={steps} />
+          </Series.Sequence>
+        ))}
+      </Series>
+    </AbsoluteFill>
+  );
+};
+
 export const AutoVideo: React.FC<{ job: JobData; scenes: SceneComponent[] }> = ({ job, scenes }) => {
+  if (job.style === "diorama") return <DioramaVideo job={job} scenes={scenes} />;
   const total = job.scenes.reduce((s, sc) => s + sc.durationInFrames, 0);
   return (
     <AbsoluteFill style={{ backgroundColor: "#0c0c10" }}>

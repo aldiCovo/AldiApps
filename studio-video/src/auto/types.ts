@@ -11,6 +11,9 @@ export type JobScene = {
   tahap?: string; // gaya diorama: judul tahap besar (mis. "Penguapan")
   ket?: string; // gaya diorama: keterangan singkat di bawah judul tahap
   nomor?: number; // gaya diorama: nomor tahap (1..n); kosong = scene pembuka/penutup tanpa nomor
+  sfx?: { name: string; at: number }[]; // efek suara public/sfx/<name>.wav, at = frame relatif awal scene
+  musik?: "normal" | "pelan" | "kuat" | "hening"; // volume musik latar selama scene ini
+  angka?: { teks: string; at: number }[]; // gaya Blender: angka besar beranimasi (mis. "384.000 KM"), at = frame muncul
 };
 
 export type JobData = {
@@ -25,6 +28,7 @@ export type JobData = {
   style?: "diorama"; // tampilan infografis: label + judul kiri atas, teks tahap kiri bawah, progress bersegmen, tanpa subtitle karaoke
   kicker?: string; // gaya diorama: label kecil di atas judul (mis. "PROSES TERBENTUKNYA")
   title?: string; // gaya diorama: judul pendek kiri atas (mis. "Air Pegunungan")
+  font?: string; // gaya Blender: huruf teks layar & subtitle (poppins | inter | montserrat | manrope)
   scenes: JobScene[];
 };
 

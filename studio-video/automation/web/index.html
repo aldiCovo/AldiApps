@@ -217,6 +217,9 @@
   .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
   .grid .wide { grid-column: span 3; }
   .seg { display: flex; gap: 8px; }
+  .audio-row { display: grid; grid-template-columns: 130px 100px 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .audio-row small { color: var(--muted); font-weight: 400; }
+  @media (max-width: 720px) { .audio-row { grid-template-columns: 1fr 1fr; } }
   .maskot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 10px; }
   .maskot-card { border: 1px solid rgba(28,20,70,0.13); background: rgba(255,255,255,0.9); border-radius: 16px; padding: 8px; cursor: pointer; text-align: left; transition: all .25s var(--ease); font: inherit; color: var(--ink); }
   .maskot-card img { width: 100%; aspect-ratio: 1; object-fit: cover; border-radius: 11px; display: block; background: var(--accent-soft); }
@@ -456,6 +459,7 @@
         </div>
         <div><label for="suara">Suara narator</label><select id="suara"></select></div>
         <div class="wide"><label for="gaya">Gaya animasi</label><select id="gaya"></select><small id="gaya3d" class="hidden" style="display:block;margin-top:6px;color:var(--muted)">Gaya 3D dirender Blender di laptop render: laptop harus menyala dan menjalankan worker. Render bisa 20-60 menit.</small></div>
+        <div class="hidden" id="fontBox"><label for="font">Huruf teks layar</label><select id="font"></select></div>
         <div class="wide hidden" id="maskotBox" style="grid-column: 1 / -1">
           <label>Maskot pemandu</label>
           <div class="seg" id="maskotPakai" style="max-width:320px"><button data-v="1" class="on">Pakai maskot</button><button data-v="0">Tanpa maskot</button></div>
@@ -631,7 +635,7 @@ async function busyBtn(btn, label, fn) {
 function getConfig() {
   return { topik: $("#topik").value, judul: $("#judul").value, durasi: Number($("#durasi").value), rasio: cfgRasio,
     gaya: $("#gaya").value, audiens: $("#audiens").value, gayaNarasi: $("#gayaNarasi").value, suara: $("#suara").value, catatan: $("#catatan").value,
-    maskot: cfgMaskotPakai ? cfgMaskot : "none" };
+    maskot: cfgMaskotPakai ? cfgMaskot : "none", font: $("#font").value || "poppins" };
 }
 function setConfig(c) {
   if (!c) return;
@@ -640,6 +644,7 @@ function setConfig(c) {
   if (c.gaya) { $("#gaya").value = c.gaya; $("#gaya3d")?.classList.toggle("hidden", c.gaya !== "3d" && c.gaya !== "diorama"); }
   if (c.suara) $("#suara").value = c.suara;
   if (c.rasio) setRasio(c.rasio);
+  if (c.font) $("#font").value = c.font;
   if (c.maskot) { cfgMaskotPakai = c.maskot !== "none"; if (c.maskot !== "none") cfgMaskot = c.maskot; renderMaskot(); }
   sync3d();
 }
@@ -671,15 +676,33 @@ function renderScenes() {
       <div><label>Arahan visual</label><textarea rows="4" data-f="visual"></textarea></div></div>
       ${$("#gaya").value === "diorama" ? `<div class="two"><div><label>Judul tahap (teks layar)</label><input type="text" data-f="tahap" /></div>
       <div><label>Keterangan tahap</label><input type="text" data-f="ket" maxlength="70" /></div></div>
-      <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" data-f="bernomor" style="width:auto" /> Tahap bernomor (TAHAP 01 / 05)</label>` : ""}`;
+      <label style="display:flex;gap:8px;align-items:center;margin-top:6px"><input type="checkbox" data-f="bernomor" style="width:auto" /> Tahap bernomor (TAHAP 01 / 05)</label>` : ""}
+      <div class="audio-row">
+        <div><label>Musik</label><select data-f="musik"><option value="normal">Normal</option><option value="pelan">Pelan</option><option value="kuat">Kuat</option><option value="hening">Hening (berhenti)</option></select></div>
+        <div><label>Jeda (detik)</label><input type="number" data-f="jeda" min="0" max="3" step="0.5" /></div>
+        <div><label>Efek suara <small>jenis@kata, pisahkan koma</small></label><input type="text" data-f="sfxText" placeholder="mis. gemuruh@meluncur" /></div>
+        ${["3d", "diorama"].includes($("#gaya").value) ? `<div><label>Angka besar <small>teks@kata</small></label><input type="text" data-f="angkaText" placeholder="mis. 110 METER@110" /></div>` : ""}
+      </div>`;
     el.querySelector('[data-f=narasi]').value = s.narasi;
+    el.querySelector('[data-f=musik]').value = s.musik || "normal";
+    el.querySelector('[data-f=jeda]').value = s.jeda || 0;
+    el.querySelector('[data-f=sfxText]').value = (s.sfx || []).map(x => x.kata ? `${x.jenis}@${x.kata}` : x.jenis).join(", ");
+    el.querySelector('[data-f=sfxText]').title = "Pilihan: " + sfxList.map(x => `${x.id} (${x.ket})`).join("; ");
+    if (el.querySelector('[data-f=angkaText]')) el.querySelector('[data-f=angkaText]').value = (s.angka || []).map(a => a.kata ? `${a.teks}@${a.kata}` : a.teks).join(", ");
     el.querySelector('[data-f=visual]').value = s.visual;
     if (el.querySelector('[data-f=tahap]')) {
       el.querySelector('[data-f=tahap]').value = s.tahap || "";
       el.querySelector('[data-f=ket]').value = s.ket || "";
       el.querySelector('[data-f=bernomor]').checked = !!s.bernomor;
     }
-    el.querySelectorAll("textarea, input[type=text]").forEach(t => t.oninput = () => { s[t.dataset.f] = t.value; updateMeter(); saveDraft(); });
+    el.querySelectorAll("textarea, input[type=text]").forEach(t => t.oninput = () => {
+      if (t.dataset.f === "sfxText") s.sfx = parsePairs(t.value).filter(([j]) => sfxList.some(x => x.id === j)).map(([jenis, kata]) => ({ jenis, kata }));
+      else if (t.dataset.f === "angkaText") s.angka = parsePairs(t.value).map(([teks, kata]) => ({ teks, kata })).slice(0, 2);
+      else s[t.dataset.f] = t.value;
+      updateMeter(); saveDraft();
+    });
+    el.querySelector('[data-f=musik]').onchange = (e) => { s.musik = e.target.value; saveDraft(); };
+    el.querySelector('[data-f=jeda]').oninput = (e) => { s.jeda = Math.min(3, Math.max(0, Number(e.target.value) || 0)); saveDraft(); };
     el.querySelectorAll("input[type=checkbox]").forEach(t => t.onchange = () => { s[t.dataset.f] = t.checked; saveDraft(); });
     el.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
       const a = b.dataset.a;
@@ -692,6 +715,9 @@ function renderScenes() {
   });
   updateMeter();
 }
+let sfxList = [];
+/** "a@b, c" -> [["a","b"],["c",""]] */
+const parsePairs = (v) => v.split(",").map(x => x.trim()).filter(Boolean).map(x => { const i = x.lastIndexOf("@"); return i < 0 ? [x, ""] : [x.slice(0, i).trim(), x.slice(i + 1).trim()]; });
 function updateMeter() {
   const words = plan.scenes.reduce((n, s) => n + s.narasi.trim().split(/\s+/).filter(Boolean).length, 0);
   const max = maxWords(); const m = $("#meter");
@@ -708,20 +734,22 @@ function readPlan() {
   return { judul: $("#pJudul").value.trim(), caption: $("#pCaption").value.trim(), deskripsi: $("#pDesk").value.trim(),
     tags: $("#pTags").value.split(",").map(s => s.trim()).filter(Boolean),
     kicker: plan.kicker || "", judulPendek: plan.judulPendek || "",
-    scenes: plan.scenes.map(s => ({ narasi: s.narasi.trim(), visual: s.visual.trim(), tahap: (s.tahap || "").trim(), ket: (s.ket || "").trim(), bernomor: !!s.bernomor })).filter(s => s.narasi) };
+    scenes: plan.scenes.map(s => ({ narasi: s.narasi.trim(), visual: s.visual.trim(), tahap: (s.tahap || "").trim(), ket: (s.ket || "").trim(), bernomor: !!s.bernomor,
+      musik: s.musik || "normal", jeda: Number(s.jeda) || 0, sfx: s.sfx || [], angka: s.angka || [] })).filter(s => s.narasi) };
 }
 for (const id of ["pJudul","pCaption","pDesk","pTags"]) $("#"+id).oninput = () => { if (plan) { Object.assign(plan, readPlan(), { scenes: plan.scenes }); saveDraft(); } };
-$("#addScene").onclick = () => { plan.scenes.push({ narasi: "", visual: "", tahap: "", ket: "", bernomor: false }); renderScenes(); };
+$("#addScene").onclick = () => { plan.scenes.push({ narasi: "", visual: "", tahap: "", ket: "", bernomor: false, musik: "normal", jeda: 0, sfx: [], angka: [] }); renderScenes(); };
 
 /* ---------- draft ---------- */
 // Biaya langkah prompt & storyboard (sebelum job ada); dikirim bersama /api/produce.
 let preUsage = [];
 function saveDraft() { store.set("draft", { config: getConfig(), prompt: $("#prompt").value, plan, preUsage }); }
-["topik","judul","durasi","gaya","audiens","gayaNarasi","suara","catatan","prompt"].forEach(id => $("#"+id).addEventListener("input", saveDraft));
+["topik","judul","durasi","gaya","audiens","gayaNarasi","suara","catatan","prompt","font"].forEach(id => $("#"+id).addEventListener("input", saveDraft));
 function sync3d() {
   const blender = ["3d", "diorama"].includes($("#gaya").value);
   $("#gaya3d").classList.toggle("hidden", !blender);
   $("#maskotBox").classList.toggle("hidden", !blender);
+  $("#fontBox").classList.toggle("hidden", !blender);
 }
 $("#gaya").addEventListener("change", () => { sync3d(); if (plan) renderScenes(); });
 
@@ -982,6 +1010,8 @@ $("#newBtn").onclick = () => {
     $("#gaya").innerHTML = Object.entries(status.gaya).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
     $("#suara").innerHTML = status.suara.map(s => `<option value="${s.id}">${s.label}</option>`).join("");
     maskotList = status.maskot || [];
+    sfxList = status.sfx || [];
+    $("#font").innerHTML = (status.fonts || []).map(f => `<option value="${f.id}">${f.label}</option>`).join("");
     setConfig(status.defaults);
     const d = store.get("draft");
     if (d) { if (Array.isArray(d.preUsage)) preUsage = d.preUsage; setConfig(d.config); if (d.prompt) { $("#prompt").value = d.prompt; unlock(2); markDone(1); } if (d.plan) { fillPlan(d.plan); unlock(3); markDone(2); } }

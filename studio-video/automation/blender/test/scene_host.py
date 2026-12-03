@@ -1,4 +1,4 @@
-"""Tes maskot pemandu Robo (S.host) di samping karakter topik (badak). CAM=close untuk close-up Robo."""
+"""Tes maskot pemandu Robo (S.host) di samping karakter topik (badak), dengan semua aksi. CAM=close untuk close-up Robo."""
 import os
 
 
@@ -11,8 +11,15 @@ def scene_1(S, ctx):
     robo = S.host((-0.55, 0, 0), 1.2)
     rhino = S.mascot("Badak", (0.75, 0.2, 0), 1.1, color="#8d8f94", belly="#c9cbd0", ears="round", body="chubby",
                      snout="muzzle", snout_color="#a7a9ae")
-    robo.wave(5, 50)
-    robo.point(60, 120, side="l")
+    robo.idle(0, 10)
+    robo.wave(10, 50)
+    robo.walk(52, 80, to=(-0.2, -0.2))
+    robo.turn(82, 0)
+    robo.point(95, 130, side="l")
+    robo.look(135, yaw=-20, tilt=10)
+    robo.cheer(150)
+    robo.hop(178)
+    robo.blink(190)
     rhino.look(10, yaw=-25)
     rhino.hop(70)
     if os.environ.get("CAM") == "close":

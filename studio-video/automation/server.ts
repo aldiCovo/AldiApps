@@ -589,10 +589,12 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     if (busy(me.openId)) return json(res, 409, { error: "Masih ada proses berjalan." });
     const body = await readBody(req);
     const id = safeId(String(body.jobId ?? ""));
-    const feedback = String(body.feedback ?? "").trim();
+    const suara = String(body.suara ?? "").trim();
+    if (suara && !SUARA.some((s) => s.id === suara && (!s.gemini || geminiReady()))) return json(res, 400, { error: "Suara tidak dikenal." });
+    const feedback = String(body.feedback ?? "").trim() || (suara ? "Tidak ada perubahan visual; sesuaikan waktu animasi dengan suara baru." : "");
     if (!id || !feedback) return json(res, 400, { error: "Isi masukan revisi." });
     if (!mine(id)) return json(res, 404, { error: "Job tidak ditemukan" });
-    startTask(me, "revisi", id, (r) => revise(id, feedback, r));
+    startTask(me, "revisi", id, (r) => revise(id, feedback, r, suara || undefined));
     return json(res, 202, { ok: true });
   }
 

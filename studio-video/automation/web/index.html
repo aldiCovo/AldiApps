@@ -548,6 +548,7 @@
           <div class="box">
             <h3>Revisi animasi</h3>
             <textarea id="feedback" rows="3" placeholder="Contoh: scene 2 terlalu ramai, buat teksnya lebih besar dan latarnya oranye"></textarea>
+            <div class="row"><label for="revSuara" style="margin:0">Suara</label><select id="revSuara" style="max-width:340px"><option value="">Tetap suara sekarang</option></select></div>
             <div class="row"><button class="btn" id="reviseBtn">Revisi & render ulang</button></div>
           </div>
           <div class="box hidden" id="ttBox">
@@ -973,8 +974,10 @@ $("#rerenderBtn").onclick = (e) => busyBtn(e.currentTarget, "Memulai…", async 
   $("#s4").classList.remove("locked"); $("#s4").scrollIntoView({ behavior: "smooth" });
 });
 $("#reviseBtn").onclick = (e) => busyBtn(e.currentTarget, "Memulai…", async () => {
-  const fb = $("#feedback").value.trim(); if (!fb) throw new Error("Tulis apa yang perlu diubah.");
-  clearBanner(); resetProgress(); await api("/api/revise", { jobId: currentJob.id, feedback: fb });
+  const fb = $("#feedback").value.trim(); const suara = $("#revSuara").value;
+  if (!fb && !suara) throw new Error("Tulis apa yang perlu diubah, atau pilih suara baru.");
+  clearBanner(); resetProgress(); await api("/api/revise", { jobId: currentJob.id, feedback: fb, suara });
+  $("#revSuara").value = "";
   unlock(5); $("#s4").classList.remove("locked"); $("#s4").scrollIntoView({ behavior: "smooth" }); $("#feedback").value = "";
 });
 $("#uploadBtn").onclick = (e) => busyBtn(e.currentTarget, "Memulai…", async () => {
@@ -1056,6 +1059,7 @@ $("#newBtn").onclick = () => {
     $("#plats").innerHTML = status.platforms.map(p => `<label class="plat"><input type="checkbox" value="${p.name}" ${p.ready ? "" : "disabled"}> ${p.name} ${p.ready ? "" : "<small>— belum disetel (lihat README)</small>"}</label>`).join("");
     $("#gaya").innerHTML = Object.entries(status.gaya).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
     $("#suara").innerHTML = status.suara.map(s => `<option value="${s.id}">${s.label}</option>`).join("");
+    $("#revSuara").innerHTML = `<option value="">Tetap suara sekarang</option>` + status.suara.map(s => `<option value="${s.id}">Ganti ke ${s.label}</option>`).join("");
     maskotList = status.maskot || [];
     sfxList = status.sfx || [];
     $("#font").innerHTML = (status.fonts || []).map(f => `<option value="${f.id}">${f.label}</option>`).join("");

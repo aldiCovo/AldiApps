@@ -307,6 +307,20 @@ def group(name, children, location=(0, 0, 0)):
     return root
 
 
+def assemble(name, parts, location=None):
+    """Rakit benda dari beberapa bagian (patung, monumen, kendaraan, bangunan, mesin, alat) menjadi SATU benda utuh.
+    Semua bagian WAJIB saling menempel/menancap (bagian terbesar = badan utama); bagian yang melayang ditolak saat cek
+    sebelum render. Kembalikan root empty untuk digerakkan bersama (S.key/S.cut/S.pop_in)."""
+    bpy.context.view_layer.update()
+    objs = [_o(p) for p in parts]
+    if location is None:
+        pts = [o.matrix_world.translation for o in objs] or [Vector((0, 0, 0))]
+        location = (sum(p.x for p in pts) / len(pts), sum(p.y for p in pts) / len(pts), min(p.z for p in pts))
+    root = group(name, objs, location)
+    root["studio_assembly"] = name
+    return root
+
+
 def model(query, location=(0, 0, 0), rotation=(0, 0, 0), height=None, res="1k", name=None):
     """Impor model Poly Haven (mis. 'dead tree', 'rock', 'fern', 'boulder', 'wooden crate'). Kembali sebagai empty induk.
     height = tinggi akhir dalam meter (skala otomatis)."""
@@ -1916,12 +1930,14 @@ def _cap_hair(parent, name, center, half, mat, front_z, back_z):
 
 
 def human(name="Person", location=(0, 0, 0), height=1.75, heading=0, outfit="casual", body="male",
-          skin="#e3b48f", hair="#2b1d14", hair_style=None, shirt="#3f7cc9", pants="#2f3542", shoes="#2a2a2a"):
+          skin="#e3b48f", hair="#2b1d14", hair_style=None, shirt="#3f7cc9", pants="#2f3542", shoes="#2a2a2a", mono=None):
     """Manusia berproporsi dewasa (±7 kepala): kepala oval dengan wajah sederhana (mata, alis, hidung, mulut, telinga),
     leher, badan berbentuk (bahu, pinggang, pinggul), lengan atas + lengan bawah dengan siku, tangan, paha + betis
     dengan lutut, sepatu. outfit: casual (kaus lengan pendek) | formal (kemeja/jas lengan panjang) | lab (jas lab putih)
     | worker (seragam + helm proyek) | astronaut (baju antariksa putih menggembung, helm berkaca emas, ransel, sarung
-    tangan, sepatu bot; wajah tertutup). body: male | female. hair_style: short | long | bun | bald (bawaan: short/long).
+    tangan, sepatu bot; wajah tertutup) | robe (jubah/gaun panjang sampai mata kaki). body: male | female.
+    hair_style: short | long | bun | bald (bawaan: short/long). mono=hex: seluruh tubuh satu bahan (PATUNG batu/perunggu/
+    emas, mis. "#6fa595" patung tembaga hijau); pose dengan m.pose lalu tempel benda (obor, buku, pedang) ke tangan.
     Aksi & anchor sama dengan S.mascot (walk menekuk lutut & siku)."""
     m = Human(name)
     fem = body == "female"
@@ -1930,6 +1946,12 @@ def human(name="Person", location=(0, 0, 0), height=1.75, heading=0, outfit="cas
 
     def M(c, r=0.6, suffix="", **kw):
         return material(_col(c), r, name=name + suffix, **kw)
+
+    if mono:
+        _stone = material(_col(mono), 0.72, name=name + "Statue")
+
+        def M(c, r=0.6, suffix="", **kw):  # noqa: F811 - patung: semua bagian satu bahan
+            return _stone
 
     skin_m = M(skin, 0.5, "Skin")
     if astro:
@@ -1966,6 +1988,11 @@ def human(name="Person", location=(0, 0, 0), height=1.75, heading=0, outfit="cas
                      top, name + ".coat", segments=40)
         coat.scale = (1, 0.66, 1)
         _part(coat, hips, name + ".coat")
+    if outfit == "robe":
+        gown = lathe([(0.0, 0.03), (0.27, 0.03), (0.25, 0.25), (0.2, 0.6), (0.17, 0.92), (0.15, 1.08), (0.165, 1.22), (0.17, 1.36), (0.13, 1.45), (0.0, 1.47)],
+                     top, name + ".gown", segments=40)
+        gown.scale = (1, 0.75, 1)
+        _part(gown, hips, name + ".gown")
     if outfit in ("worker", "formal"):
         _part(prim("torus", (0, 0, 0.91), (0.152, 0.097, 0.07), mat=M("#2b2b2b", 0.5, "Belt")), hips, name + ".belt")
     m.anchors["belly"] = _empty(name + ".a_belly", hips, (0, -0.12, 1.1))
@@ -2101,7 +2128,7 @@ def check_mascots(frames=(0,)):
     yang terhubung ke badan. Kembalikan daftar pesan masalah (kosong = aman)."""
     from mathutils.bvhtree import BVHTree
     problems = []
-    roots = [o for o in bpy.data.objects if o.get("studio_mascot")]
+    roots = [o for o in bpy.data.objects if o.get("studio_mascot") or o.get("studio_assembly")]
     if not roots:
         return problems
     sc = bpy.context.scene
@@ -2144,11 +2171,23 @@ def check_mascots(frames=(0,)):
                     tb, vb = trees[b]
                     if ta.overlap(tb) or inside(va[0], tb) or inside(vb[0], ta):
                         parent[find(a)] = find(b)
-            body = root.name + ".body"
+            if root.get("studio_assembly"):
+                if len(names) < 2:
+                    continue
+
+                def vol(n):
+                    v = trees[n][1]
+                    return ((max(p.x for p in v) - min(p.x for p in v)) * (max(p.y for p in v) - min(p.y for p in v))
+                            * (max(p.z for p in v) - min(p.z for p in v)))
+                body = max(names, key=vol)
+                kind = "benda"
+            else:
+                body = root.name + ".body"
+                kind = "maskot"
             if body not in parent:
                 continue
             loose = sorted(n for n in names if find(n) != find(body))
             if loose:
-                problems.append(f"maskot '{root.name}' frame {f}: bagian melayang/tidak menempel: {', '.join(loose)}")
+                problems.append(f"{kind} '{root.name}' frame {f}: bagian melayang/tidak menempel ke '{body}': {', '.join(loose)}")
     sc.frame_set(0)
     return problems

@@ -217,6 +217,10 @@
   .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-top: 14px; }
   .grid .wide { grid-column: span 3; }
   .seg { display: flex; gap: 8px; }
+  .opt-note { margin-top: 12px; padding: 12px 14px; border-radius: 14px; background: var(--accent-soft); font-size: 14px; line-height: 1.45; }
+  .opt-note ul { margin: 6px 0 8px 18px; padding: 0; }
+  .opt-note .link { font-size: 14px; }
+  .opt-sel { border: 1px solid var(--line); background: #fff; border-radius: 10px; height: 32px; padding: 0 8px; font: inherit; font-size: 13px; cursor: pointer; }
   .audio-row { display: grid; grid-template-columns: 130px 100px 1fr 1fr; gap: 10px; margin-top: 10px; }
   .audio-row small { color: var(--muted); font-weight: 400; }
   @media (max-width: 720px) { .audio-row { grid-template-columns: 1fr 1fr; } }
@@ -484,7 +488,9 @@
         <button class="btn primary" id="toPlan">Buat storyboard →</button>
         <button class="btn ghost" id="copyPrompt">Salin prompt</button>
         <button class="btn ghost" id="rePrompt">Susun ulang</button>
+        <button class="btn ghost" id="optPrompt" title="Claude menyesuaikan prompt (dari AI mana pun) dengan kemampuan Studio tanpa membuang isinya">✨ Optimalkan prompt</button>
       </div>
+      <div id="optPromptNote" class="opt-note hidden"></div>
     </section>
 
     <!-- 3. Storyboard -->
@@ -500,9 +506,11 @@
         <div><label for="pDesk">Deskripsi YouTube</label><textarea id="pDesk" rows="3"></textarea></div>
       </div>
       <div class="row" style="margin-top:14px"><strong>Scene</strong><span class="meter" id="meter"></span></div>
+      <div id="optPlanNote" class="opt-note hidden"></div>
       <div id="scenes"></div>
       <div class="row">
         <button class="btn ghost" id="addScene">+ Tambah scene</button>
+        <button class="btn ghost" id="optPlan" title="Claude memeriksa seluruh storyboard (hook, batas kata, transisi, angka, suara) lalu memperbaikinya">✨ Optimalkan semua</button>
         <span style="flex:1"></span>
         <button class="btn primary" id="toProduce">Produksi video →</button>
       </div>
@@ -671,6 +679,8 @@ function renderScenes() {
   plan.scenes.forEach((s, i) => {
     const el = document.createElement("div"); el.className = "scene";
     el.innerHTML = `<div class="scene-head">Scene ${i+1}<span class="tools">
+      <select class="opt-sel" data-opt title="Optimalkan scene ini dengan Claude"><option value="">✨ Optimalkan…</option><option value="adegan">Adegan (visual & kamera)</option><option value="suara">Suara (musik, jeda, SFX)</option><option value="narasi">Narasi</option><option value="semua">Semua</option></select>
+      ${sceneUndo && sceneUndo.i === i ? `<button class="link" data-a="undo" title="Kembalikan scene sebelum dioptimalkan">↶ Batal</button>` : ""}
       <button class="icon-btn" title="Naik" data-a="up">↑</button><button class="icon-btn" title="Turun" data-a="down">↓</button><button class="icon-btn" title="Hapus" data-a="del">✕</button></span></div>
       <div class="two"><div><label>Narasi</label><textarea rows="4" data-f="narasi"></textarea></div>
       <div><label>Arahan visual</label><textarea rows="4" data-f="visual"></textarea></div></div>
@@ -706,16 +716,53 @@ function renderScenes() {
     el.querySelectorAll("input[type=checkbox]").forEach(t => t.onchange = () => { s[t.dataset.f] = t.checked; saveDraft(); });
     el.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
       const a = b.dataset.a;
+      if (a === "undo") { plan.scenes[i] = sceneUndo.scene; sceneUndo = null; renderScenes(); saveDraft(); return; }
+      sceneUndo = null;
       if (a === "del" && plan.scenes.length > 1) plan.scenes.splice(i, 1);
       if (a === "up" && i > 0) [plan.scenes[i-1], plan.scenes[i]] = [plan.scenes[i], plan.scenes[i-1]];
       if (a === "down" && i < plan.scenes.length - 1) [plan.scenes[i+1], plan.scenes[i]] = [plan.scenes[i], plan.scenes[i+1]];
       renderScenes(); saveDraft();
     });
+    el.querySelector("[data-opt]").onchange = async (e) => {
+      const aspek = e.target.value; if (!aspek) return;
+      e.target.disabled = true; e.target.options[0].textContent = "⏳ Mengoptimalkan…"; e.target.value = "";
+      try {
+        const r = await api("/api/optimize/scene", { plan: readPlan(), index: i, aspek, prompt: $("#prompt").value, config: getConfig() });
+        sceneUndo = { i, scene: JSON.parse(JSON.stringify(plan.scenes[i])) };
+        plan.scenes[i] = r.scene; preUsage.push(...(r.usage || []));
+        renderScenes(); saveDraft();
+      } catch (err) { showError(err.message); e.target.disabled = false; e.target.options[0].textContent = "✨ Optimalkan…"; }
+    };
     wrap.appendChild(el);
   });
   updateMeter();
 }
 let sfxList = [];
+let sceneUndo = null; // { i, scene } untuk tombol Batal setelah optimasi satu scene
+const esc = (t) => String(t).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+/** Catatan hasil optimasi + tombol kembalikan. */
+function optNote(box, title, list, undo) {
+  box.innerHTML = `<b>${esc(title)}</b><ul>${(list || []).map(x => `<li>${esc(x)}</li>`).join("")}</ul><button class="link" data-undo>↶ Kembalikan versi sebelumnya</button> · <button class="link" data-close>Tutup</button>`;
+  box.classList.remove("hidden");
+  box.querySelector("[data-undo]").onclick = () => { undo(); box.classList.add("hidden"); };
+  box.querySelector("[data-close]").onclick = () => box.classList.add("hidden");
+}
+$("#optPrompt").onclick = (e) => busyBtn(e.currentTarget, "Claude mengoptimalkan…", async () => {
+  const before = $("#prompt").value;
+  if (!before.trim()) throw new Error("Prompt masih kosong.");
+  clearBanner();
+  const r = await api("/api/optimize/prompt", { prompt: before, config: getConfig() });
+  $("#prompt").value = r.prompt; preUsage.push(...(r.usage || [])); saveDraft();
+  optNote($("#optPromptNote"), "Prompt sudah dioptimalkan untuk Studio:", r.perubahan, () => { $("#prompt").value = before; saveDraft(); });
+});
+$("#optPlan").onclick = (e) => busyBtn(e.currentTarget, "Claude memeriksa storyboard…", async () => {
+  if (!plan) return;
+  clearBanner();
+  const before = JSON.parse(JSON.stringify(plan));
+  const r = await api("/api/optimize/plan", { plan: readPlan(), prompt: $("#prompt").value, config: getConfig() });
+  sceneUndo = null; fillPlan(r.plan); preUsage.push(...(r.usage || [])); saveDraft();
+  optNote($("#optPlanNote"), "Storyboard sudah dioptimalkan:", r.perubahan, () => { fillPlan(before); saveDraft(); });
+});
 /** "a@b, c" -> [["a","b"],["c",""]] */
 const parsePairs = (v) => v.split(",").map(x => x.trim()).filter(Boolean).map(x => { const i = x.lastIndexOf("@"); return i < 0 ? [x, ""] : [x.slice(0, i).trim(), x.slice(i + 1).trim()]; });
 function updateMeter() {

@@ -219,14 +219,15 @@ VISUAL (gaya kinetic explainer)
 - Sebutkan kata narasi yang memicu tiap pergantian shot (contoh: "potong di kata 'tapi'").
 - Jangan meminta foto, video asli, atau gambar orang realistis.`;
 
-export async function makePlan(prompt: string, cfg: VideoConfig = DEFAULT_CONFIG, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<Plan> {
+/** Prompt sistem penulis storyboard untuk konfigurasi ini (dipakai juga oleh fitur Optimalkan). */
+function planSystemFull(cfg: VideoConfig): string {
   const kartun =
     cfg.gaya === "kartun"
       ? `\n\nGAYA KARTUN 2D\n- Boleh ada karakter/maskot kartun flat sederhana (bentuk SVG: kepala bulat, mata titik, badan sederhana) dan benda yang bergerak (berjalan, melambai, berkedip, memantul).\n- Deskripsikan aksi karakter per shot dengan jelas, tetap disertai teks layar besar.`
       : "";
   const tiga =
     cfg.gaya === "3d"
-      ? `\n\nGAYA 3D (BLENDER) - menggantikan aturan VISUAL di atas\n- Video dirender sebagai dunia 3D sinematik (Blender), bukan kartu UI. Tiap scene = satu shot 3D dengan gerakan kamera yang halus (dolly, orbit, crane, push-in, tracking).\n- Bahan yang tersedia: langit/cahaya HDRI (siang, senja, malam berbintang, hutan, studio), tekstur tanah/batu/kayu/rumput, model alam & benda umum (pohon, batu, semak, pakis, kayu tumbang, peti, kursi, lampu, tong), kabut, cahaya sorot, teks 3D tebal, dan bentuk dasar (bola, kubus, silinder, kerucut, torus).\n- Hewan, orang, atau karakter dibuat sebagai maskot kartun 3D lucu yang utuh (badan telur/bulat/tinggi/gemuk, kepala besar, lengan & kaki pendek bersendi). Variasi yang tersedia: telinga bulat/runcing/panjang/tanpa, moncong/paruh/tanpa (manusia), ekor, topi safari/pet/pesta, warna badan-perut-kulit. Aksi: melambai, berjalan, melompat, menunjuk, menoleh, bersorak, berkedip, memegang benda. Jaga warna & bentuknya konsisten antar scene.\n- Tiap scene boleh punya 1 teks 3D besar (1-3 kata) yang muncul di kata penting; angka memakai field angka.\n- Deskripsikan per scene: lokasi/suasana, cahaya & waktu, objek utama, aksi, gerakan kamera, dan kata pemicu potongan.`
+      ? `\n\nGAYA 3D (BLENDER) - menggantikan aturan VISUAL di atas\n- Video dirender sebagai dunia 3D sinematik (Blender), bukan kartu UI. Tiap scene = satu shot 3D dengan gerakan kamera yang halus (dolly, orbit, crane, push-in, tracking).\n- Bahan yang tersedia: langit/cahaya HDRI (siang, senja, malam berbintang, hutan, studio), tekstur tanah/batu/kayu/rumput, model alam & benda umum (pohon, batu, semak, pakis, kayu tumbang, peti, kursi, lampu, tong), kabut, cahaya sorot, teks 3D tebal, dan bentuk dasar (bola, kubus, silinder, kerucut, torus).\n- Manusia dibuat proporsional seperti orang dewasa sungguhan (kepala oval, leher, bahu, siku, lutut; pakaian: kasual, formal, jas lab, pekerja dengan helm proyek, atau baju astronot), bukan maskot bulat. Hewan dibuat sebagai maskot kartun 3D lucu yang utuh (badan telur/bulat/tinggi/gemuk, kepala besar, lengan & kaki pendek bersendi). Variasi yang tersedia: telinga bulat/runcing/panjang/tanpa, moncong/paruh/tanpa (manusia), ekor, topi safari/pet/pesta, warna badan-perut-kulit. Aksi: melambai, berjalan, melompat, menunjuk, menoleh, bersorak, berkedip, memegang benda. Jaga warna & bentuknya konsisten antar scene.\n- Tiap scene boleh punya 1 teks 3D besar (1-3 kata) yang muncul di kata penting; angka memakai field angka.\n- Deskripsikan per scene: lokasi/suasana, cahaya & waktu, objek utama, aksi, gerakan kamera, dan kata pemicu potongan.`
       : "";
   const diorama =
     cfg.gaya === "diorama"
@@ -248,30 +249,135 @@ export async function makePlan(prompt: string, cfg: VideoConfig = DEFAULT_CONFIG
       "\n- Robo (maskot robot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.",
       mk ? `\n- ${mk.nama} (maskot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.` : "",
     ).replace(", dan aksi Robo.", mk ? `, dan aksi ${mk.nama}.` : ".") + sinematik + pemandu;
+  return PLAN_SYSTEM;
+}
+
+/** Satu panggilan Claude dengan keluaran terstruktur (skema zod), lewat langganan (CLI) atau API. */
+async function structured<T extends z.ZodType>(
+  schema: T,
+  system: string,
+  input: string,
+  effort: "low" | "medium" | "high",
+  langkah: Langkah,
+  onUsage?: OnUsage,
+  mode: AiMode = DEFAULT_MODE,
+  maxTokens = 16000,
+): Promise<z.infer<T>> {
   if (mode === "langganan") {
     const res = await runClaudeCli(
       [
-        "--effort", "medium",
+        "--effort", effort,
         "--no-session-persistence",
-        "--system-prompt", PLAN_SYSTEM,
-        "--json-schema", JSON.stringify({ ...z.toJSONSchema(PlanSchema), $schema: undefined }),
+        "--system-prompt", system,
+        "--json-schema", JSON.stringify({ ...z.toJSONSchema(schema), $schema: undefined }),
       ],
-      prompt,
+      input,
     );
-    onUsage?.(cliEntry(res, "storyboard", false));
-    return PlanSchema.parse(res.structured_output ?? JSON.parse(res.result ?? "{}"));
+    onUsage?.(cliEntry(res, langkah, false));
+    return schema.parse(res.structured_output ?? JSON.parse(res.result ?? "{}"));
   }
   const res = await api().messages.parse({
     model: MODEL,
-    max_tokens: 16000,
-    output_config: { effort: "medium", format: zodOutputFormat(PlanSchema) },
-    system: PLAN_SYSTEM,
-    messages: [{ role: "user", content: prompt }],
+    max_tokens: maxTokens,
+    output_config: { effort, format: zodOutputFormat(schema) },
+    system,
+    messages: [{ role: "user", content: input }],
   });
-  onUsage?.(apiEntry(res.usage, res.model, "storyboard"));
+  onUsage?.(apiEntry(res.usage, res.model, langkah));
   if (res.stop_reason === "refusal") throw new Error("Claude menolak permintaan ini.");
-  if (!res.parsed_output) throw new Error("Gagal membaca rencana video dari Claude.");
-  return res.parsed_output;
+  if (!res.parsed_output) throw new Error("Gagal membaca jawaban terstruktur dari Claude.");
+  return res.parsed_output as z.infer<T>;
+}
+
+export async function makePlan(prompt: string, cfg: VideoConfig = DEFAULT_CONFIG, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<Plan> {
+  return structured(PlanSchema, planSystemFull(cfg), prompt, "medium", "storyboard", onUsage, mode);
+}
+
+// ---------- 1b. Optimalkan: prompt dari AI mana pun, scene, dan storyboard utuh ----------
+
+/** Ringkasan kemampuan Studio untuk konfigurasi ini, agar optimasi hanya meminta hal yang bisa dibuat. */
+function capabilities(cfg: VideoConfig): string {
+  const blender = engineOf(cfg.gaya) === "blender";
+  const sc = sceneRange(cfg.durasi, cfg.gaya);
+  const mk = maskotOf(cfg.maskot);
+  return `KEMAMPUAN STUDIO (konfigurasi saat ini)
+- Gaya: ${GAYA_LABEL[cfg.gaya]}. Rasio ${cfg.rasio}, 30 fps. Durasi target ${cfg.durasi} detik, ${sc.min}-${sc.max} scene, narasi maksimal ${maxWords(cfg.durasi)} kata.
+- Narasi dibacakan TTS (${SUARA.find((s) => s.id === cfg.suara)?.label ?? cfg.suara}); durasi tiap scene mengikuti panjang narasinya (+ jeda opsional 0-3 detik hening). Timestamp tidak bisa dipaksakan; yang bisa diatur: jumlah kata per scene dan jeda.
+- Musik: SATU lagu latar instrumental untuk seluruh video; per scene hanya volumenya yang bisa diatur: normal, pelan, kuat, hening (berhenti sejenak). Tidak bisa ganti genre/lagu di tengah video.
+- Efek suara (0-2 per scene, dipicu kata narasi), hanya dari daftar ini:
+${SFX.map((x) => `  - ${x.id}: ${x.ket}`).join("\n")}
+${blender
+    ? `- Visual: animasi 3D Blender (Eevee) yang dibuat AI dari kode: objek dirakit dari bentuk dasar (lathe, extrude, tabung, kotak berbevel, panel, lampu), maskot kartun bersendi, pohon low-poly, aset alam Poly Haven (batu, semak, tekstur tanah, langit HDRI), langit gradasi, luar angkasa berbintang, planet (Bumi berawan & beratmosfer, Bulan berkawah, Mars), permukaan berkawah, potongan tanah berlapis (diorama), air, partikel mengalir, api mesin berkedip, kepulan debu/asap. Kamera bergerak halus (dolly, orbit, crane, tracking, push-in, low-angle). Tidak ada simulasi fisika/fluida, rambut, video/foto asli, atau tokoh nyata yang mirip aslinya; manusia/astronaut = orang berproporsi dewasa yang generik (wajah sederhana, pakaian kasual/formal/jas lab/pekerja/baju astronot), hewan = maskot kartun.
+- Teks layar: angka besar beranimasi hitung (maks 1 per scene, mis. "384.000 KM"), subtitle karaoke otomatis${cfg.gaya === "diorama" ? ", label + judul pendek di kiri atas, dan judul tahap + keterangan (TAHAP 01 / 05) di bawah" : " (dan 1 judul 3D pendek per scene)"}. Huruf: ${FONTS.find((f) => f.id === cfg.font)?.label ?? cfg.font}.
+- Maskot pemandu: ${mk ? `${mk.nama} (${mk.ket})` : "tidak dipakai"}.`
+    : `- Visual: motion graphics 2D (Remotion): teks kinetik besar, kartu UI, angka berjalan, ikon, diagram SVG, progress bar${cfg.gaya === "kartun" ? ", karakter kartun flat SVG" : ""}; potongan shot cepat 1,5-3 detik; subtitle karaoke otomatis. Tidak ada foto/video asli.`}`;
+}
+
+const OptimizedPromptSchema = z.object({
+  prompt: z.string().describe("Master prompt lengkap yang sudah dioptimalkan, siap dipakai membuat storyboard"),
+  perubahan: z.array(z.string()).describe("3-8 poin singkat: apa yang diubah/disesuaikan dan alasannya"),
+});
+
+const OPTIMIZE_PROMPT_SYSTEM = (cfg: VideoConfig) => `Kamu adalah produser video animasi yang sangat paham kemampuan aplikasi "Studio". Pengguna memberi master prompt (sering ditulis AI lain seperti ChatGPT atau Gemini). Optimalkan prompt itu agar hasil video di Studio semaksimal mungkin.
+
+${capabilities(cfg)}
+
+ATURAN OPTIMASI
+- PERTAHANKAN semua isi: judul, topik, fakta & angka, struktur cerita, hook, penutup/pertanyaan, gaya bahasa, palet, suasana, larangan, dan detail kreatif. Jangan meringkas bagian yang sudah bisa dibuat Studio.
+- Sesuaikan bagian yang TIDAK bisa dibuat Studio menjadi alternatif terdekat yang bisa (mis. "musik berganti genre" -> "musik pelan lalu kuat, hening sebelum klimaks"; SFX yang tidak ada -> efek terdekat dari daftar atau hapus; "tipografi 3D ekstrusi" -> angka besar beranimasi; "12-15 shot" -> jumlah scene dalam rentang Studio; timestamp per shot -> panjang narasi per scene).
+- Pertajam yang lemah: hook 2 detik, jumlah kata sesuai batas, satu ide per scene, arahan kamera & transisi yang konkret, angka kunci yang ditandai, momen SFX yang jelas.
+- Periksa fakta; jika ada yang keliru atau meragukan, perbaiki dan sebutkan di daftar perubahan.
+- Tulis dalam bahasa Indonesia, teks biasa dengan judul bagian bernomor, tanpa tabel. Kembalikan prompt LENGKAP (bukan potongan).`;
+
+export async function optimizePrompt(prompt: string, cfg: VideoConfig, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE) {
+  return structured(OptimizedPromptSchema, OPTIMIZE_PROMPT_SYSTEM(cfg), `MASTER PROMPT PENGGUNA:\n\n${prompt}`, "medium", "prompt", onUsage, mode);
+}
+
+const SceneSchema = PlanSchema.shape.scenes.element;
+export type PlanScene = z.infer<typeof SceneSchema>;
+export type AspekScene = "adegan" | "suara" | "narasi" | "semua";
+
+const ASPEK: Record<AspekScene, string> = {
+  adegan:
+    "Perkaya field visual saja (KOMPOSISI / ANIMASI / KAMERA / TRANSISI): lebih sinematik, objek lebih detail dan khas, gerakan kamera konkret, transisi menyambung dari scene sebelumnya ke scene berikutnya. Field lain JANGAN diubah.",
+  suara:
+    "Atur musik, jeda, dan sfx saja agar mendukung emosi dan kejadian di scene ini (kata pemicu harus kata yang ada di narasi). Jangan berlebihan. Field lain JANGAN diubah.",
+  narasi:
+    "Perkuat narasi saja: lebih hidup, jelas, enak didengar, tetap akurat dan tidak lebih panjang dari aslinya (boleh lebih pendek). Jika kata pemicu sfx/angka berubah, sesuaikan kata pemicunya. Field lain JANGAN diubah.",
+  semua: "Optimalkan semua field scene ini secara seimbang (narasi tidak boleh lebih panjang dari aslinya).",
+};
+
+export async function optimizeScene(
+  plan: Plan,
+  index: number,
+  aspek: AspekScene,
+  prompt: string,
+  cfg: VideoConfig,
+  onUsage?: OnUsage,
+  mode: AiMode = DEFAULT_MODE,
+): Promise<PlanScene> {
+  const system = `${planSystemFull(cfg)}
+
+TUGAS SEKARANG: kamu tidak membuat storyboard baru. Kamu mengoptimalkan SATU scene dari storyboard yang sudah ada dan mengembalikan scene itu utuh (semua field).
+${ASPEK[aspek]}`;
+  const ctx = plan.scenes.map((s, i) => `${i === index ? ">> " : ""}Scene ${i + 1}: ${s.narasi}\n   Visual: ${s.visual}`).join("\n");
+  const input = `MASTER PROMPT:\n${prompt || "(tidak ada)"}\n\nSTORYBOARD SAAT INI (scene yang dioptimalkan ditandai >>):\n${ctx}\n\nSCENE ${index + 1} (JSON):\n${JSON.stringify(plan.scenes[index], null, 2)}`;
+  return structured(SceneSchema, system, input, aspek === "semua" ? "medium" : "low", "storyboard", onUsage, mode);
+}
+
+const OptimizedPlanSchema = z.object({
+  plan: PlanSchema,
+  perubahan: z.array(z.string()).describe("3-10 poin singkat: masalah yang ditemukan dan apa yang diperbaiki"),
+});
+
+export async function optimizePlan(plan: Plan, prompt: string, cfg: VideoConfig, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE) {
+  const system = `${planSystemFull(cfg)}
+
+TUGAS SEKARANG: kamu tidak membuat storyboard dari nol. Periksa storyboard yang sudah ada (mungkin sudah diedit pengguna) terhadap master prompt dan semua aturan di atas, lalu kembalikan versi yang sudah diperbaiki.
+Periksa: hook 2 detik pertama; kesesuaian dengan master prompt (fakta, struktur, penutup); total kata narasi <= batas; jumlah scene dalam rentang; kesinambungan KAMERA/TRANSISI antar scene; angka kunci terpasang di scene yang tepat; sfx tidak berlebihan dan kata pemicunya ada di narasi; musik/jeda membangun emosi (hening sebelum klimaks bila cocok); judul, deskripsi, caption, tags.
+Pertahankan keputusan pengguna yang sudah baik; ubah hanya yang perlu. Jangan menambah fakta baru yang tidak diminta.`;
+  const input = `MASTER PROMPT:\n${prompt || "(tidak ada)"}\n\nSTORYBOARD SAAT INI (JSON):\n${JSON.stringify(plan, null, 2)}`;
+  return structured(OptimizedPlanSchema, system, input, "medium", "storyboard", onUsage, mode, 24000);
 }
 
 // ---------- 2. Penulis kode animasi Remotion ----------
@@ -326,7 +432,7 @@ function withMaskot(text: string, id: string): string {
       .join("\n")
       .replace("trees, rocks, Robo and particles", "trees, rocks and particles")
       .replace("Other characters the topic needs (the animal, person or creature the video is about) stand next to Robo. ", "")
-      .replace(" Every other character MUST be S.mascot (usually none in this style).", " Characters, if any, MUST be S.mascot.");
+      .replace(" People MUST be S.human (proportional, small in the diorama), animals S.mascot.", " People, if any, MUST be S.human; animals S.mascot.");
   }
   const m = maskotOf(id);
   if (!m || m.id === "robo") return text;
@@ -350,7 +456,7 @@ ART DIRECTION (DIORAMA INFOGRAPHIC)
 - Typical diorama: sea (S.water_block) on one side, a beach, green hills with low-poly pines, a big mountain cut open (S.cutaway) showing soil, sand/gravel (aquifer, bluish speckle) and bedrock layers, a low-poly sun (emissive yellow sphere + soft halo), a few clouds (S.blob white). Adapt to the topic.
 - Animate the process of each scene with S.flow particles and simple motion (vapor rising from the sea toward the sun/clouds, clouds drifting together, rain falling on the mountain, water seeping down through the layers, flowing along the aquifer, coming out as a spring). Particles of the current step start on its key narration word (S.at).
 - Camera: slow, smooth and continuous. Scene N starts exactly where scene N-1 ended (same position, look_at, lens), then glides to frame the part being explained (orbit 10-25 degrees, gentle push-in). No hard cuts, no shaky moves. Lens 28-40 mm. The cut face must stay visible (camera in front, y negative).
-- PRESENTER: Robo (m = S.host(location, height)) stands small on the ground near the front edge of the diorama (about 10-15% of the frame height), facing the camera or the process, pointing at the part being explained (m.point / m.look / m.wave), never covering the diorama's focus. The render worker rejects any scene without S.host. Never rebuild or recolor it. Every other character MUST be S.mascot (usually none in this style).
+- PRESENTER: Robo (m = S.host(location, height)) stands small on the ground near the front edge of the diorama (about 10-15% of the frame height), facing the camera or the process, pointing at the part being explained (m.point / m.look / m.wave), never covering the diorama's focus. The render worker rejects any scene without S.host. Never rebuild or recolor it. People MUST be S.human (proportional, small in the diorama), animals S.mascot.
 - Bright daylight: S.sky + S.sun(energy 3-4) + a soft S.area_light; saturated but soft colors (sky blue, grass green, sand ochre, rock gray-brown, water blue). If the storyboard is set in space or at night, use S.space instead with one strong S.sun and a cool rim light, keeping the miniature world clearly lit. No fog, no HDRI photos, no 3D text, no S.title.
 - Keep it light: at most about 250 objects per scene (particles count), no subdivision above 1, roughly 500-800 lines.
 `;
@@ -379,6 +485,7 @@ THE KIT (S). Units: meters, frames, degrees. Z is up; the ground is at z=0. Colo
   S.lathe(profile [(radius, z), ...] bottom to top, mat, location) round objects: jars, bottles, cups, bowls, vases, pots, mushrooms, trunks, lamps, coins.
   S.shape(points2d, depth, bevel, mat, location, rotation) extruded 2D outline with rounded edges: hexagons (S.polygon(6, r)), stars (S.star()), leaves, petals, wings, hearts, signs, icons. Lies in XY; rotation=(90,0,0) stands it up facing -Y.
   S.mascot(name, location, height=1.2, heading=0, color, belly=None|hex, limbs=hex, head_color=hex, body="egg"|"round"|"tall"|"chubby", head_size=1.0, ears="round"|"pointy"|"long"|"none", ear_inner, snout="muzzle"|"beak"|"none", snout_color, eyes="cute"|"dot", cheeks=True, tail="none"|"round"|"long", hat="none"|"safari"|"cap"|"party", hat_color) a complete jointed cartoon character whose parts are guaranteed to be connected. Feet stand at location, faces -Y (the default camera side); height = to the top of the head. Human: ears="none", snout="none", color=clothes, limbs=head_color=skin, belly=None. Returns m with actions (frames relative to the scene, call each mascot's actions in time order): m.idle(start, end), m.walk(start, end, to=(x, y)) (turns toward travel; m.turn(frame, 0) faces the camera again), m.hop(frame, height=0.35), m.wave(start, end, side="r"|"l"), m.cheer(frame), m.point(start, end, side), m.look(frame, yaw, tilt), m.turn(frame, heading), m.blink(frame), m.pose(frame, arm_l=(x,y,z) deg, ...). m.anchor("head"|"head_top"|"face"|"belly"|"back"|"hand_l"|"hand_r"|"feet") gives a world point (camera look_at, placing props); m.attach(obj, "head"|"body"|"hand_l"|"hand_r") glues a prop you placed AT that anchor. Pass m itself to S.key/S.cut/S.pop_in/S.bob/S.group.
+  S.human(name, location, height=1.75, heading=0, outfit="casual"|"formal"|"lab"|"worker"|"astronaut", body="male"|"female", skin=hex, hair=hex, hair_style="short"|"long"|"bun"|"bald", shirt=hex, pants=hex, shoes=hex) a PROPORTIONAL adult human (about 7 heads tall: oval head with a simple face, neck, shaped torso with shoulders/waist/hips, upper arm + forearm with elbows, hands, thigh + shin with knees, shoes). astronaut = puffy white space suit, helmet with gold visor (face hidden), backpack, gloves, boots. Same actions and anchors as S.mascot; walk bends knees and elbows. Use it for EVERY real person (scientists, workers, astronauts, historical figures as anonymous generic people, crowds); children: height 1.1-1.3. Real people stay generic (no likeness).
   S.host(location, height=1.2, heading=0) the Studio's fixed presenter mascot "Robo": a friendly white robot (helmet head with a dark visor and glowing blue eyes, orange ear pods with two antennas, white body with orange collar and blue chest light, jointed arms and legs). Its look is locked in the kit (no color or shape options) so it is identical in every video; same actions and anchors as S.mascot. Once per scene.
 - Cinematic & detail tools:
   S.space(color="#081426", strength=0.5, star_count=700) dark navy space sky + a light star field (use instead of sky/HDRI for space; then S.sun strong from one side as sunlight + a weak bluish S.area_light rim from the other side). S.stars(count, radius=100) stars only (night scenes).
@@ -400,7 +507,7 @@ ART DIRECTION
 - HERO OBJECTS (vehicles, rockets, buildings, machines, tools): make them recognizable and rich, not a few plain primitives. Build each from 15-40 parts in one module-level helper reused in every scene: true proportions; S.lathe profiles for round bodies (rocket stages, tanks, towers, domes); bands, panel strips, windows/portholes, vents, antennas, legs, fins, ladders, flags and logos as separate small parts in contrasting colors; slight S.bevel on hard parts; emissive accents for lights and screens. Give it secondary motion (vibration on ignition, a gentle wobble, parts separating with a small rotation, dust when touching down).
 - PRESENTER: Robo (m = S.host(...)) appears in EVERY scene as the host who presents the topic to the viewer: it faces the camera to talk, points at or walks to the subject, reacts (cheer/hop/look). The render worker rejects any scene without S.host. Never rebuild or recolor it yourself.
 - FRAMING ROBO: in every shot Robo is fully inside the frame (antennas to feet, not cut by any frame edge, not hidden behind objects) and at least about 25% of the frame height. Aim the camera between Robo and the subject so both fit; when going close on another subject, keep Robo next to it in frame. Robo is 1.2 m tall by default: with lens 30 in portrait, a camera about 3-4 m away frames Robo plus a neighbour well.
-- Other characters the topic needs (the animal, person or creature the video is about) stand next to Robo. Every character, animal or person MUST be an S.mascot (never assemble bodies, heads, arms or legs yourself from prim/blob/tube: hand-placed limbs end up floating apart). Pick the variant that fits (bear: ears round + muzzle; cat/fox: pointy + muzzle + tail long; rabbit: long; bird: beak; human: no ears/snout). Make each one in one helper function with fixed colors and call it in every scene where it appears so it stays on-model. Animate it in every shot with its actions (idle at least; wave/hop/walk/point/look on key words).
+- Other characters the topic needs (the animal, person or creature the video is about) stand next to Robo. Every person MUST be an S.human (proportional adult, never a round chibi mascot) and every animal or cute creature MUST be an S.mascot; never assemble bodies, heads, arms or legs yourself from prim/blob/tube (hand-placed limbs end up floating apart). Pick the S.mascot variant that fits (bear: ears round + muzzle; cat/fox: pointy + muzzle + tail long; rabbit: long; bird: beak). Make each one in one helper function with fixed colors and call it in every scene where it appears so it stays on-model. Animate it in every shot with its actions (idle at least; wave/hop/walk/point/look on key words).
 - Optional one headline per scene via S.title, popping in on its key word.
 - Every shot must show its subject clearly and large in frame (subject fills 30-60% of the frame height); never leave a shot empty or showing only background. Check camera distance vs object size: with lens 32 a 1 m tall subject fills the portrait frame at about 3 m.
 - Accessories a mascot holds or wears (a sign, a flower, a cup, a bag, wings): build them small, put them exactly at m.anchor(...) and m.attach them. The render worker checks every mascot before rendering and rejects the script if any part or attached prop floats free of the body.

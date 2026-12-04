@@ -219,7 +219,8 @@ VISUAL (gaya kinetic explainer)
 - Sebutkan kata narasi yang memicu tiap pergantian shot (contoh: "potong di kata 'tapi'").
 - Jangan meminta foto, video asli, atau gambar orang realistis.`;
 
-export async function makePlan(prompt: string, cfg: VideoConfig = DEFAULT_CONFIG, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<Plan> {
+/** Prompt sistem penulis storyboard untuk konfigurasi ini (dipakai juga oleh fitur Optimalkan). */
+function planSystemFull(cfg: VideoConfig): string {
   const kartun =
     cfg.gaya === "kartun"
       ? `\n\nGAYA KARTUN 2D\n- Boleh ada karakter/maskot kartun flat sederhana (bentuk SVG: kepala bulat, mata titik, badan sederhana) dan benda yang bergerak (berjalan, melambai, berkedip, memantul).\n- Deskripsikan aksi karakter per shot dengan jelas, tetap disertai teks layar besar.`
@@ -248,30 +249,135 @@ export async function makePlan(prompt: string, cfg: VideoConfig = DEFAULT_CONFIG
       "\n- Robo (maskot robot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.",
       mk ? `\n- ${mk.nama} (maskot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.` : "",
     ).replace(", dan aksi Robo.", mk ? `, dan aksi ${mk.nama}.` : ".") + sinematik + pemandu;
+  return PLAN_SYSTEM;
+}
+
+/** Satu panggilan Claude dengan keluaran terstruktur (skema zod), lewat langganan (CLI) atau API. */
+async function structured<T extends z.ZodType>(
+  schema: T,
+  system: string,
+  input: string,
+  effort: "low" | "medium" | "high",
+  langkah: Langkah,
+  onUsage?: OnUsage,
+  mode: AiMode = DEFAULT_MODE,
+  maxTokens = 16000,
+): Promise<z.infer<T>> {
   if (mode === "langganan") {
     const res = await runClaudeCli(
       [
-        "--effort", "medium",
+        "--effort", effort,
         "--no-session-persistence",
-        "--system-prompt", PLAN_SYSTEM,
-        "--json-schema", JSON.stringify({ ...z.toJSONSchema(PlanSchema), $schema: undefined }),
+        "--system-prompt", system,
+        "--json-schema", JSON.stringify({ ...z.toJSONSchema(schema), $schema: undefined }),
       ],
-      prompt,
+      input,
     );
-    onUsage?.(cliEntry(res, "storyboard", false));
-    return PlanSchema.parse(res.structured_output ?? JSON.parse(res.result ?? "{}"));
+    onUsage?.(cliEntry(res, langkah, false));
+    return schema.parse(res.structured_output ?? JSON.parse(res.result ?? "{}"));
   }
   const res = await api().messages.parse({
     model: MODEL,
-    max_tokens: 16000,
-    output_config: { effort: "medium", format: zodOutputFormat(PlanSchema) },
-    system: PLAN_SYSTEM,
-    messages: [{ role: "user", content: prompt }],
+    max_tokens: maxTokens,
+    output_config: { effort, format: zodOutputFormat(schema) },
+    system,
+    messages: [{ role: "user", content: input }],
   });
-  onUsage?.(apiEntry(res.usage, res.model, "storyboard"));
+  onUsage?.(apiEntry(res.usage, res.model, langkah));
   if (res.stop_reason === "refusal") throw new Error("Claude menolak permintaan ini.");
-  if (!res.parsed_output) throw new Error("Gagal membaca rencana video dari Claude.");
-  return res.parsed_output;
+  if (!res.parsed_output) throw new Error("Gagal membaca jawaban terstruktur dari Claude.");
+  return res.parsed_output as z.infer<T>;
+}
+
+export async function makePlan(prompt: string, cfg: VideoConfig = DEFAULT_CONFIG, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<Plan> {
+  return structured(PlanSchema, planSystemFull(cfg), prompt, "medium", "storyboard", onUsage, mode);
+}
+
+// ---------- 1b. Optimalkan: prompt dari AI mana pun, scene, dan storyboard utuh ----------
+
+/** Ringkasan kemampuan Studio untuk konfigurasi ini, agar optimasi hanya meminta hal yang bisa dibuat. */
+function capabilities(cfg: VideoConfig): string {
+  const blender = engineOf(cfg.gaya) === "blender";
+  const sc = sceneRange(cfg.durasi, cfg.gaya);
+  const mk = maskotOf(cfg.maskot);
+  return `KEMAMPUAN STUDIO (konfigurasi saat ini)
+- Gaya: ${GAYA_LABEL[cfg.gaya]}. Rasio ${cfg.rasio}, 30 fps. Durasi target ${cfg.durasi} detik, ${sc.min}-${sc.max} scene, narasi maksimal ${maxWords(cfg.durasi)} kata.
+- Narasi dibacakan TTS (${SUARA.find((s) => s.id === cfg.suara)?.label ?? cfg.suara}); durasi tiap scene mengikuti panjang narasinya (+ jeda opsional 0-3 detik hening). Timestamp tidak bisa dipaksakan; yang bisa diatur: jumlah kata per scene dan jeda.
+- Musik: SATU lagu latar instrumental untuk seluruh video; per scene hanya volumenya yang bisa diatur: normal, pelan, kuat, hening (berhenti sejenak). Tidak bisa ganti genre/lagu di tengah video.
+- Efek suara (0-2 per scene, dipicu kata narasi), hanya dari daftar ini:
+${SFX.map((x) => `  - ${x.id}: ${x.ket}`).join("\n")}
+${blender
+    ? `- Visual: animasi 3D Blender (Eevee) yang dibuat AI dari kode: objek dirakit dari bentuk dasar (lathe, extrude, tabung, kotak berbevel, panel, lampu), maskot kartun bersendi, pohon low-poly, aset alam Poly Haven (batu, semak, tekstur tanah, langit HDRI), langit gradasi, luar angkasa berbintang, planet (Bumi berawan & beratmosfer, Bulan berkawah, Mars), permukaan berkawah, potongan tanah berlapis (diorama), air, partikel mengalir, api mesin berkedip, kepulan debu/asap. Kamera bergerak halus (dolly, orbit, crane, tracking, push-in, low-angle). Tidak ada simulasi fisika/fluida, rambut, video/foto asli, atau tokoh nyata yang mirip aslinya; manusia/astronaut = karakter kartun sederhana.
+- Teks layar: angka besar beranimasi hitung (maks 1 per scene, mis. "384.000 KM"), subtitle karaoke otomatis${cfg.gaya === "diorama" ? ", label + judul pendek di kiri atas, dan judul tahap + keterangan (TAHAP 01 / 05) di bawah" : " (dan 1 judul 3D pendek per scene)"}. Huruf: ${FONTS.find((f) => f.id === cfg.font)?.label ?? cfg.font}.
+- Maskot pemandu: ${mk ? `${mk.nama} (${mk.ket})` : "tidak dipakai"}.`
+    : `- Visual: motion graphics 2D (Remotion): teks kinetik besar, kartu UI, angka berjalan, ikon, diagram SVG, progress bar${cfg.gaya === "kartun" ? ", karakter kartun flat SVG" : ""}; potongan shot cepat 1,5-3 detik; subtitle karaoke otomatis. Tidak ada foto/video asli.`}`;
+}
+
+const OptimizedPromptSchema = z.object({
+  prompt: z.string().describe("Master prompt lengkap yang sudah dioptimalkan, siap dipakai membuat storyboard"),
+  perubahan: z.array(z.string()).describe("3-8 poin singkat: apa yang diubah/disesuaikan dan alasannya"),
+});
+
+const OPTIMIZE_PROMPT_SYSTEM = (cfg: VideoConfig) => `Kamu adalah produser video animasi yang sangat paham kemampuan aplikasi "Studio". Pengguna memberi master prompt (sering ditulis AI lain seperti ChatGPT atau Gemini). Optimalkan prompt itu agar hasil video di Studio semaksimal mungkin.
+
+${capabilities(cfg)}
+
+ATURAN OPTIMASI
+- PERTAHANKAN semua isi: judul, topik, fakta & angka, struktur cerita, hook, penutup/pertanyaan, gaya bahasa, palet, suasana, larangan, dan detail kreatif. Jangan meringkas bagian yang sudah bisa dibuat Studio.
+- Sesuaikan bagian yang TIDAK bisa dibuat Studio menjadi alternatif terdekat yang bisa (mis. "musik berganti genre" -> "musik pelan lalu kuat, hening sebelum klimaks"; SFX yang tidak ada -> efek terdekat dari daftar atau hapus; "tipografi 3D ekstrusi" -> angka besar beranimasi; "12-15 shot" -> jumlah scene dalam rentang Studio; timestamp per shot -> panjang narasi per scene).
+- Pertajam yang lemah: hook 2 detik, jumlah kata sesuai batas, satu ide per scene, arahan kamera & transisi yang konkret, angka kunci yang ditandai, momen SFX yang jelas.
+- Periksa fakta; jika ada yang keliru atau meragukan, perbaiki dan sebutkan di daftar perubahan.
+- Tulis dalam bahasa Indonesia, teks biasa dengan judul bagian bernomor, tanpa tabel. Kembalikan prompt LENGKAP (bukan potongan).`;
+
+export async function optimizePrompt(prompt: string, cfg: VideoConfig, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE) {
+  return structured(OptimizedPromptSchema, OPTIMIZE_PROMPT_SYSTEM(cfg), `MASTER PROMPT PENGGUNA:\n\n${prompt}`, "medium", "prompt", onUsage, mode);
+}
+
+const SceneSchema = PlanSchema.shape.scenes.element;
+export type PlanScene = z.infer<typeof SceneSchema>;
+export type AspekScene = "adegan" | "suara" | "narasi" | "semua";
+
+const ASPEK: Record<AspekScene, string> = {
+  adegan:
+    "Perkaya field visual saja (KOMPOSISI / ANIMASI / KAMERA / TRANSISI): lebih sinematik, objek lebih detail dan khas, gerakan kamera konkret, transisi menyambung dari scene sebelumnya ke scene berikutnya. Field lain JANGAN diubah.",
+  suara:
+    "Atur musik, jeda, dan sfx saja agar mendukung emosi dan kejadian di scene ini (kata pemicu harus kata yang ada di narasi). Jangan berlebihan. Field lain JANGAN diubah.",
+  narasi:
+    "Perkuat narasi saja: lebih hidup, jelas, enak didengar, tetap akurat dan tidak lebih panjang dari aslinya (boleh lebih pendek). Jika kata pemicu sfx/angka berubah, sesuaikan kata pemicunya. Field lain JANGAN diubah.",
+  semua: "Optimalkan semua field scene ini secara seimbang (narasi tidak boleh lebih panjang dari aslinya).",
+};
+
+export async function optimizeScene(
+  plan: Plan,
+  index: number,
+  aspek: AspekScene,
+  prompt: string,
+  cfg: VideoConfig,
+  onUsage?: OnUsage,
+  mode: AiMode = DEFAULT_MODE,
+): Promise<PlanScene> {
+  const system = `${planSystemFull(cfg)}
+
+TUGAS SEKARANG: kamu tidak membuat storyboard baru. Kamu mengoptimalkan SATU scene dari storyboard yang sudah ada dan mengembalikan scene itu utuh (semua field).
+${ASPEK[aspek]}`;
+  const ctx = plan.scenes.map((s, i) => `${i === index ? ">> " : ""}Scene ${i + 1}: ${s.narasi}\n   Visual: ${s.visual}`).join("\n");
+  const input = `MASTER PROMPT:\n${prompt || "(tidak ada)"}\n\nSTORYBOARD SAAT INI (scene yang dioptimalkan ditandai >>):\n${ctx}\n\nSCENE ${index + 1} (JSON):\n${JSON.stringify(plan.scenes[index], null, 2)}`;
+  return structured(SceneSchema, system, input, aspek === "semua" ? "medium" : "low", "storyboard", onUsage, mode);
+}
+
+const OptimizedPlanSchema = z.object({
+  plan: PlanSchema,
+  perubahan: z.array(z.string()).describe("3-10 poin singkat: masalah yang ditemukan dan apa yang diperbaiki"),
+});
+
+export async function optimizePlan(plan: Plan, prompt: string, cfg: VideoConfig, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE) {
+  const system = `${planSystemFull(cfg)}
+
+TUGAS SEKARANG: kamu tidak membuat storyboard dari nol. Periksa storyboard yang sudah ada (mungkin sudah diedit pengguna) terhadap master prompt dan semua aturan di atas, lalu kembalikan versi yang sudah diperbaiki.
+Periksa: hook 2 detik pertama; kesesuaian dengan master prompt (fakta, struktur, penutup); total kata narasi <= batas; jumlah scene dalam rentang; kesinambungan KAMERA/TRANSISI antar scene; angka kunci terpasang di scene yang tepat; sfx tidak berlebihan dan kata pemicunya ada di narasi; musik/jeda membangun emosi (hening sebelum klimaks bila cocok); judul, deskripsi, caption, tags.
+Pertahankan keputusan pengguna yang sudah baik; ubah hanya yang perlu. Jangan menambah fakta baru yang tidak diminta.`;
+  const input = `MASTER PROMPT:\n${prompt || "(tidak ada)"}\n\nSTORYBOARD SAAT INI (JSON):\n${JSON.stringify(plan, null, 2)}`;
+  return structured(OptimizedPlanSchema, system, input, "medium", "storyboard", onUsage, mode, 24000);
 }
 
 // ---------- 2. Penulis kode animasi Remotion ----------

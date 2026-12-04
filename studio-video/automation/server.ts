@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { apiKeyReady, makeMasterPrompt, makePlan, MODE_LABEL, PlanSchema, type AiMode } from "./claude";
+import { apiKeyReady, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
 import { DEFAULT_CONFIG, FONTS, GAYA_LABEL, MASKOT, normalizeConfig, SFX, SUARA } from "./config";
 import { env, ROOT } from "./env";
 import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, uploadJob, type Reporter, type Stage } from "./pipeline";
@@ -48,6 +48,20 @@ const send = (openId: string, event: object) => {
   const data = `data: ${JSON.stringify(event)}\n\n`;
   for (const [c, who] of clients) if (who === openId) c.write(data);
 };
+
+/** Storyboard dari browser -> Plan tervalidasi. Klien lama/gaya lain belum punya kolom baru: isi default. */
+function parsePlan(input: unknown) {
+  const raw = (input ?? {}) as { kicker?: string; judulPendek?: string; scenes?: Record<string, unknown>[] };
+  const parsed = PlanSchema.safeParse({
+    ...raw,
+    kicker: raw.kicker ?? "",
+    judulPendek: raw.judulPendek ?? "",
+    scenes: Array.isArray(raw.scenes)
+      ? raw.scenes.map((s) => ({ tahap: "", ket: "", bernomor: false, musik: "normal", jeda: 0, sfx: [], angka: [], ...s }))
+      : raw.scenes,
+  });
+  return parsed.success && parsed.data.scenes.length ? parsed.data : null;
+}
 
 function runNext() {
   if (running) return;
@@ -503,6 +517,44 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     });
   }
 
+  // Optimalkan (Claude): prompt dari AI mana pun, satu scene, atau storyboard utuh.
+  if (m === "POST" && p === "/api/optimize/prompt") {
+    if (creatorGate()) return;
+    const body = await readBody(req);
+    const cfg = normalizeConfig((body.config ?? {}) as never);
+    const prompt = String(body.prompt ?? "").trim();
+    if (!prompt) return json(res, 400, { error: "Prompt masih kosong." });
+    return jsonKeepAlive(res, async () => {
+      const usage: UsageEntry[] = [];
+      const r = await optimizePrompt(prompt, cfg, ledger(usage), mode);
+      return { ...r, usage };
+    });
+  }
+  if (m === "POST" && (p === "/api/optimize/scene" || p === "/api/optimize/plan")) {
+    if (creatorGate()) return;
+    const body = await readBody(req);
+    const cfg = normalizeConfig((body.config ?? {}) as never);
+    const parsed = parsePlan(body.plan);
+    if (!parsed) return json(res, 400, { error: "Storyboard tidak valid." });
+    const prompt = String(body.prompt ?? "");
+    if (p === "/api/optimize/scene") {
+      const index = Number(body.index);
+      const aspek = String(body.aspek) as AspekScene;
+      if (!Number.isInteger(index) || index < 0 || index >= parsed.scenes.length) return json(res, 400, { error: "Scene tidak ditemukan." });
+      if (!["adegan", "suara", "narasi", "semua"].includes(aspek)) return json(res, 400, { error: "Pilihan optimasi tidak dikenal." });
+      return jsonKeepAlive(res, async () => {
+        const usage: UsageEntry[] = [];
+        const scene = await optimizeScene(parsed, index, aspek, prompt, cfg, ledger(usage), mode);
+        return { scene, usage };
+      });
+    }
+    return jsonKeepAlive(res, async () => {
+      const usage: UsageEntry[] = [];
+      const r = await optimizePlan(parsed, prompt, cfg, ledger(usage), mode);
+      return { ...r, usage };
+    });
+  }
+
   if (m === "POST" && p === "/api/plan") {
     if (creatorGate()) return;
     const body = await readBody(req);
@@ -520,16 +572,8 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     if (creatorGate()) return;
     if (busy(me.openId)) return json(res, 409, { error: "Masih ada proses berjalan. Tunggu sampai selesai." });
     const body = await readBody(req);
-    // Storyboard dari klien lama/gaya lain belum punya kolom diorama: isi default.
-    const raw = (body.plan ?? {}) as { kicker?: string; judulPendek?: string; scenes?: Record<string, unknown>[] };
-    const parsed = PlanSchema.safeParse({
-      ...raw,
-      kicker: raw.kicker ?? "",
-      judulPendek: raw.judulPendek ?? "",
-      scenes: Array.isArray(raw.scenes) ? raw.scenes.map((s) => ({ tahap: "", ket: "", bernomor: false, musik: "normal", jeda: 0, sfx: [], angka: [], ...s })) : raw.scenes,
-    });
-    if (!parsed.success || !parsed.data.scenes.length) return json(res, 400, { error: "Storyboard tidak valid." });
-    const plan = parsed.data;
+    const plan = parsePlan(body.plan);
+    if (!plan) return json(res, 400, { error: "Storyboard tidak valid." });
     plan.scenes = plan.scenes.filter((s) => s.narasi.trim());
     const cfg = normalizeConfig((body.config ?? {}) as never);
     const prompt = String(body.prompt ?? cfg.topik);

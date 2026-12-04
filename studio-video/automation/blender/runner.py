@@ -107,7 +107,7 @@ for i, s in todo:
         raise SystemExit(1)
     problems = S.check_mascots(sorted({0, dur // 2, max(0, dur - 1)}))
     if problems:
-        print(f"STUDIO_ERROR scene {i + 1}: bagian karakter tidak menempel. Perbaiki posisi/attach agar menancap:\n- "
+        print(f"STUDIO_ERROR scene {i + 1}: bagian karakter/benda tidak menempel. Geser bagian itu agar menancap sedikit ke bagian lain (atau attach ke anchor):\n- "
               + "\n- ".join(problems), flush=True)
         raise SystemExit(1)
     print(f"STUDIO_BUILT {i + 1} {took:.1f}s objects={len(bpy.data.objects)}", flush=True)

@@ -88,9 +88,18 @@ export const MASKOT: Maskot[] = [
 ];
 export const maskotOf = (id: string) => MASKOT.find((m) => m.id === id) ?? null;
 
-export const SUARA: { id: string; label: string }[] = [
-  { id: "id-ID-GadisNeural", label: "Gadis (perempuan)" },
-  { id: "id-ID-ArdiNeural", label: "Ardi (laki-laki)" },
+/** Suara narator. "gemini:<nama>" = Gemini TTS (lebih natural, butuh GEMINI_API_KEY; bisa bahasa Indonesia & Inggris). */
+export const SUARA: { id: string; label: string; gemini?: boolean }[] = [
+  { id: "id-ID-GadisNeural", label: "Gadis (perempuan, gratis)" },
+  { id: "id-ID-ArdiNeural", label: "Ardi (laki-laki, gratis)" },
+  { id: "gemini:Kore", label: "Kore – Gemini (perempuan, tegas & hangat)", gemini: true },
+  { id: "gemini:Aoede", label: "Aoede – Gemini (perempuan, ringan & santai)", gemini: true },
+  { id: "gemini:Leda", label: "Leda – Gemini (perempuan, muda & ceria)", gemini: true },
+  { id: "gemini:Puck", label: "Puck – Gemini (laki-laki, ceria & bersemangat)", gemini: true },
+  { id: "gemini:Charon", label: "Charon – Gemini (laki-laki, informatif, ala dokumenter)", gemini: true },
+  { id: "gemini:Orus", label: "Orus – Gemini (laki-laki, mantap)", gemini: true },
+  { id: "en-US-AndrewMultilingualNeural", label: "Andrew (English, male, free)" },
+  { id: "en-US-AvaMultilingualNeural", label: "Ava (English, female, free)" },
 ];
 
 export const size = (r: Rasio) => (r === "16:9" ? { width: 1920, height: 1080 } : { width: 1080, height: 1920 });

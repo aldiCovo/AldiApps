@@ -13,6 +13,7 @@ export type VideoConfig = {
   gayaNarasi: string;
   suara: string; // id suara Edge TTS
   maskot: string; // gaya 3D/diorama: id maskot pemandu (lihat MASKOT) atau "none" = tanpa maskot
+  font: string; // gaya 3D/diorama: huruf teks layar & subtitle (lihat FONTS)
   catatan?: string; // permintaan tambahan bebas
 };
 
@@ -25,7 +26,36 @@ export const DEFAULT_CONFIG: VideoConfig = {
   gayaNarasi: "Santai, cepat, bertenaga, tetap sopan",
   suara: "id-ID-GadisNeural",
   maskot: "robo",
+  font: "poppins",
 };
+
+/** Huruf teks layar (public/fonts, semua lisensi OFL). */
+export const FONTS: { id: string; label: string }[] = [
+  { id: "poppins", label: "Poppins (bulat, ramah)" },
+  { id: "inter", label: "Inter (bersih, modern)" },
+  { id: "montserrat", label: "Montserrat (tegas, sinematik)" },
+  { id: "manrope", label: "Manrope (ramping, premium)" },
+];
+
+/** Efek suara sintetis (automation/sfx.ts -> public/sfx/<id>.wav) yang bisa dipakai storyboard per scene. */
+export const SFX: { id: string; ket: string }[] = [
+  { id: "whoosh", ket: "desir cepat: perpindahan, sesuatu melesat" },
+  { id: "pop", ket: "letupan kecil: sesuatu muncul" },
+  { id: "tick", ket: "klik pendek: angka/teks berganti" },
+  { id: "beep", ket: "bip komputer satu kali" },
+  { id: "hitungmundur", ket: "tiga bip + bip panjang (3,6 detik): hitung mundur peluncuran" },
+  { id: "gemuruh", ket: "gemuruh berat 3,5 detik: roket meluncur, mesin besar, gempa" },
+  { id: "dentum", ket: "dentuman sinematik: benturan, pendaratan, momen penting, pertanyaan muncul" },
+  { id: "alarm", ket: "alarm dua nada: komputer memberi peringatan" },
+  { id: "peringatan", ket: "denyut peringatan rendah: bahaya, bahan bakar kritis" },
+  { id: "statis", ket: "desis radio: komunikasi radio" },
+  { id: "mekanik", ket: "bunyi logam mekanis: pemisahan tahap, pintu, pengunci" },
+  { id: "langkah", ket: "dua langkah kaki" },
+  { id: "debu", ket: "desir debu/pasir mengembang" },
+  { id: "angin", ket: "suasana angin/ruang 4 detik" },
+  { id: "ding", ket: "denting lonceng: berhasil, momen kagum" },
+];
+export const SFX_IDS = SFX.map((s) => s.id) as [string, ...string[]];
 
 export const GAYA_LABEL: Record<Gaya, string> = {
   kinetic: "Motion graphics / explainer kinetik (teks besar, kartu UI, angka berjalan, potongan cepat)",
@@ -69,7 +99,12 @@ export const size = (r: Rasio) => (r === "16:9" ? { width: 1920, height: 1080 } 
 export const WORDS_PER_SEC = 1.6;
 /** Batas kata narasi agar durasi mendekati target. */
 export const maxWords = (durasi: number) => Math.round(Math.max(15, durasi) * WORDS_PER_SEC);
-export const sceneRange = (durasi: number) => {
+/** Jumlah scene. Gaya Blender: tiap scene = satu shot sinematik (±3,5 detik) agar potongan cepat seperti film pendek. */
+export const sceneRange = (durasi: number, gaya: Gaya = "kinetic") => {
+  if (engineOf(gaya) === "blender") {
+    const n = Math.round(durasi / 3.5);
+    return { min: Math.max(4, n - 2), max: Math.max(5, Math.min(24, n + 2)) };
+  }
   const n = Math.round(durasi / 7);
   return { min: Math.max(3, n - 1), max: Math.max(4, Math.min(16, n + 1)) };
 };
@@ -85,6 +120,7 @@ export function normalizeConfig(c: Partial<VideoConfig>): VideoConfig {
     gaya: d.gaya === "kartun" || d.gaya === "3d" || d.gaya === "diorama" ? d.gaya : "kinetic",
     suara: SUARA.some((s) => s.id === d.suara) ? d.suara : DEFAULT_CONFIG.suara,
     maskot: d.maskot === "none" || maskotOf(String(d.maskot)) ? String(d.maskot) : DEFAULT_CONFIG.maskot,
+    font: FONTS.some((f) => f.id === d.font) ? String(d.font) : DEFAULT_CONFIG.font,
     catatan: d.catatan?.trim() || undefined,
   };
 }

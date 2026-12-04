@@ -4,7 +4,7 @@ import path from "node:path";
 import type { JobData, SceneWord } from "../src/auto/types";
 import { render, typecheck, writeGenerated, type RenderProgress } from "./build";
 import { fixSceneCode, reviseSceneCode, writeSceneCode, type CodeSession, type Plan } from "./claude";
-import { DEFAULT_CONFIG, engineOf, normalizeConfig, size, type VideoConfig } from "./config";
+import { DEFAULT_CONFIG, engineOf, normalizeConfig, SFX_IDS, size, type VideoConfig } from "./config";
 import { ROOT } from "./env";
 import { remoteRenderEnabled, renderRemote } from "./queue";
 import { ensureSfx } from "./sfx";
@@ -165,7 +165,8 @@ export async function produce(
   const sceneWords: SceneWord[][] = [];
   for (const [i, s] of plan.scenes.entries()) {
     const { seconds, words } = await synthesize(s.narasi, path.join(audioDir, `s${i + 1}.mp3`), cfg.suara);
-    durations.push(Math.ceil((seconds + 0.35) * FPS));
+    const jeda = Math.min(3, Math.max(0, Number(s.jeda) || 0));
+    durations.push(Math.ceil((seconds + 0.35 + jeda) * FPS));
     sceneWords.push(words.map((w) => ({ t: w.text, s: Math.round(w.start * FPS), e: Math.round(w.end * FPS) })));
     r.log(`  Scene ${i + 1}: ${seconds.toFixed(1)} detik`);
   }
@@ -182,13 +183,20 @@ export async function produce(
     height,
     music: tracks.length ? `music/${tracks[Math.floor(Math.random() * tracks.length)]}` : null,
     sfx: true,
-    ...(engine === "blender" ? { engine, maskot: cfg.maskot } : {}),
+    ...(engine === "blender" ? { engine, maskot: cfg.maskot, font: cfg.font } : {}),
     ...(cfg.gaya === "diorama" ? { style: "diorama" as const, kicker: plan.kicker || undefined, title: plan.judulPendek || plan.judul } : {}),
     scenes: plan.scenes.map((s, i) => ({
       narasi: s.narasi,
       durationInFrames: durations[i],
       audio: `jobs/${id}/s${i + 1}.mp3`,
       words: sceneWords[i],
+      ...(s.musik && s.musik !== "normal" ? { musik: s.musik } : {}),
+      ...(s.sfx?.length
+        ? { sfx: s.sfx.filter((x) => SFX_IDS.includes(x.jenis)).map((x) => ({ name: x.jenis, at: cueFrame(x.kata, sceneWords[i], durations[i]) })) }
+        : {}),
+      ...(engine === "blender" && s.angka?.length
+        ? { angka: s.angka.slice(0, 2).map((a) => ({ teks: a.teks, at: cueFrame(a.kata, sceneWords[i], durations[i]) })) }
+        : {}),
       ...(cfg.gaya === "diorama"
         ? { tahap: s.tahap || undefined, ket: s.ket || undefined, nomor: s.bernomor ? plan.scenes.slice(0, i + 1).filter((x) => x.bernomor).length : undefined }
         : {}),
@@ -210,6 +218,18 @@ export async function produce(
   r.stage?.("selesai");
   r.log("Video selesai.");
   return id;
+}
+
+/** Frame pemicu di dalam scene: kata narasi (dicocokkan tanpa tanda baca & huruf besar), "" = awal, "akhir" = setelah narasi. */
+export function cueFrame(kata: string, words: SceneWord[], duration: number): number {
+  const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const k = norm(kata || "");
+  if (!k) return 0;
+  if (k === "akhir") return words.length ? Math.min(duration - 1, words[words.length - 1].e + 3) : 0;
+  const first = norm(kata.trim().split(/\s+/)[0]);
+  const w = words.find((x) => norm(x.t) === first) ?? words.find((x) => norm(x.t).startsWith(first) || (first.startsWith(norm(x.t)) && norm(x.t).length > 3)) ??
+    (first.length >= 4 ? words.find((x) => norm(x.t).includes(first)) : undefined);
+  return w ? Math.max(0, w.s - 2) : 0;
 }
 
 /** Revisi animasi job yang sudah ada berdasarkan masukan pengguna, lalu render ulang. */

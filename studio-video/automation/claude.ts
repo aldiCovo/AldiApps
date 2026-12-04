@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { SceneWord } from "../src/auto/types";
-import { DEFAULT_CONFIG, engineOf, GAYA_LABEL, maskotOf, maxWords, sceneRange, size, SUARA, type VideoConfig } from "./config";
+import { DEFAULT_CONFIG, engineOf, FONTS, GAYA_LABEL, maskotOf, maxWords, SFX, SFX_IDS, sceneRange, size, SUARA, type VideoConfig } from "./config";
 import { env, ROOT } from "./env";
 import { priceUsd, type Langkah, type OnUsage, type UsageEntry } from "./usage";
 
@@ -157,6 +157,26 @@ export const PlanSchema = z.object({
         tahap: z.string().describe('Gaya diorama: judul tahap 1-3 kata (mis. "Penguapan"). Gaya lain: ""'),
         ket: z.string().describe('Gaya diorama: keterangan tahap maks 60 karakter (mis. "Panas matahari menguapkan air permukaan"). Gaya lain: ""'),
         bernomor: z.boolean().describe("Gaya diorama: true untuk tahap proses yang diberi nomor (TAHAP 01 / 05); false untuk pembuka/penutup. Gaya lain: false"),
+        musik: z
+          .enum(["normal", "pelan", "kuat", "hening"])
+          .describe('Volume musik latar selama scene: "normal"; "pelan" (tenang, kagum, haru); "kuat" (aksi besar, klimaks); "hening" (musik berhenti sejenak untuk ketegangan tepat sebelum momen puncak)'),
+        jeda: z.number().describe("Detik hening setelah narasi scene ini selesai (0 = langsung lanjut; 0,5-2 untuk momen yang perlu dirasakan tanpa kata, mis. detik-detik pendaratan)"),
+        sfx: z
+          .array(
+            z.object({
+              jenis: z.enum(SFX_IDS),
+              kata: z.string().describe('Kata narasi pemicu, ditulis persis seperti di narasi scene ini; "" = awal scene; "akhir" = setelah narasi selesai (saat jeda)'),
+            }),
+          )
+          .describe("0-2 efek suara untuk kejadian yang terlihat di scene ini (lihat daftar di instruksi)"),
+        angka: z
+          .array(
+            z.object({
+              teks: z.string().describe('Angka + satuan huruf kapital, mis. "110 METER", "384.000 KM", "±4 HARI", "SEKITAR 25 DETIK"'),
+              kata: z.string().describe("Kata narasi saat angka muncul, persis seperti di narasi"),
+            }),
+          )
+          .describe("Gaya 3D/diorama: 0-1 angka kunci yang tampil besar dengan animasi hitung. Gaya lain: []"),
         visual: z
           .string()
           .describe(
@@ -169,7 +189,7 @@ export const PlanSchema = z.object({
 export type Plan = z.infer<typeof PlanSchema>;
 
 const planSystem = (cfg: VideoConfig) => {
-  const sc = sceneRange(cfg.durasi);
+  const sc = sceneRange(cfg.durasi, cfg.gaya);
   const orient = cfg.rasio === "16:9" ? "horizontal 16:9 (YouTube biasa)" : "vertikal 9:16 (Shorts, TikTok, Reels)";
   return `Kamu adalah penulis naskah dan sutradara video animasi berbahasa Indonesia, bergaya motion design yang cepat dan modern.
 Dari master prompt / permintaan pengguna, buat rencana video ${orient} berdurasi sekitar ${cfg.durasi} detik: ${sc.min}-${sc.max} scene, total narasi semua scene MAKSIMAL ${maxWords(cfg.durasi)} kata. Gaya narasi: ${cfg.gayaNarasi}. Target penonton: ${cfg.audiens}.${cfg.judul ? ` Gunakan judul: "${cfg.judul}".` : ""}`;
@@ -183,6 +203,13 @@ NASKAH
 - Gunakan angka konkret jika relevan (angka bagus untuk animasi counter).
 - Scene terakhir merangkum dalam 1 kalimat dan mengajak follow/komentar.
 - Narasi untuk text-to-speech: tanpa singkatan, simbol, atau emoji; tulis angka dengan digit (contoh: 2749, 90 persen).
+- Ikuti struktur, fakta, batas kata, dan penutup yang diminta master prompt dengan tepat.
+
+AUDIO (diisi per scene)
+- musik: biasanya "normal". "kuat" untuk aksi besar/klimaks, "pelan" untuk momen tenang/kagum, "hening" untuk menahan napas tepat sebelum momen puncak (musik berhenti, lalu kembali di scene berikutnya). Perubahan volume dibuat halus otomatis.
+- jeda: biasanya 0. Beri 0,5-2 detik hanya pada momen yang harus dirasakan tanpa kata. Total semua jeda maksimal 15% durasi.
+- sfx: hanya untuk kejadian yang benar-benar terlihat (peluncuran, alarm, benturan, langkah). Jangan berlebihan: kira-kira 1 efek per 1-2 scene. Pilihan:
+${SFX.map((x) => `  - ${x.id}: ${x.ket}`).join("\n")}
 
 VISUAL (gaya kinetic explainer)
 - Setiap scene dipecah menjadi 2-4 shot berdurasi 1,5-3 detik. Tidak boleh ada visual yang sama lebih dari 3 detik.
@@ -199,11 +226,15 @@ export async function makePlan(prompt: string, cfg: VideoConfig = DEFAULT_CONFIG
       : "";
   const tiga =
     cfg.gaya === "3d"
-      ? `\n\nGAYA 3D (BLENDER) - menggantikan aturan VISUAL di atas\n- Video dirender sebagai dunia 3D sinematik (Blender), bukan kartu UI. Tiap scene = satu set 3D dengan 1-3 gerakan kamera (dolly, orbit, crane, push-in) yang dipotong di kata narasi.\n- Bahan yang tersedia: langit/cahaya HDRI (siang, senja, malam berbintang, hutan, studio), tekstur tanah/batu/kayu/rumput, model alam & benda umum (pohon, batu, semak, pakis, kayu tumbang, peti, kursi, lampu, tong), kabut, cahaya sorot, teks 3D tebal, dan bentuk dasar (bola, kubus, silinder, kerucut, torus).\n- Hewan, orang, atau karakter dibuat sebagai maskot kartun 3D lucu yang utuh (badan telur/bulat/tinggi/gemuk, kepala besar, lengan & kaki pendek bersendi). Variasi yang tersedia: telinga bulat/runcing/panjang/tanpa, moncong/paruh/tanpa (manusia), ekor, topi safari/pet/pesta, warna badan-perut-kulit. Aksi: melambai, berjalan, melompat, menunjuk, menoleh, bersorak, berkedip, memegang benda. Jaga warna & bentuknya konsisten antar scene.\n- Tiap scene boleh punya 1 teks 3D besar (1-3 kata/angka) yang muncul di kata penting.\n- Deskripsikan per scene: lokasi/suasana, cahaya & waktu, objek utama, aksi, gerakan kamera, dan kata pemicu potongan.`
+      ? `\n\nGAYA 3D (BLENDER) - menggantikan aturan VISUAL di atas\n- Video dirender sebagai dunia 3D sinematik (Blender), bukan kartu UI. Tiap scene = satu shot 3D dengan gerakan kamera yang halus (dolly, orbit, crane, push-in, tracking).\n- Bahan yang tersedia: langit/cahaya HDRI (siang, senja, malam berbintang, hutan, studio), tekstur tanah/batu/kayu/rumput, model alam & benda umum (pohon, batu, semak, pakis, kayu tumbang, peti, kursi, lampu, tong), kabut, cahaya sorot, teks 3D tebal, dan bentuk dasar (bola, kubus, silinder, kerucut, torus).\n- Hewan, orang, atau karakter dibuat sebagai maskot kartun 3D lucu yang utuh (badan telur/bulat/tinggi/gemuk, kepala besar, lengan & kaki pendek bersendi). Variasi yang tersedia: telinga bulat/runcing/panjang/tanpa, moncong/paruh/tanpa (manusia), ekor, topi safari/pet/pesta, warna badan-perut-kulit. Aksi: melambai, berjalan, melompat, menunjuk, menoleh, bersorak, berkedip, memegang benda. Jaga warna & bentuknya konsisten antar scene.\n- Tiap scene boleh punya 1 teks 3D besar (1-3 kata) yang muncul di kata penting; angka memakai field angka.\n- Deskripsikan per scene: lokasi/suasana, cahaya & waktu, objek utama, aksi, gerakan kamera, dan kata pemicu potongan.`
       : "";
   const diorama =
     cfg.gaya === "diorama"
       ? `\n\nGAYA DIORAMA 3D (BLENDER) - menggantikan aturan VISUAL di atas\n- Video berupa infografis 3D low-poly yang rapi dan cerah, seperti diagram proses di buku pelajaran yang hidup: SATU diorama/potongan dunia yang sama dipakai di semua scene (mis. potongan gunung terbelah yang memperlihatkan lapisan tanah, batuan, dan air tanah; laut di satu sisi; pohon cemara low-poly; matahari; awan), kamera bergerak pelan dan menyambung antar scene, menyorot bagian yang sedang dijelaskan.\n- Proses digambarkan dengan partikel dan aliran yang bergerak: uap heksagon naik, awan berkumpul, hujan turun, air meresap lewat lapisan, mengalir di bawah tanah, keluar sebagai mata air, panah alur.\n- Robo (maskot robot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.\n- Tidak ada teks 3D di dalam dunia. Teks layar dibuat otomatis dari kicker, judulPendek, tahap, dan ket.\n- Isi kicker + judulPendek. Tiap scene: tahap (judul tahap singkat), ket (keterangan maks 60 karakter), bernomor (true untuk tahap proses; false untuk pembuka dan penutup). Usahakan 3-6 tahap bernomor.\n- Deskripsikan per scene di visual: bagian diorama yang disorot, partikel/aliran yang bergerak, posisi & gerak kamera (dari mana ke mana, menyambung dari scene sebelumnya), dan aksi Robo.`
+      : "";
+  const sinematik =
+    engineOf(cfg.gaya) === "blender"
+      ? `\n\nSHOT SINEMATIK (gaya Blender)\n- Tiap scene = SATU shot sinematik sekitar 2-5 detik (narasi 1-12 kata; untuk momen tanpa kata pakai jeda). Video harus terasa seperti film dokumenter animasi pendek, bukan slide presentasi.\n- Tulis visual tiap scene dengan 4 label berurutan:\n  KOMPOSISI: objek utama, lingkungan, posisi, warna, cahaya.\n  ANIMASI: apa yang bergerak dan urutannya (getaran, api, pemisahan, debu, putaran), dengan kata pemicu.\n  KAMERA: jenis shot (wide, low-angle, close-up, tracking, orbit, dolly-in, crane), dari mana ke mana, cepat/lambat.\n  TRANSISI: cara shot ini menyambung ke shot berikutnya (gerak/objek yang sama, api menjadi cahaya, kamera mengikuti lintasan, debu sebagai penghubung).\n- Suasana mengikuti master prompt (mis. luar angkasa gelap yang sinematik). Bahan tambahan yang tersedia: latar luar angkasa berbintang, planet detail (Bumi dengan awan & atmosfer, Bulan berkawah, Mars), permukaan berkawah, api mesin yang berkedip, kepulan debu/asap, objek berbevel dengan panel & lampu.\n- Objek buatan (roket, kendaraan, bangunan, alat) dideskripsikan dengan ciri khasnya (bentuk, bagian, warna) agar mudah dikenali.\n- angka: angka kunci (maks 1 per scene, kata = kata pemicu) tampil besar di tengah atas layar dengan animasi hitung. Isi untuk setiap fakta angka penting.`
       : "";
   const mk = maskotOf(cfg.maskot);
   const pemandu =
@@ -216,7 +247,7 @@ export async function makePlan(prompt: string, cfg: VideoConfig = DEFAULT_CONFIG
     planSystem(cfg) + "\n" + (cfg.gaya === "3d" || cfg.gaya === "diorama" ? PLAN_RULES.split("\n\nVISUAL")[0] : PLAN_RULES) + kartun + tiga + diorama.replace(
       "\n- Robo (maskot robot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.",
       mk ? `\n- ${mk.nama} (maskot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.` : "",
-    ).replace(", dan aksi Robo.", mk ? `, dan aksi ${mk.nama}.` : ".") + pemandu;
+    ).replace(", dan aksi Robo.", mk ? `, dan aksi ${mk.nama}.` : ".") + sinematik + pemandu;
   if (mode === "langganan") {
     const res = await runClaudeCli(
       [
@@ -320,7 +351,7 @@ ART DIRECTION (DIORAMA INFOGRAPHIC)
 - Animate the process of each scene with S.flow particles and simple motion (vapor rising from the sea toward the sun/clouds, clouds drifting together, rain falling on the mountain, water seeping down through the layers, flowing along the aquifer, coming out as a spring). Particles of the current step start on its key narration word (S.at).
 - Camera: slow, smooth and continuous. Scene N starts exactly where scene N-1 ended (same position, look_at, lens), then glides to frame the part being explained (orbit 10-25 degrees, gentle push-in). No hard cuts, no shaky moves. Lens 28-40 mm. The cut face must stay visible (camera in front, y negative).
 - PRESENTER: Robo (m = S.host(location, height)) stands small on the ground near the front edge of the diorama (about 10-15% of the frame height), facing the camera or the process, pointing at the part being explained (m.point / m.look / m.wave), never covering the diorama's focus. The render worker rejects any scene without S.host. Never rebuild or recolor it. Every other character MUST be S.mascot (usually none in this style).
-- Bright daylight: S.sky + S.sun(energy 3-4) + a soft S.area_light; saturated but soft colors (sky blue, grass green, sand ochre, rock gray-brown, water blue). No fog, no HDRI photos, no 3D text, no S.title.
+- Bright daylight: S.sky + S.sun(energy 3-4) + a soft S.area_light; saturated but soft colors (sky blue, grass green, sand ochre, rock gray-brown, water blue). If the storyboard is set in space or at night, use S.space instead with one strong S.sun and a cool rim light, keeping the miniature world clearly lit. No fog, no HDRI photos, no 3D text, no S.title.
 - Keep it light: at most about 250 objects per scene (particles count), no subdivision above 1, roughly 500-800 lines.
 `;
 
@@ -334,7 +365,7 @@ FILE CONTRACT
 - ctx = {"duration": frames, "fps": 30, "width", "height", "words": [{"t": word, "s": startFrame, "e": endFrame}], "narasi": text, "index": i}. Frame 0 is the start of the scene.
 - Every scene MUST call S.camera(...). Every scene MUST light the set (S.world_hdri or S.world_color plus S.sun / S.area_light / S.point_light).
 - You may import math and use bpy directly for anything the kit lacks. Never use random, time, file paths, os, subprocess, network calls, or bpy.ops.render / saving files. For variety use S.rand(seed).
-- The wrapper adds narration audio, karaoke subtitles, a progress bar and transitions. Do NOT add subtitles or narration text.
+- The wrapper adds narration audio, karaoke subtitles, a progress bar, transitions, sound effects, music and big animated number overlays. Do NOT add subtitles, narration text, or 3D text for those numbers.
 
 __FRAME__
 
@@ -349,6 +380,13 @@ THE KIT (S). Units: meters, frames, degrees. Z is up; the ground is at z=0. Colo
   S.shape(points2d, depth, bevel, mat, location, rotation) extruded 2D outline with rounded edges: hexagons (S.polygon(6, r)), stars (S.star()), leaves, petals, wings, hearts, signs, icons. Lies in XY; rotation=(90,0,0) stands it up facing -Y.
   S.mascot(name, location, height=1.2, heading=0, color, belly=None|hex, limbs=hex, head_color=hex, body="egg"|"round"|"tall"|"chubby", head_size=1.0, ears="round"|"pointy"|"long"|"none", ear_inner, snout="muzzle"|"beak"|"none", snout_color, eyes="cute"|"dot", cheeks=True, tail="none"|"round"|"long", hat="none"|"safari"|"cap"|"party", hat_color) a complete jointed cartoon character whose parts are guaranteed to be connected. Feet stand at location, faces -Y (the default camera side); height = to the top of the head. Human: ears="none", snout="none", color=clothes, limbs=head_color=skin, belly=None. Returns m with actions (frames relative to the scene, call each mascot's actions in time order): m.idle(start, end), m.walk(start, end, to=(x, y)) (turns toward travel; m.turn(frame, 0) faces the camera again), m.hop(frame, height=0.35), m.wave(start, end, side="r"|"l"), m.cheer(frame), m.point(start, end, side), m.look(frame, yaw, tilt), m.turn(frame, heading), m.blink(frame), m.pose(frame, arm_l=(x,y,z) deg, ...). m.anchor("head"|"head_top"|"face"|"belly"|"back"|"hand_l"|"hand_r"|"feet") gives a world point (camera look_at, placing props); m.attach(obj, "head"|"body"|"hand_l"|"hand_r") glues a prop you placed AT that anchor. Pass m itself to S.key/S.cut/S.pop_in/S.bob/S.group.
   S.host(location, height=1.2, heading=0) the Studio's fixed presenter mascot "Robo": a friendly white robot (helmet head with a dark visor and glowing blue eyes, orange ear pods with two antennas, white body with orange collar and blue chest light, jointed arms and legs). Its look is locked in the kit (no color or shape options) so it is identical in every video; same actions and anchors as S.mascot. Once per scene.
+- Cinematic & detail tools:
+  S.space(color="#081426", strength=0.5, star_count=700) dark navy space sky + a light star field (use instead of sky/HDRI for space; then S.sun strong from one side as sunlight + a weak bluish S.area_light rim from the other side). S.stars(count, radius=100) stars only (night scenes).
+  S.planet(location, radius, kind="earth"|"moon"|"mars"|"plain", color=None, seed=1, spin=0, start=0, end=None) detailed planet (earth: oceans, green-brown continents, polar ice, clouds, thin glowing atmosphere; moon: grey with craters). Returns a root empty (move/scale it with S.key; spin = degrees of rotation from start to end).
+  S.crater_ground(size=40, craters=30, seed=1, flat=3.0, low=False) cratered grey surface (Moon, asteroid) centered at the origin; the central disc of radius flat stays level at z=0 for landers, astronauts, mascots.
+  S.flame(location, length=1.5, radius=0.3, start=0, end=None, rotation=(0,0,0), color="#ff9a2e") glowing layered flickering flame pointing -Z from location (rocket engines, jets, torches; rotation turns it). Returns a root: S.key its scale (0 -> 1) to ignite or cut the engine; parent/group it with the vehicle so it travels along.
+  S.puff(location, frame, count=14, radius=1.5, duration=45, color="#d6d1c9", rise=0.4) dust/smoke cloud bursting outward from frame (landing dust, launch smoke at the pad, impacts).
+  S.bevel(objs, width=0.02) slightly rounded edges on mesh objects (machines, vehicles, buildings look real and premium).
   S.smooth(obj, levels) subdivision for prim-based parts; S.outline(obj, thickness) cartoon ink outline on meshes; S.eyes(head_front_point, spacing, size, forward=(0,-1,0)) a pair of cute eyes with pupils and highlights (returns objects to group).
 - Headlines: ONLY via S.title(cam, "TEXT", frame, color="#ffd23f", y=0.28) where cam is what S.camera returned. It attaches to the camera, auto-scales to fit the frame width and never gets cropped. Max 1 title per scene, 1-3 short words or a number. Do not use S.text3d for headlines.
 - Animation: S.key(obj, frame, location=, rotation=, scale=, interpolation="BEZIER"|"LINEAR"); S.pop_in(obj, frame, duration=10); S.bob(obj, start, end, amp, period); S.cut(obj, frame_show, frame_hide) for objects that appear or vanish at a cut; S.at(ctx["words"], "kata", fallbackFrame, nth=1) returns the start frame of a narration word.
@@ -356,8 +394,10 @@ THE KIT (S). Units: meters, frames, degrees. Z is up; the ground is at z=0. Colo
 
 ART DIRECTION
 - Cinematic and readable on a phone: one clear subject per shot, strong silhouette, warm key light vs cool fill, a moving camera in every shot (slow push-in, orbit, crane). No static frames.
-- BRIGHT AND COLORFUL like a premium kids' 3D cartoon: saturated colors on ground, props and characters, bright daylight (sunny/clear-sky HDRI at strength 1-1.5 plus S.sun energy 3-5 and a warm key S.area_light on the characters). Avoid gray, overcast, dark or muddy scenes; if the story needs rain or night, still light the characters brightly and use colorful accents.
-- Cut camera angles on narration words (S.at). 1-3 camera shots per scene, each at least 2 s.
+- MOOD: follow the storyboard's mood first. If it asks for a cinematic documentary, space, night or dramatic tension, build exactly that (e.g. space: S.space + one strong directional S.sun as sunlight + a cool rim light, deep navy and warm-grey palette, glowing engine flames) and keep subjects well lit and readable; do not make it look like a kids' cartoon then. Otherwise use the default below.
+- DEFAULT: BRIGHT AND COLORFUL like a premium kids' 3D cartoon: saturated colors on ground, props and characters, bright daylight (sunny/clear-sky HDRI at strength 1-1.5 plus S.sun energy 3-5 and a warm key S.area_light on the characters). Avoid gray, overcast, dark or muddy scenes; if the story needs rain or night, still light the characters brightly and use colorful accents.
+- Each scene is one cinematic shot of about 2-5 s: 1 smooth camera move (dolly, crane, tracking, orbit, push-in, low angle) with easing, at most 2 if the scene is longer than 4 s. Follow the storyboard's KAMERA and TRANSISI notes: make consecutive scenes connect (the next shot starts on the object, motion or direction the previous one ended on).
+- HERO OBJECTS (vehicles, rockets, buildings, machines, tools): make them recognizable and rich, not a few plain primitives. Build each from 15-40 parts in one module-level helper reused in every scene: true proportions; S.lathe profiles for round bodies (rocket stages, tanks, towers, domes); bands, panel strips, windows/portholes, vents, antennas, legs, fins, ladders, flags and logos as separate small parts in contrasting colors; slight S.bevel on hard parts; emissive accents for lights and screens. Give it secondary motion (vibration on ignition, a gentle wobble, parts separating with a small rotation, dust when touching down).
 - PRESENTER: Robo (m = S.host(...)) appears in EVERY scene as the host who presents the topic to the viewer: it faces the camera to talk, points at or walks to the subject, reacts (cheer/hop/look). The render worker rejects any scene without S.host. Never rebuild or recolor it yourself.
 - FRAMING ROBO: in every shot Robo is fully inside the frame (antennas to feet, not cut by any frame edge, not hidden behind objects) and at least about 25% of the frame height. Aim the camera between Robo and the subject so both fit; when going close on another subject, keep Robo next to it in frame. Robo is 1.2 m tall by default: with lens 30 in portrait, a camera about 3-4 m away frames Robo plus a neighbour well.
 - Other characters the topic needs (the animal, person or creature the video is about) stand next to Robo. Every character, animal or person MUST be an S.mascot (never assemble bodies, heads, arms or legs yourself from prim/blob/tube: hand-placed limbs end up floating apart). Pick the variant that fits (bear: ears round + muzzle; cat/fox: pointy + muzzle + tail long; rabbit: long; bird: beak; human: no ears/snout). Make each one in one helper function with fixed colors and call it in every scene where it appears so it stays on-model. Animate it in every shot with its actions (idle at least; wave/hop/walk/point/look on key words).
@@ -485,7 +525,12 @@ export async function writeSceneCode(
     .map((s, i) => {
       const timing = words[i]?.length ? `\n  Word start frames: ${words[i].map((w) => `${w.t}@${w.s}`).join(" ")}` : "";
       const step = cfg.gaya === "diorama" && s.tahap ? `\n  On-screen step text (added automatically, do not render it): ${s.tahap} - ${s.ket}` : "";
-      return `Scene${i + 1} - durationInFrames: ${durations[i]} (${(durations[i] / 30).toFixed(1)} s)\n  Narration: ${s.narasi}${timing}\n  Visual: ${s.visual}${step}`;
+      const angka = blender && s.angka?.length
+        ? `\n  Big animated number overlay (added automatically, do NOT build it as 3D text): ${s.angka.map((a) => `"${a.teks}" at word "${a.kata}"`).join(", ")}`
+        : "";
+      const sfx = s.sfx?.length ? `\n  Sound effects (added automatically; make the matching action visible exactly then): ${s.sfx.map((x) => `${x.jenis} at ${x.kata ? `word "${x.kata}"` : "scene start"}`).join(", ")}` : "";
+      const jeda = s.jeda > 0 ? `\n  The last ${s.jeda} s are silent (no narration): keep the action going (slow motion, settling dust, a held moment).` : "";
+      return `Scene${i + 1} - durationInFrames: ${durations[i]} (${(durations[i] / 30).toFixed(1)} s)\n  Narration: ${s.narasi}${timing}\n  Visual: ${s.visual}${step}${angka}${sfx}${jeda}`;
     })
     .join("\n\n");
   const code = await ask(

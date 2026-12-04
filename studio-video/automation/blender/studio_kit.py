@@ -913,6 +913,320 @@ def flow(points, start, end, count=20, travel=60, kind="hex", size=0.08, color="
     return group(name, copies + [base])
 
 
+# ---------------------------------------------------------------- sinematik & detail (v3): luar angkasa, planet, api, debu
+
+def _mesh(name, verts, faces, mat=None, smooth=False):
+    me = bpy.data.meshes.new(name)
+    me.from_pydata(verts, [], faces)
+    me.validate()
+    me.update()
+    obj = bpy.data.objects.new(name, me)
+    bpy.context.collection.objects.link(obj)
+    for poly in me.polygons:
+        poly.use_smooth = smooth
+    _apply_mat(obj, mat)
+    return obj
+
+
+def _no_shadow(obj):
+    for attr in ("visible_shadow",):
+        if hasattr(obj, attr):
+            setattr(obj, attr, False)
+
+
+def bevel(objs, width=0.02, segments=2):
+    """Tepi membulat tipis pada mesh: objek low-poly (roket, bangunan, mesin, panel) tampak nyata dan premium."""
+    for o in objs if isinstance(objs, (list, tuple)) else [objs]:
+        o = _o(o)
+        if o.type == "MESH":
+            b = o.modifiers.new("Bevel", "BEVEL")
+            b.width = width
+            b.segments = segments
+            b.limit_method = "ANGLE"
+    return objs
+
+
+def stars(count=700, radius=100.0, size=0.16, seed=1, center=(0, 0, 0), strength=6.0):
+    """Bintang-bintang kecil bercahaya di sekeliling (satu objek ringan). Untuk luar angkasa/malam."""
+    r = rand(seed)
+    verts, faces = [], []
+    dirs = ((1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1))
+    tris = ((0, 2, 4), (2, 1, 4), (1, 3, 4), (3, 0, 4), (2, 0, 5), (1, 2, 5), (3, 1, 5), (0, 3, 5))
+    for _ in range(count):
+        z = r.uniform(-1, 1)
+        a = r.uniform(0, 2 * math.pi)
+        k = math.sqrt(1 - z * z)
+        c = Vector(center) + Vector((k * math.cos(a), k * math.sin(a), z)) * radius * r.uniform(0.85, 1.0)
+        sz = size * r.uniform(0.45, 1.7) * radius / 100
+        b = len(verts)
+        verts += [tuple(c + Vector(d) * sz) for d in dirs]
+        faces += [tuple(b + i for i in t) for t in tris]
+    mat = material((1, 1, 1), 1.0, emission=(1, 0.96, 0.88), emission_strength=strength, name="Stars")
+    obj = _mesh("Stars", verts, faces, mat)
+    _no_shadow(obj)
+    return obj
+
+
+def space(color="#081426", strength=0.5, star_count=700, seed=1):
+    """Latar luar angkasa sinematik: langit biru-navy gelap + bintang. Tambahkan S.sun kuat dari satu sisi sebagai
+    cahaya Matahari (key) dan S.area_light lemah kebiruan dari sisi lain sebagai rim/fill."""
+    world_color(hex_color(color), strength)
+    return stars(star_count, seed=seed) if star_count else None
+
+
+def _nodes(mat):
+    mat.use_nodes = True
+    nt = mat.node_tree
+    return nt, nt.nodes.get("Principled BSDF")
+
+
+def _ramp(nt, stops, interpolation="LINEAR"):
+    ramp = nt.nodes.new("ShaderNodeValToRGB")
+    ramp.color_ramp.interpolation = interpolation
+    el = ramp.color_ramp.elements
+    while len(el) < len(stops):
+        el.new(0.5)
+    for e, (pos, col) in zip(el, stops):
+        e.position = pos
+        e.color = (*(hex_color(col) if isinstance(col, str) else col), 1)
+    return ramp
+
+
+class _Out:
+    """Pembungkus agar node normalisasi bisa dipakai seperti TexCoord (tc.outputs["Object"])."""
+
+    def __init__(self, sock):
+        self.outputs = {"Object": sock}
+
+
+def _unit_coords(nt):
+    """Koordinat objek yang dinormalisasi ke bola satuan: pola tekstur planet sama di jari-jari berapa pun."""
+    tc = nt.nodes.new("ShaderNodeTexCoord")
+    vm = nt.nodes.new("ShaderNodeVectorMath")
+    vm.operation = "NORMALIZE"
+    nt.links.new(tc.outputs["Object"], vm.inputs[0])
+    return _Out(vm.outputs["Vector"])
+
+
+def _planet_mat(kind, color, seed):
+    mat = bpy.data.materials.new("Planet_" + kind)
+    nt, p = _nodes(mat)
+    tc = _unit_coords(nt)
+    noise = nt.nodes.new("ShaderNodeTexNoise")
+    noise.inputs["Scale"].default_value = {"earth": 1.6, "moon": 3.0, "mars": 2.2}.get(kind, 2.0)
+    noise.inputs["Detail"].default_value = 8
+    noise.inputs["Roughness"].default_value = 0.58
+    if "W" in noise.inputs:
+        noise.noise_dimensions = "4D"
+        noise.inputs["W"].default_value = seed * 1.7
+    nt.links.new(tc.outputs["Object"], noise.inputs["Vector"])
+    if kind == "earth":
+        ramp = _ramp(nt, [(0.0, "#123f86"), (0.5, "#1d63b8"), (0.53, "#d9c98d"), (0.56, "#5aa645"), (0.66, "#2f7d36"),
+                          (0.75, "#8b7d58")])
+        sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+        nt.links.new(tc.outputs["Object"], sep.inputs[0])
+        ab = nt.nodes.new("ShaderNodeMath")
+        ab.operation = "ABSOLUTE"
+        nt.links.new(sep.outputs["Z"], ab.inputs[0])
+        cap = _ramp(nt, [(0.0, (0, 0, 0)), (0.8, (0, 0, 0)), (0.86, (1, 1, 1))])
+        nt.links.new(ab.outputs[0], cap.inputs["Fac"])
+        mix = nt.nodes.new("ShaderNodeMix")
+        mix.data_type = "RGBA"
+        mix.inputs["B"].default_value = (0.95, 0.97, 1.0, 1)
+        nt.links.new(cap.outputs["Color"], mix.inputs["Factor"])
+        nt.links.new(ramp.outputs["Color"], mix.inputs["A"])
+        nt.links.new(mix.outputs["Result"], p.inputs["Base Color"])
+        p.inputs["Roughness"].default_value = 0.45
+    else:
+        stops = {"moon": [(0.3, "#6f6c68"), (0.55, "#a8a49e"), (0.75, "#c9c5bf")],
+                 "mars": [(0.3, "#8e3b1f"), (0.55, "#c4632f"), (0.75, "#e09a5f")]}.get(kind)
+        if stops is None:
+            c = hex_color(color or "#9aa7b8")
+            stops = [(0.3, tuple(v * 0.7 for v in c)), (0.7, c)]
+        ramp = _ramp(nt, stops)
+        nt.links.new(ramp.outputs["Color"], p.inputs["Base Color"])
+        p.inputs["Roughness"].default_value = 0.9
+        if kind == "moon":  # kawah: bump dari voronoi
+            vor = nt.nodes.new("ShaderNodeTexVoronoi")
+            vor.inputs["Scale"].default_value = 5.0
+            nt.links.new(tc.outputs["Object"], vor.inputs["Vector"])
+            bump = nt.nodes.new("ShaderNodeBump")
+            bump.inputs["Strength"].default_value = 0.6
+            nt.links.new(vor.outputs["Distance"], bump.inputs["Height"])
+            nt.links.new(bump.outputs["Normal"], p.inputs["Normal"])
+    nt.links.new(noise.outputs["Fac"], ramp.inputs["Fac"])
+    return mat
+
+
+def _shell(parent, name, radius, mat):
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=64, ring_count=32, radius=radius)
+    o = bpy.context.active_object
+    bpy.ops.object.shade_smooth()
+    _apply_mat(o, mat)
+    _no_shadow(o)
+    return _part(o, parent, name)
+
+
+def planet(location=(0, 0, 0), radius=1.0, kind="earth", color=None, seed=1, spin=0.0, start=0, end=None,
+           atmosphere=True, clouds=True, name="Planet"):
+    """Bola planet detail: kind "earth" (laut biru, benua hijau-coklat, es kutub, awan, atmosfer tipis bercahaya),
+    "moon" (abu-abu berkawah), "mars" (merah-oranye), "plain" (warna color). spin = derajat putaran dari start ke end.
+    Kembalikan root empty (gerakkan/skala root; S.key bekerja padanya)."""
+    root = _empty(name, None, location)
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=96, ring_count=48, radius=radius)
+    body = bpy.context.active_object
+    bpy.ops.object.shade_smooth()
+    _apply_mat(body, _planet_mat(kind, color, seed))
+    _part(body, root, name + ".body")
+    if kind == "earth" and clouds:
+        cm = bpy.data.materials.new(name + "Clouds")
+        nt, p = _nodes(cm)
+        tc = _unit_coords(nt)
+        n = nt.nodes.new("ShaderNodeTexNoise")
+        n.inputs["Scale"].default_value = 2.6
+        n.inputs["Detail"].default_value = 6
+        nt.links.new(tc.outputs["Object"], n.inputs["Vector"])
+        ramp = _ramp(nt, [(0.6, (0, 0, 0)), (0.72, (1, 1, 1))])
+        nt.links.new(n.outputs["Fac"], ramp.inputs["Fac"])
+        nt.links.new(ramp.outputs["Color"], p.inputs["Alpha"])
+        p.inputs["Base Color"].default_value = (1, 1, 1, 1)
+        p.inputs["Roughness"].default_value = 0.9
+        if hasattr(cm, "blend_method"):
+            cm.blend_method = "HASHED"
+        _shell(root, name + ".clouds", radius * 1.012, cm)
+    if atmosphere and kind in ("earth", "mars", "plain"):
+        am = bpy.data.materials.new(name + "Atmo")
+        am.use_nodes = True
+        nt = am.node_tree
+        nt.nodes.clear()
+        lw = nt.nodes.new("ShaderNodeLayerWeight")
+        lw.inputs["Blend"].default_value = 0.35
+        pw = nt.nodes.new("ShaderNodeMath")
+        pw.operation = "POWER"
+        pw.inputs[1].default_value = 2.5
+        nt.links.new(lw.outputs["Facing"], pw.inputs[0])
+        em = nt.nodes.new("ShaderNodeEmission")
+        em.inputs["Color"].default_value = (*hex_color("#7cc8ff" if kind != "mars" else "#ffb38a"), 1)
+        em.inputs["Strength"].default_value = 2.5
+        tr = nt.nodes.new("ShaderNodeBsdfTransparent")
+        mix = nt.nodes.new("ShaderNodeMixShader")
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        nt.links.new(pw.outputs[0], mix.inputs[0])
+        nt.links.new(tr.outputs[0], mix.inputs[1])
+        nt.links.new(em.outputs[0], mix.inputs[2])
+        nt.links.new(mix.outputs[0], out.inputs["Surface"])
+        if hasattr(am, "blend_method"):
+            am.blend_method = "BLEND"
+        if hasattr(am, "use_backface_culling"):
+            am.use_backface_culling = True
+        _shell(root, name + ".atmo", radius * 1.05, am)
+    if spin:
+        f1 = end if end is not None else bpy.context.scene.frame_end
+        key(root, start, rotation=(0, 0, 0), interpolation="LINEAR")
+        key(root, f1, rotation=(0, 0, spin), interpolation="LINEAR")
+    return root
+
+
+def crater_ground(size=40.0, craters=30, seed=1, flat=3.0, color="#8e8a84", color2="#66635e", low=False,
+                  res=150, name="CraterGround"):
+    """Permukaan berkawah (Bulan, asteroid, planet tandus) berpusat di (0,0,0). Lingkaran tengah selebar flat meter
+    dibiarkan datar di z=0 untuk pendarat, astronaut, atau maskot. low=True = sisi bersudut (gaya low-poly)."""
+    r = rand(seed)
+    cr = []
+    for _ in range(craters):
+        for _try in range(30):
+            rad = r.uniform(0.35, 2.2) * (2.2 if r.random() < 0.12 else 1.0)
+            x, y = r.uniform(-size / 2, size / 2), r.uniform(-size / 2, size / 2)
+            if math.hypot(x, y) > flat + rad * 1.6:
+                break
+        cr.append((x, y, rad))
+
+    def h(x, y):
+        z = 0.0
+        for cx, cy, rad in cr:
+            d = math.hypot(x - cx, y - cy) / rad
+            if d < 1:
+                z += rad * (0.2 * (d * d - 1) + 0.06 * d ** 4)
+            elif d < 2.2:
+                z += rad * 0.06 * math.exp(-((d - 1) / 0.35) ** 2)
+        dist = math.hypot(x, y)
+        fade = min(1.0, max(0.0, (dist - flat) / max(flat, 1.0)))
+        z += fade * (0.25 * math.sin(x * 0.31 + 1.3) * math.cos(y * 0.27) + 0.08 * math.sin(x * 1.3 + y * 0.9))
+        return z
+
+    n = res if not low else min(res, 70)
+    verts = []
+    for j in range(n + 1):
+        for i in range(n + 1):
+            x = -size / 2 + size * i / n
+            y = -size / 2 + size * j / n
+            verts.append((x, y, h(x, y)))
+    faces = [(j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i)
+             for j in range(n) for i in range(n)]
+    return _mesh(name, verts, faces, speckle(color, color2, scale=6, name=name + "Mat"), smooth=not low)
+
+
+def flame(location=(0, 0, 0), length=1.5, radius=0.3, start=0, end=None, rotation=(0, 0, 0), color="#ff9a2e",
+          core="#fff1b8", strength=10.0, light=True, seed=1, name="Flame"):
+    """Api bercahaya berlapis yang berkedip (roket, mesin jet, obor). Menyembur ke -Z dari location; rotation
+    (derajat) memutar arahnya. Kembalikan root: S.key skala root (0 -> 1) untuk menyalakan/mematikan."""
+    root = _empty(name, None, location)
+    root.rotation_euler = [math.radians(a) for a in rotation]
+    L, R = length, radius
+    prof = [(0, -L), (R * 0.3, -L * 0.82), (R * 0.75, -L * 0.5), (R, -L * 0.18), (R * 0.92, 0), (0, 0.01)]
+    outer = lathe(prof, material(hex_color(color), 0.5, emission=hex_color(color), emission_strength=strength,
+                                 name=name + "Outer"), name + ".outer", segments=24)
+    inner = lathe([(rr * 0.55, z * 0.6) for rr, z in prof], material(hex_color(core), 0.5, emission=hex_color(core),
+                  emission_strength=strength * 1.5, name=name + "Core"), name + ".core", segments=24)
+    for o in (outer, inner):
+        _part(o, root, o.name)
+        _no_shadow(o)
+    if light:
+        lo = point_light((0, 0, 0), energy=400 * max(R, 0.2) * 4, color=hex_color(color), radius=R * 0.3)
+        _part(lo, root, name + ".light")
+        lo.location = (0, 0, -L * 0.7)
+        if hasattr(lo.data, "use_shadow"):
+            lo.data.use_shadow = False
+    r = rand(seed)
+    f1 = end if end is not None else bpy.context.scene.frame_end
+    for f in range(start, f1 + 1, 2):
+        w = r.uniform(0.88, 1.1)
+        key(outer, f, scale=(w, w, r.uniform(0.82, 1.15)), interpolation="LINEAR")
+        w2 = r.uniform(0.9, 1.1)
+        key(inner, f, scale=(w2, w2, r.uniform(0.85, 1.1)), interpolation="LINEAR")
+    return root
+
+
+def puff(location, frame, count=14, radius=1.5, duration=45, color="#d6d1c9", rise=0.4, seed=1, name="Puff"):
+    """Kepulan debu/asap yang mengembang ke segala arah lalu menghilang, mulai pada frame: pendaratan, roket
+    meluncur (asap di landasan), benturan. Kembalikan empty induk."""
+    r = rand(seed)
+    mat = material(hex_color(color), 0.95, name=name + "Mat")
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=1)
+    base = bpy.context.active_object
+    bpy.ops.object.shade_smooth()
+    base.name = name + "Base"
+    _apply_mat(base, mat)
+    base.hide_render = base.hide_viewport = True
+    c = Vector(location)
+    out = []
+    for i in range(count):
+        a = 2 * math.pi * i / count + r.uniform(-0.3, 0.3)
+        d = radius * r.uniform(0.55, 1.0)
+        p0 = c + Vector((math.cos(a) * 0.15, math.sin(a) * 0.15, 0.05))
+        p1 = c + Vector((math.cos(a) * d, math.sin(a) * d, rise * r.uniform(0.3, 1.0)))
+        sz = radius * r.uniform(0.16, 0.3)
+        o = base.copy()
+        o.hide_render = o.hide_viewport = False
+        bpy.context.collection.objects.link(o)
+        key(o, frame, location=tuple(p0), scale=(0, 0, 0))
+        key(o, frame + int(duration * 0.35), scale=(sz, sz, sz * 0.8))
+        key(o, frame + int(duration * 0.7), location=tuple(p1))
+        key(o, frame + duration, scale=(0, 0, 0))
+        out.append(o)
+    return group(name, out + [base])
+
+
 def smooth(obj, levels=2):
     """Haluskan mesh (subdivision) - untuk badan karakter dari prim agar tidak bersudut."""
     m = obj.modifiers.new("Smooth", "SUBSURF")

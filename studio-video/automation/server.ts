@@ -6,7 +6,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { apiKeyReady, makeMasterPrompt, makePlan, MODE_LABEL, PlanSchema, type AiMode } from "./claude";
-import { DEFAULT_CONFIG, GAYA_LABEL, MASKOT, normalizeConfig, SUARA } from "./config";
+import { DEFAULT_CONFIG, FONTS, GAYA_LABEL, MASKOT, normalizeConfig, SFX, SUARA } from "./config";
 import { env, ROOT } from "./env";
 import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, uploadJob, type Reporter, type Stage } from "./pipeline";
 import { appendLedger, cleanEntries, PRE_LANGKAH, thisMonth, type UsageEntry } from "./usage";
@@ -433,6 +433,8 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       gaya: GAYA_LABEL,
       suara: SUARA,
       maskot: MASKOT.map(({ id, nama, ket }) => ({ id, nama, ket })),
+      fonts: FONTS,
+      sfx: SFX,
       // Kreator tidak melihat job orang lain di antrean render.
       render: isOwner ? render : { ...render, queue: render.queue.map((q) => ({ ...q, jobId: mine(q.jobId) ? q.jobId : "" })) },
       task: t,
@@ -524,7 +526,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       ...raw,
       kicker: raw.kicker ?? "",
       judulPendek: raw.judulPendek ?? "",
-      scenes: Array.isArray(raw.scenes) ? raw.scenes.map((s) => ({ tahap: "", ket: "", bernomor: false, ...s })) : raw.scenes,
+      scenes: Array.isArray(raw.scenes) ? raw.scenes.map((s) => ({ tahap: "", ket: "", bernomor: false, musik: "normal", jeda: 0, sfx: [], angka: [], ...s })) : raw.scenes,
     });
     if (!parsed.success || !parsed.data.scenes.length) return json(res, 400, { error: "Storyboard tidak valid." });
     const plan = parsed.data;

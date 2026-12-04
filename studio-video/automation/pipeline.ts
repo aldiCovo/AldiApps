@@ -4,7 +4,7 @@ import path from "node:path";
 import type { JobData, SceneWord } from "../src/auto/types";
 import { render, typecheck, writeGenerated, type RenderProgress } from "./build";
 import { blenderSystem, codeSystem, fixSceneCode, reviseSceneCode, writeSceneCode, type CodeSession, type Plan } from "./claude";
-import { DEFAULT_CONFIG, engineOf, normalizeConfig, SFX_IDS, size, type VideoConfig } from "./config";
+import { DEFAULT_CONFIG, engineOf, normalizeConfig, SFX_IDS, size, SUARA, type VideoConfig } from "./config";
 import { ROOT } from "./env";
 import { remoteRenderEnabled, renderRemote } from "./queue";
 import { ensureSfx } from "./sfx";
@@ -196,14 +196,7 @@ export async function produce(
 
   r.stage?.("suara");
   r.log("Membuat suara narasi + timing per kata...");
-  // Seluruh narasi dibacakan sekali jalan supaya intonasinya menyambung seperti orang bercerita, lalu dipotong per scene.
-  const voice = await narrate(plan.scenes.map((s) => s.narasi), path.join(audioDir, "narasi"), cfg.suara, cfg.gayaNarasi);
-  const cut = splitNarration(voice.words, voice.seconds, plan.scenes.map((s) => Math.min(3, Math.max(0, Number(s.jeda) || 0))));
-  const { durations, sceneWords } = cut;
-  const audioFile = `jobs/${id}/${path.basename(voice.file)}`;
-  cut.durations.forEach((d, i) => r.log(`  Scene ${i + 1}: ${(d / FPS).toFixed(1)} detik`));
-  ensureSfx(path.join(ROOT, "public"));
-  r.log(`Durasi total: ${(durations.reduce((a, b) => a + b, 0) / FPS).toFixed(1)} detik`);
+  const { scenes: timed, durations, sceneWords } = await voiceOver(plan, cfg, id, "narasi", r);
 
   const musicDir = path.join(ROOT, "public", "music");
   const tracks = fs.existsSync(musicDir) ? fs.readdirSync(musicDir).filter((f) => /\.(mp3|m4a|wav)$/i.test(f)) : [];
@@ -217,24 +210,7 @@ export async function produce(
     sfx: true,
     ...(engine === "blender" ? { engine, maskot: cfg.maskot, font: cfg.font } : {}),
     ...(cfg.gaya === "diorama" ? { style: "diorama" as const, kicker: plan.kicker || undefined, title: plan.judulPendek || plan.judul } : {}),
-    scenes: plan.scenes.map((s, i) => ({
-      narasi: s.narasi,
-      durationInFrames: durations[i],
-      audio: audioFile,
-      audioFrom: cut.from[i],
-      audioLen: cut.len[i],
-      words: sceneWords[i],
-      ...(s.musik && s.musik !== "normal" ? { musik: s.musik } : {}),
-      ...(s.sfx?.length
-        ? { sfx: s.sfx.filter((x) => SFX_IDS.includes(x.jenis)).map((x) => ({ name: x.jenis, at: cueFrame(x.kata, sceneWords[i], durations[i]) })) }
-        : {}),
-      ...(engine === "blender" && s.angka?.length
-        ? { angka: s.angka.slice(0, 2).map((a) => ({ teks: a.teks, at: cueFrame(a.kata, sceneWords[i], durations[i]) })) }
-        : {}),
-      ...(cfg.gaya === "diorama"
-        ? { tahap: s.tahap || undefined, ket: s.ket || undefined, nomor: s.bernomor ? plan.scenes.slice(0, i + 1).filter((x) => x.bernomor).length : undefined }
-        : {}),
-    })),
+    scenes: timed,
   };
   fs.writeFileSync(path.join(jobDir, "job.json"), JSON.stringify(job, null, 2));
   writeSrt(job, path.join(jobDir, "subtitles.srt"));
@@ -267,9 +243,68 @@ export function cueFrame(kata: string, words: SceneWord[], duration: number): nu
 }
 
 /** Revisi animasi job yang sudah ada berdasarkan masukan pengguna, lalu render ulang. */
-export async function revise(id: string, feedback: string, r: Reporter): Promise<void> {
+/**
+ * Bacakan seluruh narasi sekali jalan (intonasi menyambung), potong per scene, lalu susun data scene (durasi, potongan
+ * audio, timing kata, sfx/angka pada kata pemicunya, teks tahap diorama).
+ */
+async function voiceOver(plan: Plan, cfg: VideoConfig, id: string, base: string, r: Reporter) {
+  const engine = engineOf(cfg.gaya);
+  const audioDir = path.join(ROOT, "public", "jobs", id);
+  fs.mkdirSync(audioDir, { recursive: true });
+  const voice = await narrate(plan.scenes.map((s) => s.narasi), path.join(audioDir, base), cfg.suara, cfg.gayaNarasi);
+  const cut = splitNarration(voice.words, voice.seconds, plan.scenes.map((s) => Math.min(3, Math.max(0, Number(s.jeda) || 0))));
+  const { durations, sceneWords } = cut;
+  const audioFile = `jobs/${id}/${path.basename(voice.file)}`;
+  durations.forEach((d, i) => r.log(`  Scene ${i + 1}: ${(d / FPS).toFixed(1)} detik`));
+  ensureSfx(path.join(ROOT, "public"));
+  r.log(`Durasi total: ${(durations.reduce((a, b) => a + b, 0) / FPS).toFixed(1)} detik`);
+  const scenes: JobData["scenes"] = plan.scenes.map((s, i) => ({
+    narasi: s.narasi,
+    durationInFrames: durations[i],
+    audio: audioFile,
+    audioFrom: cut.from[i],
+    audioLen: cut.len[i],
+    words: sceneWords[i],
+    ...(s.musik && s.musik !== "normal" ? { musik: s.musik } : {}),
+    ...(s.sfx?.length
+      ? { sfx: s.sfx.filter((x) => SFX_IDS.includes(x.jenis)).map((x) => ({ name: x.jenis, at: cueFrame(x.kata, sceneWords[i], durations[i]) })) }
+      : {}),
+    ...(engine === "blender" && s.angka?.length
+      ? { angka: s.angka.slice(0, 2).map((a) => ({ teks: a.teks, at: cueFrame(a.kata, sceneWords[i], durations[i]) })) }
+      : {}),
+    ...(cfg.gaya === "diorama"
+      ? { tahap: s.tahap || undefined, ket: s.ket || undefined, nomor: s.bernomor ? plan.scenes.slice(0, i + 1).filter((x) => x.bernomor).length : undefined }
+      : {}),
+  }));
+  return { scenes, durations, sceneWords };
+}
+
+/** Revisi video dengan kata-kata; suara (opsional) = ganti suara narator, durasi & timing ikut berubah. */
+export async function revise(id: string, feedback: string, r: Reporter, suara?: string): Promise<void> {
   const jobDir = jobDirOf(id);
   const job: JobData = JSON.parse(fs.readFileSync(path.join(jobDir, "job.json"), "utf8"));
+  let timing = "";
+  if (suara) {
+    const cfgFile = path.join(jobDir, "config.json");
+    const plan: Plan = JSON.parse(fs.readFileSync(path.join(jobDir, "plan.json"), "utf8"));
+    if (plan.scenes.length !== job.scenes.length) throw new Error("Storyboard video ini tidak cocok dengan jumlah scene-nya, suara tidak bisa diganti.");
+    const cfg = normalizeConfig({ ...(fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : {}), suara });
+    r.stage?.("suara");
+    r.log(`Membuat ulang suara narasi (${SUARA.find((s) => s.id === cfg.suara)?.label ?? cfg.suara})...`);
+    const v = await voiceOver(plan, cfg, id, `narasi-${Date.now().toString(36)}`, r);
+    // Pertahankan isian scene lain dari job lama (mis. hasil penyesuaian sebelumnya), ganti data suara & timing saja.
+    job.scenes = job.scenes.map((old, i) => {
+      const { audioFrom: _a, audioLen: _b, ...rest } = old;
+      return { ...rest, ...v.scenes[i] };
+    });
+    fs.writeFileSync(path.join(jobDir, "job.json"), JSON.stringify(job, null, 2));
+    writeSrt(job, path.join(jobDir, "subtitles.srt"));
+    fs.writeFileSync(cfgFile, JSON.stringify(cfg, null, 2));
+    timing =
+      "The narrator voice was replaced, so every scene now has a NEW duration and new word timings (ctx['duration'] / durationInFrames and the words are updated automatically). " +
+      "Re-time every animation, camera move and cut so it fits inside the new duration and still lands on its cue word:\n" +
+      v.durations.map((d, i) => `Scene${i + 1} - ${d} frames (${(d / FPS).toFixed(1)} s). Word start frames: ${v.sceneWords[i].map((w) => `${w.t}@${w.s}`).join(" ")}`).join("\n");
+  }
   const sessFile = path.join(jobDir, "session.json");
   if (!fs.existsSync(sessFile)) throw new Error("Sesi Claude untuk video ini tidak tersimpan, jadi tidak bisa direvisi. Buat ulang videonya.");
   const session: CodeSession = JSON.parse(fs.readFileSync(sessFile, "utf8"));
@@ -282,7 +317,7 @@ export async function revise(id: string, feedback: string, r: Reporter): Promise
   r.stage?.("kode");
   r.log(job.engine === "blender" ? "Claude merevisi skrip 3D..." : "Claude merevisi kode animasi...");
   const track = recorder(jobDir);
-  const draft = await reviseSceneCode(session, feedback, track);
+  const draft = await reviseSceneCode(session, feedback, track, timing);
   saveSession(jobDir, session);
   const code = await buildVideo(job, draft, session, path.join(jobDir, "video.mp4"), r, (u) => {
     track(u);
@@ -290,7 +325,7 @@ export async function revise(id: string, feedback: string, r: Reporter): Promise
   });
   saveSession(jobDir, session);
   fs.writeFileSync(path.join(jobDir, codeFileOf(job)), code);
-  fs.appendFileSync(path.join(jobDir, "revisi.txt"), `${new Date().toISOString()}  ${feedback}\n`);
+  fs.appendFileSync(path.join(jobDir, "revisi.txt"), `${new Date().toISOString()}  ${suara ? `[suara: ${suara}] ` : ""}${feedback}\n`);
   r.stage?.("selesai");
   r.log("Revisi selesai.");
 }

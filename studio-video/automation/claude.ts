@@ -660,10 +660,12 @@ export async function fixSceneCode(session: CodeSession, error: string, onUsage?
   );
 }
 
-export async function reviseSceneCode(session: CodeSession, feedback: string, onUsage?: OnUsage): Promise<string> {
+export async function reviseSceneCode(session: CodeSession, feedback: string, onUsage?: OnUsage, timing = ""): Promise<string> {
   return ask(
     session,
-    `The user watched the rendered video and requests these changes (in Indonesian):\n"${feedback}"\n\nApply them and return the complete updated file. Keep the same number of scenes and the same durations.`,
+    `The user watched the rendered video and requests these changes (in Indonesian):\n"${feedback}"\n\n${
+      timing ? `${timing}\n\nApply the changes and return the complete updated file. Keep the same number of scenes.` : "Apply them and return the complete updated file. Keep the same number of scenes and the same durations."
+    }`,
     "revisi",
     onUsage,
   );

@@ -392,7 +392,7 @@ const DioramaVideo: React.FC<{ job: JobData; scenes: SceneComponent[] }> = ({ jo
           return (
             <Series.Sequence key={i} durationInFrames={s.durationInFrames}>
               {Scene ? <Scene durationInFrames={s.durationInFrames} words={words} /> : null}
-              {s.audio ? <Audio src={staticFile(s.audio)} /> : null}
+              <SceneVoice scene={s} />
               <SceneSfx scene={s} />
             </Series.Sequence>
           );
@@ -409,6 +409,13 @@ const DioramaVideo: React.FC<{ job: JobData; scenes: SceneComponent[] }> = ({ jo
       </Series>
     </AbsoluteFill>
   );
+};
+
+/** Narasi scene: file sendiri (job lama) atau potongan dari narasi utuh yang dibacakan sekali jalan. */
+const SceneVoice: React.FC<{ scene: JobData["scenes"][number] }> = ({ scene }) => {
+  if (!scene.audio) return null;
+  if (scene.audioFrom === undefined) return <Audio src={staticFile(scene.audio)} />;
+  return <Audio src={staticFile(scene.audio)} trimBefore={scene.audioFrom} durationInFrames={Math.max(1, scene.audioLen ?? scene.durationInFrames)} />;
 };
 
 export const AutoVideo: React.FC<{ job: JobData; scenes: SceneComponent[] }> = ({ job, scenes }) => {
@@ -435,7 +442,7 @@ const StandardVideo: React.FC<{ job: JobData; scenes: SceneComponent[] }> = ({ j
             <Series.Sequence key={i} durationInFrames={s.durationInFrames}>
               <SceneIn first={i === 0}>{Scene ? <Scene durationInFrames={s.durationInFrames} words={words} /> : null}</SceneIn>
               {i > 0 && job.sfx ? <Audio src={staticFile("sfx/whoosh.wav")} volume={0.35} /> : null}
-              {s.audio ? <Audio src={staticFile(s.audio)} /> : null}
+              <SceneVoice scene={s} />
               <SceneSfx scene={s} />
               <SceneNumbers scene={s} />
               <Captions words={words} />

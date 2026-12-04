@@ -200,6 +200,7 @@ const PLAN_RULES = `
 NASKAH
 - Scene pertama adalah hook kuat dalam 2 detik pertama: klaim mengejutkan, angka, atau pertanyaan yang bikin penasaran. Jangan membuka dengan "Halo" atau "Pernahkah kamu".
 - Kalimat pendek, gaya lisan anak muda yang tetap sopan. Satu ide per scene. Akurat secara ilmiah/faktual.
+- Tulis seperti orang BERCERITA, bukan membaca berita: seluruh narasi dibacakan sekali jalan, jadi kalimat antar scene harus menyambung (boleh satu kalimat berlanjut ke scene berikutnya). Variasikan panjang kalimat, pakai koma untuk napas, dan sesekali kata lisan alami ("nah", "ternyata", "bayangin", "coba tebak") tanpa berlebihan.
 - Gunakan angka konkret jika relevan (angka bagus untuk animasi counter).
 - Scene terakhir merangkum dalam 1 kalimat dan mengajak follow/komentar.
 - Narasi untuk text-to-speech: tanpa singkatan, simbol, atau emoji; tulis angka dengan digit (contoh: 2749, 90 persen).

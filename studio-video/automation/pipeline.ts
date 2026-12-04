@@ -8,7 +8,7 @@ import { DEFAULT_CONFIG, engineOf, normalizeConfig, SFX_IDS, size, type VideoCon
 import { ROOT } from "./env";
 import { remoteRenderEnabled, renderRemote } from "./queue";
 import { ensureSfx } from "./sfx";
-import { synthesize } from "./tts";
+import { narrate, type SceneTimedWord } from "./tts";
 import { facebookReady, instagramReady, uploadFacebook, uploadInstagram } from "./upload/meta";
 import { tiktokReady, uploadTikTok } from "./upload/tiktok";
 import type { UploadInput } from "./upload/types";
@@ -52,6 +52,41 @@ const srtTime = (sec: number) => {
 };
 
 /** Tulis subtitles.srt dari timing kata (maks 7 kata per baris, pecah di jeda bicara). */
+/**
+ * Potong narasi utuh per scene. Batas scene = tengah jeda antara kata terakhir scene sebelumnya dan kata pertama scene
+ * ini, sehingga napas alami tetap utuh. Jeda (detik hening) ditambahkan setelah potongan audionya.
+ */
+export function splitNarration(words: SceneTimedWord[], seconds: number, jeda: number[]) {
+  const n = jeda.length;
+  const first = (i: number) => words.find((w) => w.scene === i);
+  const last = (i: number) => [...words].reverse().find((w) => w.scene === i);
+  const bound: number[] = [0];
+  for (let i = 1; i < n; i++) {
+    const a = last(i - 1);
+    const b = first(i);
+    const prev = bound[i - 1];
+    bound.push(a && b ? Math.max(prev, (a.end + b.start) / 2) : b ? Math.max(prev, b.start - 0.1) : a ? Math.max(prev, a.end + 0.1) : prev);
+  }
+  bound.push(Math.max(bound[n - 1], seconds));
+  const fr = bound.map((t) => Math.round(t * FPS));
+  const from: number[] = [];
+  const len: number[] = [];
+  const durations: number[] = [];
+  const sceneWords: SceneWord[][] = [];
+  for (let i = 0; i < n; i++) {
+    from.push(fr[i]);
+    len.push(Math.max(1, fr[i + 1] - fr[i]));
+    const tail = i === n - 1 ? 0.35 : 0;
+    durations.push(Math.max(Math.round(1.2 * FPS), len[i] + Math.round((jeda[i] + tail) * FPS)));
+    sceneWords.push(
+      words
+        .filter((w) => w.scene === i)
+        .map((w) => ({ t: w.text, s: Math.max(0, Math.round(w.start * FPS) - fr[i]), e: Math.max(1, Math.round(w.end * FPS) - fr[i]) })),
+    );
+  }
+  return { from, len, durations, sceneWords };
+}
+
 export function writeSrt(job: JobData, file: string): void {
   const cues: string[] = [];
   let offset = 0;
@@ -161,15 +196,12 @@ export async function produce(
 
   r.stage?.("suara");
   r.log("Membuat suara narasi + timing per kata...");
-  const durations: number[] = [];
-  const sceneWords: SceneWord[][] = [];
-  for (const [i, s] of plan.scenes.entries()) {
-    const { seconds, words } = await synthesize(s.narasi, path.join(audioDir, `s${i + 1}.mp3`), cfg.suara);
-    const jeda = Math.min(3, Math.max(0, Number(s.jeda) || 0));
-    durations.push(Math.ceil((seconds + 0.35 + jeda) * FPS));
-    sceneWords.push(words.map((w) => ({ t: w.text, s: Math.round(w.start * FPS), e: Math.round(w.end * FPS) })));
-    r.log(`  Scene ${i + 1}: ${seconds.toFixed(1)} detik`);
-  }
+  // Seluruh narasi dibacakan sekali jalan supaya intonasinya menyambung seperti orang bercerita, lalu dipotong per scene.
+  const voice = await narrate(plan.scenes.map((s) => s.narasi), path.join(audioDir, "narasi"), cfg.suara, cfg.gayaNarasi);
+  const cut = splitNarration(voice.words, voice.seconds, plan.scenes.map((s) => Math.min(3, Math.max(0, Number(s.jeda) || 0))));
+  const { durations, sceneWords } = cut;
+  const audioFile = `jobs/${id}/${path.basename(voice.file)}`;
+  cut.durations.forEach((d, i) => r.log(`  Scene ${i + 1}: ${(d / FPS).toFixed(1)} detik`));
   ensureSfx(path.join(ROOT, "public"));
   r.log(`Durasi total: ${(durations.reduce((a, b) => a + b, 0) / FPS).toFixed(1)} detik`);
 
@@ -188,7 +220,9 @@ export async function produce(
     scenes: plan.scenes.map((s, i) => ({
       narasi: s.narasi,
       durationInFrames: durations[i],
-      audio: `jobs/${id}/s${i + 1}.mp3`,
+      audio: audioFile,
+      audioFrom: cut.from[i],
+      audioLen: cut.len[i],
       words: sceneWords[i],
       ...(s.musik && s.musik !== "normal" ? { musik: s.musik } : {}),
       ...(s.sfx?.length

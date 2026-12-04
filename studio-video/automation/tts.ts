@@ -27,7 +27,7 @@ function parseWordBoundaries(raw: string): TimedWord[] {
   return words.sort((a, b) => a.start - b.start);
 }
 
-/** Buat file mp3 narasi. Kembalikan durasi (detik) + timing per kata. */
+/** Buat file mp3 narasi (Edge TTS). Kembalikan durasi (detik) + timing per kata. */
 export async function synthesize(text: string, outFile: string, voice?: string): Promise<{ seconds: number; words: TimedWord[] }> {
   const tts = new MsEdgeTTS();
   try {
@@ -58,4 +58,174 @@ export async function synthesize(text: string, outFile: string, voice?: string):
   } finally {
     tts.close();
   }
+}
+
+// ---------------------------------------------------------------- narasi utuh (intonasi mengalir antar scene)
+
+/** Kata narasi + scene asalnya. */
+export type SceneTimedWord = TimedWord & { scene: number };
+export type Narration = { file: string; seconds: number; words: SceneTimedWord[] };
+
+const norm = (t: string) => t.toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+const isGemini = (voice: string) => voice.startsWith("gemini:");
+export const geminiReady = () => Boolean(process.env.GEMINI_API_KEY);
+
+/**
+ * Bacakan SELURUH narasi dalam satu tarikan agar intonasi menyambung seperti orang bercerita, lalu tandai setiap kata
+ * dengan scene asalnya. outBase tanpa ekstensi; ekstensi (.mp3 / .wav) dipilih sesuai mesin suara.
+ */
+export async function narrate(scenes: string[], outBase: string, voice: string, style: string): Promise<Narration> {
+  const text = scenes.map((s) => s.trim()).join(" ");
+  if (isGemini(voice)) {
+    const file = outBase + ".wav";
+    const { pcm, rate } = await geminiSpeak(text, voice.slice("gemini:".length), style);
+    fs.writeFileSync(file, wav(pcm, rate));
+    const tokens = scenes.flatMap((s, i) => s.trim().split(/\s+/).filter(Boolean).map((t) => ({ text: t, scene: i })));
+    return { file, seconds: pcm.length / rate, words: alignWords(pcm, rate, tokens) };
+  }
+  const file = outBase + ".mp3";
+  const { seconds, words } = await synthesize(text, file, voice);
+  return { file, seconds, words: assignScenes(words, scenes) };
+}
+
+/** Kata dari Edge TTS -> scene, dengan menghitung huruf/angka yang sudah terpakai per scene. */
+function assignScenes(words: TimedWord[], scenes: string[]): SceneTimedWord[] {
+  const lens = scenes.map((s) => norm(s).length);
+  let i = 0;
+  let used = 0;
+  return words.map((w) => {
+    while (i < lens.length - 1 && used >= lens[i] - 1) {
+      i++;
+      used = 0;
+    }
+    used += norm(w.text).length;
+    return { ...w, scene: i };
+  });
+}
+
+// ---------------------------------------------------------------- Gemini TTS (suara natural, bisa diarahkan gayanya)
+
+async function geminiSpeak(text: string, voiceName: string, style: string): Promise<{ pcm: Int16Array; rate: number }> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error("Suara Gemini belum disetel (GEMINI_API_KEY kosong). Pilih suara Ardi/Gadis.");
+  const model = env("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts");
+  const prompt =
+    `Read the following narration aloud exactly as written, in its own language, like a real person telling a story to a friend: ` +
+    `natural and warm, lively intonation, varied pace, natural breaths and short pauses at punctuation, never like a news reader. ` +
+    `Speaking style: ${style}.\n\n${text}`;
+  let last = "";
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify({
+        contents: [{ parts: [{ text: prompt }] }],
+        generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
+      }),
+    });
+    if (res.ok) {
+      const j = (await res.json()) as { candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] } }[] };
+      const part = j.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
+      if (!part?.data) throw new Error("Gemini tidak mengembalikan audio.");
+      const rate = Number(/rate=(\d+)/.exec(part.mimeType ?? "")?.[1] ?? 24000);
+      const buf = Buffer.from(part.data, "base64");
+      return { pcm: new Int16Array(buf.buffer, buf.byteOffset, Math.floor(buf.length / 2)), rate };
+    }
+    last = `${res.status} ${(await res.text()).slice(0, 300)}`;
+    if (res.status !== 429 && res.status < 500) break;
+    await new Promise((r) => setTimeout(r, 4000 * (attempt + 1)));
+  }
+  throw new Error(`Gemini TTS gagal: ${last}`);
+}
+
+function wav(pcm: Int16Array, rate: number): Buffer {
+  const b = Buffer.alloc(44 + pcm.length * 2);
+  b.write("RIFF", 0);
+  b.writeUInt32LE(36 + pcm.length * 2, 4);
+  b.write("WAVE", 8);
+  b.write("fmt ", 12);
+  b.writeUInt32LE(16, 16);
+  b.writeUInt16LE(1, 20);
+  b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24);
+  b.writeUInt32LE(rate * 2, 28);
+  b.writeUInt16LE(2, 32);
+  b.writeUInt16LE(16, 34);
+  b.write("data", 36);
+  b.writeUInt32LE(pcm.length * 2, 40);
+  Buffer.from(pcm.buffer, pcm.byteOffset, pcm.length * 2).copy(b, 44);
+  return b;
+}
+
+/**
+ * Timing per kata untuk audio tanpa metadata (Gemini): cari jeda napas di audio, cocokkan dengan akhir frasa
+ * (tanda baca), lalu bagi waktu tiap frasa ke kata-katanya menurut jumlah suku kata.
+ */
+export function alignWords(pcm: Int16Array, rate: number, tokens: { text: string; scene: number }[]): SceneTimedWord[] {
+  const hop = Math.round(rate / 100); // 10 ms
+  const rms: number[] = [];
+  for (let i = 0; i + hop <= pcm.length; i += hop) {
+    let s = 0;
+    for (let k = i; k < i + hop; k++) s += pcm[k] * pcm[k];
+    rms.push(Math.sqrt(s / hop));
+  }
+  const sorted = [...rms].sort((a, b) => a - b);
+  const thr = Math.max(150, sorted[Math.floor(sorted.length * 0.95)] * 0.08);
+  const loud = rms.map((v) => v > thr);
+  const first = Math.max(0, loud.indexOf(true));
+  const lastIdx = Math.max(first + 1, loud.lastIndexOf(true) + 1);
+  const gaps: { a: number; b: number }[] = [];
+  for (let i = first; i < lastIdx; ) {
+    if (loud[i]) {
+      i++;
+      continue;
+    }
+    let j = i;
+    while (j < lastIdx && !loud[j]) j++;
+    if (j - i >= 14) gaps.push({ a: i / 100, b: j / 100 }); // jeda >= 140 ms
+    i = j;
+  }
+  const t0 = first / 100;
+  const t1 = lastIdx / 100;
+  const syl = (t: string) => Math.max(1, (t.toLowerCase().match(/[aiueoy]+/g) ?? []).length + (t.match(/\d/g) ?? []).length * 2);
+  const ends = tokens.map((t, i) => /[.,!?;:…]$/.test(t.text) || i === tokens.length - 1);
+  // perkiraan awal: suku kata + bobot jeda di akhir frasa
+  const w = tokens.map((t, i) => syl(t.text) + (ends[i] && i < tokens.length - 1 ? 1.6 : 0));
+  const total = w.reduce((a, b) => a + b, 0) || 1;
+  // jangkar: akhir frasa -> jeda audio terdekat (berurutan)
+  const anchors: { idx: number; end: number; next: number }[] = [];
+  let cum = 0;
+  let g = 0;
+  tokens.forEach((_, i) => {
+    cum += w[i];
+    if (!ends[i] || i === tokens.length - 1) return;
+    const est = t0 + ((t1 - t0) * cum) / total;
+    let best = -1;
+    for (let k = g; k < gaps.length; k++) {
+      const c = (gaps[k].a + gaps[k].b) / 2;
+      if (Math.abs(c - est) <= 0.9 && (best < 0 || Math.abs(c - est) < Math.abs((gaps[best].a + gaps[best].b) / 2 - est))) best = k;
+      if (c > est + 0.9) break;
+    }
+    if (best >= 0) {
+      anchors.push({ idx: i, end: gaps[best].a, next: gaps[best].b });
+      g = best + 1;
+    }
+  });
+  const out: SceneTimedWord[] = [];
+  let segStart = 0;
+  let segT = t0;
+  for (const a of [...anchors, { idx: tokens.length - 1, end: t1, next: t1 }]) {
+    const seg = tokens.slice(segStart, a.idx + 1);
+    const sw = seg.map((t) => syl(t.text));
+    const sum = sw.reduce((x, y) => x + y, 0) || 1;
+    let t = segT;
+    seg.forEach((tok, k) => {
+      const d = ((a.end - segT) * sw[k]) / sum;
+      out.push({ text: tok.text, scene: tok.scene, start: t, end: t + d });
+      t += d;
+    });
+    segStart = a.idx + 1;
+    segT = a.next;
+  }
+  return out;
 }

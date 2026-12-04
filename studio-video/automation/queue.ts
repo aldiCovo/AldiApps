@@ -102,7 +102,7 @@ export function renderRemote(job: JobData, code: string, outFile: string, report
 
 /** File di public/ yang dibutuhkan worker untuk merender job ini. */
 const neededFiles = (job: JobData) =>
-  [...job.scenes.map((s) => s.audio), job.music].filter((x): x is string => Boolean(x));
+  [...new Set([...job.scenes.map((s) => s.audio), job.music].filter((x): x is string => Boolean(x)))];
 
 export function claimNext(worker: string) {
   workers.set(worker, Date.now());

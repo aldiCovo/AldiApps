@@ -7,6 +7,8 @@ export type JobScene = {
   narasi: string;
   durationInFrames: number;
   audio: string | null; // path relatif terhadap public/
+  audioFrom?: number; // narasi utuh: frame awal potongan scene ini di file audio (kosong = file per scene, mulai 0)
+  audioLen?: number; // narasi utuh: panjang potongan (frame); sisanya hening (jeda)
   words?: SceneWord[]; // timing per kata dari TTS (subtitle karaoke & sinkron animasi)
   tahap?: string; // gaya diorama: judul tahap besar (mis. "Penguapan")
   ket?: string; // gaya diorama: keterangan singkat di bawah judul tahap

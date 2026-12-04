@@ -7,6 +7,7 @@ import http from "node:http";
 import path from "node:path";
 import { apiKeyReady, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
 import { DEFAULT_CONFIG, FONTS, GAYA_LABEL, MASKOT, normalizeConfig, SFX, SUARA } from "./config";
+import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
 import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, uploadJob, type Reporter, type Stage } from "./pipeline";
 import { appendLedger, cleanEntries, PRE_LANGKAH, thisMonth, type UsageEntry } from "./usage";
@@ -445,7 +446,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       tiktokKeys: tiktokKeys(),
       defaults: DEFAULT_CONFIG,
       gaya: GAYA_LABEL,
-      suara: SUARA,
+      suara: SUARA.filter((s) => !s.gemini || geminiReady()),
       maskot: MASKOT.map(({ id, nama, ket }) => ({ id, nama, ket })),
       fonts: FONTS,
       sfx: SFX,

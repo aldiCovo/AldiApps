@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { JobData, SceneWord } from "../src/auto/types";
 import { render, typecheck, writeGenerated, type RenderProgress } from "./build";
-import { fixSceneCode, reviseSceneCode, writeSceneCode, type CodeSession, type Plan } from "./claude";
+import { blenderSystem, codeSystem, fixSceneCode, reviseSceneCode, writeSceneCode, type CodeSession, type Plan } from "./claude";
 import { DEFAULT_CONFIG, engineOf, normalizeConfig, SFX_IDS, size, type VideoConfig } from "./config";
 import { ROOT } from "./env";
 import { remoteRenderEnabled, renderRemote } from "./queue";
@@ -239,6 +239,12 @@ export async function revise(id: string, feedback: string, r: Reporter): Promise
   const sessFile = path.join(jobDir, "session.json");
   if (!fs.existsSync(sessFile)) throw new Error("Sesi Claude untuk video ini tidak tersimpan, jadi tidak bisa direvisi. Buat ulang videonya.");
   const session: CodeSession = JSON.parse(fs.readFileSync(sessFile, "utf8"));
+  // Pakai instruksi & kit terbaru (mis. S.human, perbaikan gaya), bukan yang tersimpan saat video pertama dibuat.
+  const cfgFile = path.join(jobDir, "config.json");
+  if (fs.existsSync(cfgFile)) {
+    const cfg = normalizeConfig(JSON.parse(fs.readFileSync(cfgFile, "utf8")));
+    session.system = session.lang === "python" ? blenderSystem(cfg) : codeSystem(cfg);
+  }
   r.stage?.("kode");
   r.log(job.engine === "blender" ? "Claude merevisi skrip 3D..." : "Claude merevisi kode animasi...");
   const track = recorder(jobDir);

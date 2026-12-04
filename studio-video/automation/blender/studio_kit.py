@@ -861,7 +861,11 @@ def cutaway(profile, depth=5.0, layers=(("#c99a5b", 0.5), ("#8a7a6a", 1.2), ("#6
 def water_block(x0, x1, z_top, z_bottom=-2.5, depth=5.0, color="#2f7fc4", name="Water"):
     """Blok air (laut/danau) berbentuk balok dengan muka depan terpotong seperti diorama."""
     mat = material(hex_color(color), 0.08, name=name)
-    return _extrude_xz([(x0, z_top), (x1, z_top), (x1, z_bottom), (x0, z_bottom)], -depth / 2, depth / 2, mat, name)
+    # Blok air biasanya menembus tanah di bawah dasar laut. Muka yang sebidang dengan potongan tanah membuat gambar
+    # berkedip (z-fighting), jadi semua sisi kecuali permukaan air dimundurkan sedikit: tanah selalu menang di area tumpang.
+    e = 0.025
+    lo, hi = min(x0, x1) + e, max(x0, x1) - e
+    return _extrude_xz([(lo, z_top), (hi, z_top), (hi, z_bottom + e), (lo, z_bottom + e)], -depth / 2 + e, depth / 2 - e, mat, name)
 
 
 def flow(points, start, end, count=20, travel=60, kind="hex", size=0.08, color="#ffffff", spread=0.25, seed=1,
@@ -1846,6 +1850,214 @@ def _cat(name, location, height, heading):
     m.anchors["head"] = _empty(name + ".a_head", neck, tuple(hc))
     m.anchors["head_top"] = _empty(name + ".a_top", neck, tuple(hc + Vector((0, 0, H[2]))))
     m.anchors["face"] = _empty(name + ".a_face", neck, tuple(hc + Vector((0, -H[1] - 0.04, 0))))
+    return m
+
+
+class Human(Mascot):
+    """Manusia proporsional dari S.human(): sama dengan Mascot, plus siku & lutut yang menekuk saat berjalan."""
+
+    def idle(self, start, end, period=48):
+        f, k = start, 0
+        while f <= end:
+            a = 2 if k % 2 else -2
+            key(self.hips, f, scale=(1, 1, 1.006 if k % 2 else 1.0))
+            self.pose(f, arm_l=self.raise_("l", 5 + a), arm_r=self.raise_("r", 5 - a))
+            f += period // 2
+            k += 1
+
+    def walk(self, start, end, to, step=18, face=True):
+        x0, y0, z0 = self.root.location
+        dx, dy = to[0] - x0, to[1] - y0
+        if face and (dx or dy):
+            self.turn(start, math.degrees(math.atan2(dx, -dy)), 6)
+        key(self.root, start, location=(x0, y0, z0), interpolation="LINEAR")
+        key(self.root, end, location=(to[0], to[1], z0), interpolation="LINEAR")
+        f, k = start, 0
+        while f <= end:
+            s = 24 if k % 2 else -24
+            self.pose(f, leg_l=(s, 0, 0), leg_r=(-s, 0, 0), arm_l=(-s * 0.7, 0, 0), arm_r=(s * 0.7, 0, 0))
+            # kaki yang di belakang menekuk lutut, lengan yang ke depan menekuk siku
+            key(self.joints["knee_l"], f, rotation=(32 if s > 0 else 4, 0, 0))
+            key(self.joints["knee_r"], f, rotation=(32 if s < 0 else 4, 0, 0))
+            key(self.joints["elbow_l"], f, rotation=(-28 if s > 0 else -8, 0, 0))
+            key(self.joints["elbow_r"], f, rotation=(-28 if s < 0 else -8, 0, 0))
+            key(self.hips, f, location=(0, 0, 0.0))
+            key(self.hips, f + step // 4, location=(0, 0, 0.02))
+            f += step // 2
+            k += 1
+        self.pose(end + 4, (0, 0, 0), (0, 0, 0), (0, 0, 0), (0, 0, 0))
+        for j, r in (("knee_l", 0), ("knee_r", 0), ("elbow_l", -8), ("elbow_r", -8)):
+            key(self.joints[j], end + 4, rotation=(r, 0, 0))
+        key(self.hips, end + 4, location=(0, 0, 0))
+
+
+def _cap_hair(parent, name, center, half, mat, front_z, back_z):
+    """Rambut berupa tudung elipsoid yang dipotong miring: batas depan di dahi (front_z), belakang lebih rendah."""
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=48, ring_count=24)
+    o = bpy.context.active_object
+    import bmesh
+    bm = bmesh.new()
+    bm.from_mesh(o.data)
+    kill = []
+    for v in bm.verts:
+        t = (v.co.y + 1) / 2  # 0 = depan (-Y), 1 = belakang
+        if v.co.z < front_z + (back_z - front_z) * t:
+            kill.append(v)
+    bmesh.ops.delete(bm, geom=kill, context="VERTS")
+    bm.to_mesh(o.data)
+    bm.free()
+    sol = o.modifiers.new("Tebal", "SOLIDIFY")
+    sol.thickness = 0.04
+    o.scale = half
+    o.location = center
+    bpy.ops.object.shade_smooth()
+    _apply_mat(o, mat)
+    return _part(o, parent, name)
+
+
+def human(name="Person", location=(0, 0, 0), height=1.75, heading=0, outfit="casual", body="male",
+          skin="#e3b48f", hair="#2b1d14", hair_style=None, shirt="#3f7cc9", pants="#2f3542", shoes="#2a2a2a"):
+    """Manusia berproporsi dewasa (±7 kepala): kepala oval dengan wajah sederhana (mata, alis, hidung, mulut, telinga),
+    leher, badan berbentuk (bahu, pinggang, pinggul), lengan atas + lengan bawah dengan siku, tangan, paha + betis
+    dengan lutut, sepatu. outfit: casual (kaus lengan pendek) | formal (kemeja/jas lengan panjang) | lab (jas lab putih)
+    | worker (seragam + helm proyek) | astronaut (baju antariksa putih menggembung, helm berkaca emas, ransel, sarung
+    tangan, sepatu bot; wajah tertutup). body: male | female. hair_style: short | long | bun | bald (bawaan: short/long).
+    Aksi & anchor sama dengan S.mascot (walk menekuk lutut & siku)."""
+    m = Human(name)
+    fem = body == "female"
+    astro = outfit == "astronaut"
+    hair_style = hair_style or ("long" if fem else "short")
+
+    def M(c, r=0.6, suffix="", **kw):
+        return material(_col(c), r, name=name + suffix, **kw)
+
+    skin_m = M(skin, 0.5, "Skin")
+    if astro:
+        top = pnt = M("#f1f1ec", 0.75, "Suit")
+        shoe_m = M("#cfd0cc", 0.6, "Boot")
+        hand_m = M("#e9e9e3", 0.6, "Glove")
+    else:
+        default_top = {"lab": "#f6f7f9", "worker": "#f08a24", "formal": "#2f3a4d"}.get(outfit, shirt)
+        top = M(shirt if outfit == "casual" or shirt != "#3f7cc9" else default_top, 0.65, "Top")
+        pnt = M(pants, 0.7, "Pants")
+        shoe_m = M(shoes, 0.45, "Shoe")
+        hand_m = skin_m
+    puff = 1.22 if astro else 1.0
+
+    root = _empty(name, None, location)
+    sc = height / 1.75
+    root.scale = (sc, sc, sc)
+    root.rotation_euler = (0, 0, math.radians(heading))
+    root["studio_mascot"] = name
+    hips = _empty(name + ".hips", root)
+    m.root, m.hips = root, hips
+
+    # badan: profil bulat-putar lalu dipipihkan ke depan-belakang
+    if fem:
+        prof = [(0, 0.86), (0.15, 0.88), (0.175, 0.95), (0.13, 1.1), (0.155, 1.25), (0.165, 1.33), (0.17, 1.41), (0.14, 1.47), (0.05, 1.5), (0, 1.5)]
+    else:
+        prof = [(0, 0.86), (0.14, 0.88), (0.16, 0.96), (0.15, 1.08), (0.165, 1.2), (0.19, 1.33), (0.2, 1.41), (0.165, 1.47), (0.06, 1.5), (0, 1.5)]
+    torso = lathe([(r * (1.12 if astro else 1.0), z) for r, z in prof], top, name + ".body", segments=40)
+    torso.scale = (1, 0.62, 1)
+    _part(torso, hips, name + ".body")
+    _sph(hips, name + ".pelvis", (0, 0, 0.93), (0.17 * (1.12 if astro else 1), 0.11 * (1.15 if astro else 1), 0.1), pnt)
+    if outfit == "lab":
+        coat = lathe([(0.0, 0.6), (0.2, 0.6), (0.2, 0.9), (0.175, 1.08), (0.19, 1.3), (0.205, 1.42), (0.17, 1.47), (0, 1.5)],
+                     top, name + ".coat", segments=40)
+        coat.scale = (1, 0.66, 1)
+        _part(coat, hips, name + ".coat")
+    if outfit in ("worker", "formal"):
+        _part(prim("torus", (0, 0, 0.91), (0.152, 0.097, 0.07), mat=M("#2b2b2b", 0.5, "Belt")), hips, name + ".belt")
+    m.anchors["belly"] = _empty(name + ".a_belly", hips, (0, -0.12, 1.1))
+    m.anchors["back"] = _empty(name + ".a_back", hips, (0, 0.13, 1.25))
+    m.anchors["feet"] = _empty(name + ".a_feet", root, (0, 0, 0))
+    if astro:
+        pack = M("#e4e4df", 0.7, "Pack")
+        _rbox(hips, name + ".backpack", (0, 0.2, 1.2), (0.17, 0.08, 0.22), pack, r=0.04)
+        _rbox(hips, name + ".chestbox", (0, -0.15, 1.27), (0.075, 0.03, 0.05), M("#9aa0a6", 0.5, "Box"), r=0.012)
+        for k, c in enumerate(("#e0453a", "#3a8ee0", "#f2c14e")):
+            _sph(hips, f"{name}.btn{k}", (-0.035 + 0.035 * k, -0.18, 1.27), 0.011, M(c, 0.4, f"Btn{k}"))
+
+    # lengan: bahu -> siku -> tangan
+    sh_w = 0.185 if fem else 0.215
+    r_up, r_fa = (0.043, 0.036) if fem else (0.05, 0.042)
+    long_sleeve = outfit != "casual"
+    for side, sx in (("l", 1), ("r", -1)):
+        sh = _empty(f"{name}.arm_{side}", hips, (sx * sh_w * (1.08 if astro else 1), 0, 1.41))
+        _capsule(sh, f"{name}.upper_{side}", 0.045, -0.3, r_up * puff, top if long_sleeve else skin_m)
+        # bahu (deltoid) membulat yang menyatukan lengan dengan badan
+        _sph(hips, f"{name}.shoulder_{side}", (sx * (sh_w * (1.08 if astro else 1) - 0.035), 0, 1.425),
+             (0.074 * puff, 0.06 * puff, 0.05 * puff), top)
+        if not long_sleeve:
+            _capsule(sh, f"{name}.sleeve_{side}", 0.05, -0.13, r_up * 1.18, top)
+        el = _empty(f"{name}.elbow_{side}", sh, (0, 0, -0.29))
+        el.rotation_euler = (math.radians(-8), 0, 0)
+        _capsule(el, f"{name}.fore_{side}", 0.035, -0.25, r_fa * puff, top if long_sleeve else skin_m)
+        _sph(el, f"{name}.hand_{side}", (0, -0.005, -0.285), (0.032 * puff, 0.026 * puff, 0.052 * puff), hand_m)
+        m.anchors["hand_" + side] = _empty(f"{name}.a_hand_{side}", el, (0, -0.02, -0.31))
+        m.joints["arm_" + side], m.joints["elbow_" + side] = sh, el
+        # kaki: pinggul -> lutut -> sepatu
+        hp = _empty(f"{name}.leg_{side}", hips, (sx * (0.095 if fem else 0.09), 0, 0.92))
+        _capsule(hp, f"{name}.thigh_{side}", 0.04, -0.44, (0.07 if fem else 0.075) * puff, pnt)
+        kn = _empty(f"{name}.knee_{side}", hp, (0, 0, -0.42))
+        _capsule(kn, f"{name}.shin_{side}", 0.03, -0.45, 0.055 * puff, pnt)
+        if astro:
+            _rbox(kn, f"{name}.shoe_{side}", (0, -0.035, -0.44), (0.068, 0.13, 0.06), shoe_m, r=0.035)
+        else:
+            _rbox(kn, f"{name}.shoe_{side}", (0, -0.045, -0.455), (0.05, 0.12, 0.04), shoe_m, r=0.03)
+        m.joints["leg_" + side], m.joints["knee_" + side] = hp, kn
+
+    # leher & kepala (koordinat kepala relatif pivot leher di z=1.52)
+    _capsule(hips, name + ".neckc", 1.6, 1.43, 0.05 if not fem else 0.045, skin_m)
+    neck = _empty(name + ".neck", hips, (0, 0, 1.52))
+    m.neck = neck
+    H = (0.09, 0.103, 0.122) if fem else (0.093, 0.105, 0.122)
+    hc = Vector((0, 0, 0.12))
+    m.head = _sph(neck, name + ".head", tuple(hc), H, skin_m)
+
+    def face_pt(x, z, out=0.0):
+        """Titik di permukaan depan kepala pada (x, z) relatif pusat kepala."""
+        q = max(0.0, 1 - (x / H[0]) ** 2 - (z / H[2]) ** 2)
+        return hc + Vector((x, -H[1] * math.sqrt(q) - out, z))
+
+    if astro:
+        ring = M("#b9bcc0", 0.4, "Ring", metallic=0.6)
+        _part(prim("torus", (0, 0, -0.02), (0.15, 0.15, 0.2), mat=ring), neck, name + ".ring")
+        _sph(neck, name + ".helmet", (0, 0, 0.12), (0.165, 0.17, 0.175), M("#f4f4f0", 0.35, "Helmet"))
+        _sph(neck, name + ".visor", (0, -0.07, 0.125), (0.13, 0.115, 0.12),
+             M("#d8a23c", 0.12, "Visor", metallic=0.9))
+    else:
+        dark = M("#2a1e1a", 0.35, "Eye")
+        white = M("#fbfbf8", 0.3, "EyeW")
+        hair_m = M(hair, 0.65, "Hair")
+        for sx in (1, -1):
+            p = face_pt(sx * 0.034, 0.012, -0.002)
+            piv = _empty(f"{name}.eye{sx}", neck, tuple(p))
+            m.eye_pivots.append(piv)
+            _sph(piv, f"{name}.eyeW{sx}", (0, 0, 0), (0.017, 0.008, 0.011), white)
+            _sph(piv, f"{name}.iris{sx}", (0, -0.005, 0), (0.0095, 0.006, 0.0095), dark)
+            _rbox(neck, f"{name}.brow{sx}", tuple(face_pt(sx * 0.035, 0.038, -0.002)), (0.018, 0.004, 0.0045), hair_m, r=0.003)
+            _sph(neck, f"{name}.ear{sx}", tuple(hc + Vector((sx * H[0] * 0.97, 0.005, 0.0))), (0.014, 0.022, 0.03), skin_m)
+        _sph(neck, name + ".nose", tuple(face_pt(0, -0.012, 0.004)), (0.013, 0.016, 0.02), skin_m)
+        lips = M("#b0605a" if fem else "#9c5a50", 0.5, "Lips")
+        pts = [tuple(face_pt(x, -0.048 - 0.006 * (1 - abs(x) / 0.022), 0.001)) for x in (-0.022, -0.011, 0, 0.011, 0.022)]
+        _part(tube(pts, 0.0035, lips), neck, name + ".mouth")
+        if hair_style != "bald":
+            _cap_hair(neck, name + ".hair", (0, 0.006, 0.128), (H[0] * 1.07, H[1] * 1.07, H[2] * 1.05), hair_m,
+                      0.42, -0.25)
+            if hair_style == "long":
+                _sph(neck, name + ".hairback", (0, 0.06, 0.03), (0.1, 0.06, 0.15), hair_m)
+            elif hair_style == "bun":
+                _sph(neck, name + ".bun", (0, 0.085, 0.2), 0.045, hair_m)
+        if outfit == "worker":
+            hat = M("#f6c344", 0.35, "Hat")
+            _sph(neck, name + ".hardhat", (0, 0, 0.2), (0.108, 0.118, 0.085), hat)
+            _part(prim("cylinder", (0, -0.02, 0.195), (0.13, 0.145, 0.007), mat=hat), neck, name + ".brim")
+            _rbox(neck, name + ".ridge", (0, 0, 0.278), (0.012, 0.1, 0.012), hat, r=0.008)
+    top_z = 0.12 + (0.175 if astro else H[2])
+    m.anchors["head"] = _empty(name + ".a_head", neck, tuple(hc))
+    m.anchors["head_top"] = _empty(name + ".a_top", neck, (0, 0, top_z))
+    m.anchors["face"] = _empty(name + ".a_face", neck, (0, -(0.19 if astro else H[1] + 0.03), 0.12))
     return m
 
 

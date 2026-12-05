@@ -141,7 +141,7 @@
         <div class="trends" id="trends"><div class="empty">Belum ada data.</div></div>
       </div>
       <div class="card">
-        <div class="card-head"><div><h2>Riset media sosial</h2><p class="sub" id="risetSub">Gemini + Google Search: yang viral di TikTok, YouTube, Instagram, dan X.</p></div></div>
+        <div class="card-head"><div><h2>Riset media sosial</h2><p class="sub" id="risetSub">Pencarian web AI: yang viral di TikTok, YouTube, Instagram, dan X.</p></div></div>
         <div class="riset" id="riset"><div class="empty">Belum ada data.</div></div>
         <div class="src" id="risetSrc" style="font-size:12px;margin-top:10px"></div>
       </div>
@@ -193,7 +193,7 @@ function renderAutopilot(form = true) {
   const next = !s.aktif ? "Autopilot mati" : a.terakhir === today ? `Hari ini sudah jalan; berikutnya besok ${s.jam} WIB` : `Berikutnya hari ini ${s.jam} WIB`;
   $("#apState").innerHTML = `<span><span class="dot ${s.aktif ? "on" : ""}"></span>${esc(next)}</span>
     <span><span class="dot ${data.render.online ? "on" : "warn"}"></span>Laptop render ${data.render.online ? "online" : "offline (video menunggu di antrean sampai laptop menyala)"}</span>
-    <span><span class="dot ${data.gemini ? "on" : "warn"}"></span>Riset Gemini ${data.gemini ? "siap" : "belum disetel (hanya Google Trends)"}</span>
+    <span><span class="dot on"></span>Riset media sosial: pencarian web ${data.gemini ? "Gemini, cadangan Claude" : "Claude"}</span>
     ${a.berjalan ? `<span><span class="dot on"></span>Ada proses berjalan, lihat log di <a href="/">Studio</a></span>` : ""}`;
   $("#runs").innerHTML = a.riwayat.slice(0, 7).map(r => `<div class="run"><span class="when">${esc(fmtWhen(r.mulai))}${r.selesai ? "" : " · sedang berjalan"}</span>
     ${r.video.map(v => `<div>${v.jobId ? `<a href="/?job=${encodeURIComponent(v.jobId)}">${esc(v.judul)}</a>` : esc(v.judul)} <span class="pill ${esc(v.gaya)}">${esc(GAYA[v.gaya] || v.gaya)}</span><span class="pill ${v.bahasa === "en" ? "en" : ""}">${v.bahasa === "en" ? "English" : "Indonesia"}</span>${v.error ? ` <span class="bad">gagal: ${esc(v.error)}</span>` : ""}</div>`).join("")}
@@ -203,7 +203,7 @@ function renderAutopilot(form = true) {
 function renderLaporan(l) {
   const gl = pasar === "global";
   $("#trTitle").textContent = gl ? "Google Trends AS & Inggris" : "Google Trends Indonesia";
-  $("#risetSub").textContent = gl ? "Gemini + Google Search: yang viral di dunia (TikTok, YouTube, Instagram, X, Reddit)." : "Gemini + Google Search: yang viral di TikTok, YouTube, Instagram, dan X.";
+  $("#risetSub").textContent = gl ? "Pencarian web AI: yang viral di dunia (TikTok, YouTube, Instagram, X, Reddit)." : "Pencarian web AI: yang viral di TikTok, YouTube, Instagram, dan X.";
   if (!l) {
     $("#lapWhen").textContent = `Belum ada riset ${gl ? "internasional" : "Indonesia"}. Tekan "Cari yang viral sekarang".`;
     for (const id of ["ringkasan", "ideas", "catatan"]) $("#" + id).innerHTML = "";
@@ -227,7 +227,7 @@ function renderLaporan(l) {
   document.querySelectorAll("[data-pakai]").forEach(b => b.onclick = () => pakai(l.ide[+b.dataset.pakai]));
   $("#catatan").textContent = (l.catatan || []).join(" ");
   $("#trends").innerHTML = l.tren.length ? l.tren.map((t, i) => `<div class="tr"><span class="n">${i + 1}</span><div class="t"><b>${esc(t.judul)}</b>${t.berita.slice(0, 2).map(b => `<a href="${safeUrl(b.url)}" target="_blank" rel="noopener">${esc(b.judul)} · ${esc(b.sumber)}</a>`).join("")}</div><span class="v">${esc(t.trafik)}</span></div>`).join("") : `<div class="empty">Google Trends tidak tersedia.</div>`;
-  $("#riset").textContent = l.riset ? l.riset.teks : "Riset Gemini tidak tersedia untuk laporan ini.";
+  $("#riset").textContent = l.riset ? l.riset.teks : "Riset media sosial tidak tersedia untuk laporan ini.";
   $("#risetSrc").innerHTML = l.riset && l.riset.sumber.length ? "Sumber: " + l.riset.sumber.map(s => `<a href="${safeUrl(s.url)}" target="_blank" rel="noopener">${esc(s.judul || "link")}</a>`).join(" · ") : "";
 }
 

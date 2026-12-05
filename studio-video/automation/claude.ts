@@ -70,12 +70,12 @@ function subscriptionEnv(): NodeJS.ProcessEnv {
   return e;
 }
 
-/** Jalankan Claude Code tanpa tampilan interaktif dan tanpa tools (hanya menjawab teks). */
-function runClaudeCli(args: string[], prompt: string): Promise<CliResult> {
+/** Jalankan Claude Code tanpa tampilan interaktif. Default tanpa tools (hanya menjawab teks); `tools` mis. "WebSearch". */
+function runClaudeCli(args: string[], prompt: string, tools = ""): Promise<CliResult> {
   return new Promise((resolve, reject) => {
     const p = spawn(
       "claude",
-      ["-p", "--output-format", "json", "--tools", "", "--model", env("CLAUDE_CLI_MODEL", "opus"), ...args],
+      ["-p", "--output-format", "json", "--tools", tools, ...(tools ? ["--allowedTools", tools] : []), "--model", env("CLAUDE_CLI_MODEL", "opus"), ...args],
       { cwd: ROOT, stdio: ["pipe", "pipe", "pipe"], env: subscriptionEnv() },
     );
     let out = "";
@@ -444,6 +444,19 @@ ATURAN
 - Topik tentang orang nyata: netral, tanpa tuduhan atau fitnah, tanpa menyebut hal yang belum pasti sebagai fakta. Topik musibah: hormati korban, fokus pada penjelasan dan cara aman.
 - Tren yang cepat basi diberi skor lebih rendah kecuali sangat besar hari ini.
 - Ikuti BAHASA VIDEO pasar ini. Kembalikan tepat 5 ide, urut dari skor tertinggi.`;
+
+/**
+ * Riset web lewat Claude Code (alat WebSearch, langganan pemilik). Dipakai untuk riset viral bila Gemini + Google Search
+ * tidak tersedia. Mengembalikan teks jawaban (berisi URL sumber).
+ */
+export async function webResearch(prompt: string, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<string> {
+  if (mode !== "langganan") throw new Error("Riset web Claude hanya tersedia dengan langganan Claude.");
+  const res = await runClaudeCli(["--effort", "low", "--no-session-persistence"], prompt, "WebSearch");
+  onUsage?.(cliEntry(res, "riset", false));
+  const teks = String(res.result ?? "").trim();
+  if (!teks) throw new Error("Claude tidak mengembalikan hasil riset.");
+  return teks;
+}
 
 export async function analyzeViral(bahan: string, pasar: Pasar, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<IdeViral> {
   const today = new Date().toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" });

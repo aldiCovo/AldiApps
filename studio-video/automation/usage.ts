@@ -2,10 +2,10 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export type Langkah = "prompt" | "storyboard" | "kode" | "perbaikan" | "revisi" | "render";
-export const LANGKAH: Langkah[] = ["prompt", "storyboard", "kode", "perbaikan", "revisi", "render"];
-/** Langkah sebelum job ada; hanya ini yang boleh dikirim dari browser. */
-export const PRE_LANGKAH: Langkah[] = ["prompt", "storyboard"];
+export type Langkah = "riset" | "prompt" | "storyboard" | "kode" | "perbaikan" | "revisi" | "render";
+export const LANGKAH: Langkah[] = ["riset", "prompt", "storyboard", "kode", "perbaikan", "revisi", "render"];
+/** Langkah sebelum job ada (riset viral, prompt, storyboard): dicatat di ledger server; dari browser hanya untuk tampilan. */
+export const PRE_LANGKAH: Langkah[] = ["riset", "prompt", "storyboard"];
 
 export type UsageEntry = {
   langkah: Langkah;

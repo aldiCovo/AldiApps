@@ -417,6 +417,7 @@ export type JobSummary = {
   created: string;
   uploads: Record<string, string>;
   biaya: { usd: number; tokens: number; partial: boolean } | null; // null = video lama tanpa catatan biaya
+  autopilot: boolean; // dibuat otomatis oleh autopilot harian
 };
 
 /** Untuk dasbor Video & upload: ringkasan job ditambah durasi dan riwayat upload. */
@@ -459,6 +460,7 @@ export function listJobs(canSee: (ownerId: string | null) => boolean = () => tru
         created: fs.statSync(dir).mtime.toISOString(),
         uploads: readJson<Record<string, string>>(path.join(dir, "uploads.json"), {}),
         biaya: biayaOf(dir),
+        autopilot: fs.existsSync(path.join(dir, "autopilot.json")),
       };
     });
 }
@@ -483,6 +485,7 @@ export function loadJob(id: string) {
     canRerender: fs.existsSync(path.join(dir, "job.json")) && ["Scenes.tsx", "scene.py"].some((f) => fs.existsSync(path.join(dir, f))),
     uploads: readJson<Record<string, string>>(path.join(dir, "uploads.json"), {}),
     biaya: fs.existsSync(path.join(dir, "usage.json")) ? summarize(readUsage(dir)) : null,
+    autopilot: readJson<{ laporan: string; ide: unknown } | null>(path.join(dir, "autopilot.json"), null),
   };
 }
 

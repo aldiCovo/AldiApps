@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Viral &amp; autopilot · Aldi Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/dasbor.css">
+<style>
+  /* Tambahan khusus Viral & autopilot. */
+  .btn.primary { background: var(--ink); color: #fff; }
+  .btn.primary:hover { background: var(--accent); }
+  .btn:disabled { opacity: .55; cursor: default; transform: none; }
+  .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: rot .8s linear infinite; }
+  @keyframes rot { to { transform: rotate(360deg); } }
+
+  .ap-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 14px; }
+  .ap-grid label { display: block; font-size: 12.5px; color: var(--muted); font-weight: 500; margin-bottom: 5px; }
+  .ap-grid input, .ap-grid select { width: 100%; border: 0; border-radius: 12px; padding: 9px 12px; background: rgba(255,255,255,0.8); box-shadow: inset 0 0 0 1px var(--line); font-size: 13.5px; outline: none; }
+  .ap-grid input:focus, .ap-grid select:focus { box-shadow: inset 0 0 0 2px var(--accent); }
+  .ap-grid .wide { grid-column: span 2; }
+  .ap-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; }
+  .ap-state { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 13.5px; color: var(--ink-2); margin-bottom: 16px; }
+  .dot { width: 9px; height: 9px; border-radius: 50%; background: rgba(28,20,70,0.2); display: inline-block; margin-right: 6px; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 4px var(--ok-soft); }
+  .dot.warn { background: #eda100; }
+  .runs { display: grid; gap: 8px; margin-top: 18px; }
+  .run { padding: 10px 12px; border-radius: 14px; background: rgba(28,20,70,0.035); font-size: 13px; }
+  .run .when { color: var(--muted); font-size: 12px; }
+  .run a { color: var(--accent); }
+  .run .bad { color: var(--bad); }
+
+  .ideas { display: grid; gap: 12px; }
+  .idea { display: grid; grid-template-columns: 52px 1fr; gap: 14px; padding: 16px; border-radius: 18px; background: rgba(255,255,255,0.65); box-shadow: inset 0 0 0 1px var(--line); }
+  .idea .sk { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; font: 700 19px var(--display); color: #fff; background: linear-gradient(150deg, #7b4dff, #2a1d77); }
+  .idea .sk small { display: block; font: 500 9.5px var(--text); opacity: .8; margin-top: -6px; }
+  .idea h3 { font: 600 16.5px/1.25 var(--display); letter-spacing: -0.02em; margin: 0 0 4px; }
+  .idea .meta { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+  .pill.kartun { background: #fdf1d8; color: #8a5a00; }
+  .pill.diorama { background: #e3eefc; color: #1f5fae; }
+  .idea p { margin: 4px 0; font-size: 13.5px; color: var(--ink-2); }
+  .idea p b { color: var(--ink); font-weight: 600; }
+  .idea details { margin-top: 6px; font-size: 13px; }
+  .idea summary { cursor: pointer; color: var(--muted); }
+  .idea ul { margin: 6px 0 0; padding-left: 18px; }
+  .idea li { margin: 2px 0; }
+  .idea .acts { display: flex; gap: 8px; margin-top: 10px; }
+  .src a { color: var(--accent); word-break: break-all; }
+
+  .trends { display: grid; gap: 2px; }
+  .tr { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+  .tr:last-child { border-bottom: 0; }
+  .tr .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tr .t b { font-weight: 500; }
+  .tr .t a { display: block; color: var(--muted); font-size: 12px; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tr .t a:hover { color: var(--accent); }
+  .tr .v { color: var(--muted); font-size: 12px; white-space: nowrap; }
+  .riset { white-space: pre-wrap; font-size: 13px; color: var(--ink-2); max-height: 420px; overflow: auto; }
+  .ring { font-size: 14px; color: var(--ink-2); margin: 0 0 14px; }
+  @media (max-width: 760px) { .ap-grid { grid-template-columns: 1fr 1fr; } .idea { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="app">
+  <aside>
+    <a class="brand" href="/"><svg viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" fill="#1c1446"/><text x="512" y="610" text-anchor="middle" font-family="Inter, Helvetica, sans-serif" font-weight="600" font-size="400" letter-spacing="-20" fill="#f3f3f8">AB</text><path d="M220 690 L220 750 L272 720 Z" fill="#7b4dff"/></svg> Aldi Studio</a>
+    <nav class="side-nav">
+      <a href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 9l1.5-4.2h14.3L20 9M9.5 5l-1.5 4M15 5l-1.5 4"/></svg>Studio</a>
+      <a href="/dasbor/viral" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>Viral &amp; autopilot</a>
+      <a href="/dasbor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Token &amp; biaya</a>
+      <a href="/dasbor/video"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/></svg>Video &amp; upload</a>
+    </nav>
+  </aside>
+
+  <main>
+    <div class="head">
+      <div>
+        <h1>Viral &amp; autopilot</h1>
+        <p id="headSub">Apa yang sedang ramai hari ini, ide video darinya, dan produksi otomatis setiap hari.</p>
+      </div>
+      <div class="tools">
+        <button class="btn primary" id="cari"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>Cari yang viral sekarang</button>
+      </div>
+    </div>
+
+    <div class="err hidden" id="err"></div>
+
+    <section class="card" style="margin-bottom:14px">
+      <div class="card-head"><div><h2>Autopilot harian</h2><p class="sub">Setiap hari pada jam ini: riset viral, pilih ide terbaik, lalu video dibuat sampai jadi. Video tidak diposting otomatis: periksa dulu di Studio, lalu tekan Posting.</p></div></div>
+      <div class="ap-state" id="apState"></div>
+      <div class="ap-grid">
+        <div><label>Autopilot</label><div class="seg" id="aktif"><button data-v="1">Aktif</button><button data-v="0">Mati</button></div></div>
+        <div><label for="jam">Jam mulai (WIB)</label><input type="time" id="jam" step="60"></div>
+        <div><label for="jumlah">Video per hari</label><select id="jumlah"><option value="1">1 video</option><option value="2">2 video</option><option value="3">3 video</option><option value="4">4 video</option></select></div>
+        <div><label for="durasi">Durasi</label><select id="durasi"><option value="30">30 detik</option><option value="45">45 detik</option><option value="60">60 detik</option><option value="90">90 detik</option><option value="120">2 menit</option></select></div>
+        <div><label>Rasio</label><div class="seg" id="rasio"><button data-v="9:16">9:16</button><button data-v="16:9">16:9</button></div></div>
+        <div><label for="suara">Suara narator</label><select id="suara"></select></div>
+        <div><label for="maskot">Maskot (Diorama 3D)</label><select id="maskot"></select></div>
+        <div><label for="audiens">Target penonton</label><input type="text" id="audiens"></div>
+      </div>
+      <div class="ap-row">
+        <button class="btn primary" id="simpan">Simpan setelan</button>
+        <button class="btn" id="jalan" title="Jalankan satu putaran autopilot sekarang (tidak mengubah jadwal)">▶ Jalankan sekarang</button>
+        <span class="sub" id="saved" style="font-size:13px;color:var(--muted)"></span>
+      </div>
+      <div class="runs" id="runs"></div>
+    </section>
+
+    <section class="card" style="margin-bottom:14px">
+      <div class="card-head"><div><h2>Ide video dari tren</h2><p class="sub" id="lapWhen">Belum ada riset. Tekan "Cari yang viral sekarang".</p></div></div>
+      <p class="ring" id="ringkasan"></p>
+      <div class="ideas" id="ideas"></div>
+      <p class="sub" id="catatan" style="font-size:12.5px;color:var(--muted)"></p>
+    </section>
+
+    <section class="grid2b">
+      <div class="card">
+        <div class="card-head"><div><h2>Google Trends Indonesia</h2><p class="sub">Pencarian yang sedang naik, dengan berita terkait.</p></div></div>
+        <div class="trends" id="trends"><div class="empty">Belum ada data.</div></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><div><h2>Riset media sosial</h2><p class="sub">Gemini + Google Search: yang viral di TikTok, YouTube, Instagram, dan X.</p></div></div>
+        <div class="riset" id="riset"><div class="empty">Belum ada data.</div></div>
+        <div class="src" id="risetSrc" style="font-size:12px;margin-top:10px"></div>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const safeUrl = (u) => /^https?:\/\//i.test(String(u)) ? esc(u) : "#";
+const fmtWhen = (iso) => new Date(iso).toLocaleString("id-ID", { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }) + " WIB";
+const GAYA = { kartun: "Kartun 2D", diorama: "Diorama 3D" };
+let data = null, aktif = false, rasio = "9:16";
+
+function showErr(m) { const e = $("#err"); e.textContent = m || ""; e.classList.toggle("hidden", !m); if (m) scrollTo({ top: 0, behavior: "smooth" }); }
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (r.status === 401) { location.href = "/"; throw new Error("Sesi berakhir, silakan login lagi."); }
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || j.error) throw new Error(j.error || ("HTTP " + r.status));
+  return j;
+}
+async function busy(btn, label, fn) {
+  const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="spin"></span> ${label}`;
+  try { return await fn(); } catch (e) { showErr(e.message); } finally { btn.disabled = false; btn.innerHTML = old; }
+}
+function seg(id, v) { document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle("on", b.dataset.v === v)); }
+$("#aktif").onclick = (e) => { const b = e.target.closest("button"); if (b) { aktif = b.dataset.v === "1"; seg("aktif", b.dataset.v); } };
+$("#rasio").onclick = (e) => { const b = e.target.closest("button"); if (b) { rasio = b.dataset.v; seg("rasio", rasio); } };
+
+/** form=false: hanya status & riwayat (refresh berkala, agar isian yang sedang diedit tidak tertimpa). */
+function renderAutopilot(form = true) {
+  const a = data.autopilot, s = a.setelan;
+  if (form) {
+  aktif = s.aktif; rasio = s.rasio; seg("aktif", aktif ? "1" : "0"); seg("rasio", rasio);
+  $("#jam").value = s.jam; $("#jumlah").value = String(s.jumlah); $("#durasi").value = String(s.durasi); $("#audiens").value = s.audiens;
+  $("#suara").innerHTML = data.suara.map(x => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join(""); $("#suara").value = s.suara;
+  $("#maskot").innerHTML = data.maskot.map(x => `<option value="${esc(x.id)}">${esc(x.nama)}</option>`).join("") + `<option value="none">Tanpa maskot</option>`; $("#maskot").value = s.maskot;
+  }
+  const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
+  const next = !s.aktif ? "Autopilot mati" : a.terakhir === today ? `Hari ini sudah jalan; berikutnya besok ${s.jam} WIB` : `Berikutnya hari ini ${s.jam} WIB`;
+  $("#apState").innerHTML = `<span><span class="dot ${s.aktif ? "on" : ""}"></span>${esc(next)}</span>
+    <span><span class="dot ${data.render.online ? "on" : "warn"}"></span>Laptop render ${data.render.online ? "online" : "offline (video menunggu di antrean sampai laptop menyala)"}</span>
+    <span><span class="dot ${data.gemini ? "on" : "warn"}"></span>Riset Gemini ${data.gemini ? "siap" : "belum disetel (hanya Google Trends)"}</span>
+    ${a.berjalan ? `<span><span class="dot on"></span>Ada proses berjalan, lihat log di <a href="/">Studio</a></span>` : ""}`;
+  $("#runs").innerHTML = a.riwayat.slice(0, 7).map(r => `<div class="run"><span class="when">${esc(fmtWhen(r.mulai))}${r.selesai ? "" : " · sedang berjalan"}</span>
+    ${r.video.map(v => `<div>${v.jobId ? `<a href="/?job=${encodeURIComponent(v.jobId)}">${esc(v.judul)}</a>` : esc(v.judul)} <span class="pill ${esc(v.gaya)}">${esc(GAYA[v.gaya] || v.gaya)}</span>${v.error ? ` <span class="bad">gagal: ${esc(v.error)}</span>` : ""}</div>`).join("")}
+    ${r.error ? `<div class="bad">${esc(r.error)}</div>` : ""}</div>`).join("");
+}
+
+function renderLaporan(l) {
+  if (!l) return;
+  $("#lapWhen").textContent = `Riset terakhir: ${fmtWhen(l.at)}. Skor = perkiraan potensi viral (1-100).`;
+  $("#ringkasan").textContent = l.ringkasan || "";
+  $("#ideas").innerHTML = l.ide.map((d, i) => `<div class="idea">
+    <div class="sk">${Math.round(d.skor)}<small>skor</small></div>
+    <div>
+      <h3>${esc(d.judul)}</h3>
+      <div class="meta"><span class="pill ${esc(d.gaya)}">${esc(GAYA[d.gaya] || d.gaya)}</span><span class="pill">Tren: ${esc(d.topik)}</span>${(d.hashtag || []).map(h => `<span class="pill">${esc(h)}</span>`).join("")}</div>
+      <p><b>Kenapa viral:</b> ${esc(d.alasanViral)}</p>
+      <p><b>Hook:</b> “${esc(d.hook)}”</p>
+      <p><b>Gagasan:</b> ${esc(d.gagasan)}</p>
+      <details><summary>Fakta dari riset (${d.fakta.length}) · gaya: ${esc(d.alasanGaya)}</summary><ul>${d.fakta.map(f => `<li>${esc(f)}</li>`).join("")}</ul>
+        ${d.sumber.length ? `<div class="src" style="margin-top:6px">Sumber: ${d.sumber.map((u, k) => `<a href="${safeUrl(u)}" target="_blank" rel="noopener">[${k + 1}]</a>`).join(" ")}</div>` : ""}</details>
+      <div class="acts"><button class="btn primary" data-pakai="${i}">Pakai di Studio →</button></div>
+    </div></div>`).join("");
+  document.querySelectorAll("[data-pakai]").forEach(b => b.onclick = () => pakai(l.ide[+b.dataset.pakai]));
+  $("#catatan").textContent = (l.catatan || []).join(" ");
+  $("#trends").innerHTML = l.tren.length ? l.tren.map((t, i) => `<div class="tr"><span class="n">${i + 1}</span><div class="t"><b>${esc(t.judul)}</b>${t.berita.slice(0, 2).map(b => `<a href="${safeUrl(b.url)}" target="_blank" rel="noopener">${esc(b.judul)} · ${esc(b.sumber)}</a>`).join("")}</div><span class="v">${esc(t.trafik)}</span></div>`).join("") : `<div class="empty">Google Trends tidak tersedia.</div>`;
+  $("#riset").textContent = l.riset ? l.riset.teks : "Riset Gemini tidak tersedia untuk laporan ini.";
+  $("#risetSrc").innerHTML = l.riset && l.riset.sumber.length ? "Sumber: " + l.riset.sumber.map(s => `<a href="${safeUrl(s.url)}" target="_blank" rel="noopener">${esc(s.judul || "link")}</a>`).join(" · ") : "";
+}
+
+/** Isi langkah 1 Studio dengan ide ini (lewat draf yang dibaca halaman Studio), lalu buka Studio. */
+function pakai(d) {
+  const s = data.autopilot.setelan;
+  const config = { topik: `${d.gagasan}\n\nHook pembuka: ${d.hook}`, judul: d.judul, gaya: d.gaya, durasi: s.durasi, rasio: s.rasio, suara: s.suara, maskot: s.maskot, audiens: s.audiens,
+    catatan: `Video tentang tren yang sedang viral (${d.topik}). Pakai HANYA fakta ini, jangan mengarang fakta lain: ${d.fakta.join("; ")}.${d.hashtag?.length ? " Hashtag: " + d.hashtag.join(" ") + "." : ""}` };
+  try { localStorage.setItem("studio.draft", JSON.stringify({ config, prompt: "", plan: null, preUsage: [] })); } catch {}
+  location.href = "/";
+}
+
+$("#cari").onclick = (e) => busy(e.currentTarget, "Mencari & menganalisis (1-3 menit)…", async () => {
+  showErr(""); const r = await api("/api/viral", {}); renderLaporan(r.laporan);
+});
+$("#simpan").onclick = (e) => busy(e.currentTarget, "Menyimpan…", async () => {
+  showErr("");
+  await api("/api/autopilot", { aktif, jam: $("#jam").value, jumlah: +$("#jumlah").value, durasi: +$("#durasi").value, rasio, suara: $("#suara").value, maskot: $("#maskot").value, audiens: $("#audiens").value });
+  await load(); $("#saved").textContent = "Tersimpan ✓"; setTimeout(() => $("#saved").textContent = "", 2500);
+});
+$("#jalan").onclick = (e) => busy(e.currentTarget, "Memulai…", async () => {
+  showErr(""); await api("/api/autopilot/jalan", {}); await load();
+  $("#saved").innerHTML = `Autopilot berjalan. Progresnya tampil di <a href="/">Studio</a> langkah 4.`;
+});
+
+async function load() {
+  data = await api("/api/viral");
+  renderAutopilot(); renderLaporan(data.laporan);
+}
+load().catch(e => showErr(e.message));
+setInterval(() => api("/api/viral").then(d => { data = d; renderAutopilot(false); }).catch(() => {}), 30000);
+</script>
+</body>
+</html>

@@ -381,6 +381,53 @@ Pertahankan keputusan pengguna yang sudah baik; ubah hanya yang perlu. Jangan me
   return structured(OptimizedPlanSchema, system, input, "medium", "storyboard", onUsage, mode, 24000);
 }
 
+// ---------- 1c. Riset viral: tren hari ini -> ide video ----------
+
+export const IdeViralSchema = z.object({
+  ringkasan: z.string().describe("2-4 kalimat: apa yang sedang ramai dibicarakan di Indonesia hari ini"),
+  ide: z
+    .array(
+      z.object({
+        topik: z.string().describe("Tren asal yang dipakai, singkat (mis. nama tren di Google Trends)"),
+        judul: z.string().describe("Judul video yang memancing klik, maks 70 karakter, bahasa Indonesia"),
+        gagasan: z
+          .string()
+          .describe("Gagasan lengkap untuk Studio, 3-6 kalimat: sudut pandang, alur isi, fakta yang dipakai, dan penutup/ajakan komentar"),
+        alasanViral: z.string().describe("1-2 kalimat: kenapa tren ini sedang ramai dan kenapa video ini bisa ikut naik"),
+        hook: z.string().describe("Kalimat pembuka untuk 2 detik pertama"),
+        gaya: z.enum(["kartun", "diorama"]).describe('"diorama" untuk proses/cara kerja/sains/struktur; "kartun" untuk cerita, kejadian, tokoh, humor'),
+        alasanGaya: z.string().describe("Setengah kalimat: kenapa gaya itu cocok"),
+        skor: z.number().describe("Potensi viral 1-100 (besar tren, rasa penasaran, cocok dijadikan animasi, umur tren)"),
+        fakta: z.array(z.string()).describe("3-6 fakta kunci dengan angka, HANYA dari bahan riset"),
+        sumber: z.array(z.string()).describe("URL dari bahan riset yang mendukung fakta (boleh kosong bila tidak ada)"),
+        hashtag: z.array(z.string()).describe("3-6 hashtag tanpa spasi, diawali #"),
+      }),
+    )
+    .describe("Tepat 5 ide dari tren yang berbeda, urut dari skor tertinggi"),
+});
+export type IdeViral = z.infer<typeof IdeViralSchema>;
+
+const VIRAL_SYSTEM = `Kamu adalah ahli strategi konten TikTok/YouTube Shorts Indonesia (seperti analis vidIQ) untuk kanal video animasi edukatif-hiburan.
+Kanal ini hanya membuat dua gaya:
+- "kartun": ${GAYA_LABEL.kartun}. Cocok untuk cerita, kejadian, tokoh, kebiasaan, humor, perbandingan.
+- "diorama": ${GAYA_LABEL.diorama}. Cocok untuk proses bertahap, cara kerja mesin/alam/tubuh, struktur, sains, sejarah teknik.
+Video tidak memakai foto/rekaman asli; tokoh nyata hanya bisa digambarkan sebagai karakter generik.
+
+Dari bahan riset tren hari ini, pilih 5 tren berbeda yang paling berpotensi menjadi video animasi viral, lalu tulis idenya.
+ATURAN
+- Cari sudut yang membuat orang penasaran ("kenapa", "bagaimana", "fakta di balik", "apa yang terjadi kalau"), bukan sekadar mengulang berita.
+- Fakta dan angka HANYA dari bahan riset. Jangan mengarang kejadian, kutipan, atau angka. Bila bahan tipis, buat sudut penjelasan umum yang tetap benar.
+- Topik tentang orang nyata: netral, tanpa tuduhan atau fitnah, tanpa menyebut hal yang belum pasti sebagai fakta. Topik musibah: hormati korban, fokus pada penjelasan dan cara aman.
+- Tren yang cepat basi diberi skor lebih rendah kecuali sangat besar hari ini.
+- Bahasa Indonesia. Kembalikan tepat 5 ide, urut dari skor tertinggi.`;
+
+export async function analyzeViral(bahan: string, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<IdeViral> {
+  const today = new Date().toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" });
+  const r = await structured(IdeViralSchema, VIRAL_SYSTEM, `Hari ini: ${today}.\n\n${bahan}`, "medium", "riset", onUsage, mode);
+  r.ide.sort((a, b) => b.skor - a.skor);
+  return r;
+}
+
 // ---------- 2. Penulis kode animasi Remotion ----------
 
 const FENCE = "```";

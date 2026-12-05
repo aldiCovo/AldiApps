@@ -17,6 +17,8 @@ import { checkPost, creatorInfo, directPost, NeedsLogin, parsePostOptions, userA
 import { createInvite, DATA_DIR, getUser, inviteUsable, listInvites, listUsers, newUser, normalizeCode, owner, publicUser, revokeInvite, saveUser, takeInvite, updateUser, type User } from "./users";
 import { viaAccess } from "./access";
 import { posterFor } from "./poster";
+import { autopilotState, claimToday, runAutopilot, saveSetelan } from "./autopilot";
+import { latestLaporan, risetViral } from "./viral";
 import { appendChunk, checkWorkerAuth, claimNext, complete, fail, isNeededFile, reportProgress, workerStatus } from "./queue";
 
 const PORT = Number(process.env.STUDIO_PORT ?? 4321);
@@ -129,6 +131,30 @@ const busy = (openId: string) => {
   const t = tasks.get(openId);
   return Boolean(t && !t.done);
 };
+
+/* ---------------- Autopilot harian (riset viral -> video), hanya untuk pemilik ---------------- */
+
+function startAutopilot(u: User) {
+  startTask(u, "produksi", null, (r, t) =>
+    runAutopilot(r, {
+      mode: modeFor(u),
+      ownerId: u.openId === LOCAL_ID ? null : u.openId,
+      ledger: (x) => appendLedger(DATA_DIR, u.openId, x),
+      onJob: (id) => (t.jobId = id),
+    }),
+  );
+}
+// Dicek tiap menit. Kalau pemilik sedang memproses video lain, autopilot menunggu sampai selesai.
+setInterval(() => {
+  try {
+    const u = owner() ?? (localOnly() ? LOCAL_USER : null);
+    if (!u || busy(u.openId) || !claimToday()) return;
+    console.log("[autopilot] jadwal harian dimulai");
+    startAutopilot(u);
+  } catch (e) {
+    console.error("[autopilot]", e);
+  }
+}, 60_000).unref();
 
 /* ---------------- Helper HTTP ---------------- */
 
@@ -459,6 +485,37 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
 
   if (m === "GET" && p === "/dasbor") return sendFile(req, res, path.join(WEB, "dasbor.html"));
   if (m === "GET" && p === "/dasbor/video") return sendFile(req, res, path.join(WEB, "video.html"));
+  if (m === "GET" && p === "/dasbor/viral") return sendFile(req, res, path.join(WEB, "viral.html"));
+
+  // Riset viral & autopilot: khusus pemilik Studio (memakai langganan Claude dan laptop render pemilik).
+  if (p === "/api/viral" || p.startsWith("/api/autopilot")) {
+    if (!isOwner) return json(res, 403, { error: "Riset viral & autopilot khusus pemilik Studio." });
+    if (m === "GET" && p === "/api/viral") {
+      const st = autopilotState();
+      return json(res, 200, {
+        laporan: latestLaporan(),
+        autopilot: { ...st, berjalan: busy(me.openId) },
+        gemini: geminiReady(),
+        render: { online: workerStatus().online },
+        suara: SUARA.filter((s) => !s.gemini || geminiReady()),
+        maskot: MASKOT.map(({ id, nama }) => ({ id, nama })),
+      });
+    }
+    if (m === "POST" && p === "/api/viral") {
+      return jsonKeepAlive(res, async () => {
+        const usage: UsageEntry[] = [];
+        const laporan = await risetViral(() => {}, ledger(usage), mode);
+        return { laporan, usage };
+      });
+    }
+    if (m === "POST" && p === "/api/autopilot") return json(res, 200, { setelan: saveSetelan((await readBody(req)) as never) });
+    if (m === "POST" && p === "/api/autopilot/jalan") {
+      if (busy(me.openId)) return json(res, 409, { error: "Masih ada proses berjalan. Tunggu sampai selesai." });
+      startAutopilot(me);
+      return json(res, 202, { ok: true });
+    }
+    return json(res, 404, { error: "Tidak ditemukan" });
+  }
   if (m === "GET" && p === "/dasbor.css") return sendFile(req, res, path.join(WEB, "dasbor.css"));
 
   // Dasbor: semua catatan token/biaya milik pengguna ini, plus ringkasan per video. Sumber sama dengan batas bulanan.

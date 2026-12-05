@@ -1,46 +1,69 @@
-// Autopilot harian: riset viral -> pilih ide terbaik -> master prompt -> storyboard -> produksi.
+// Autopilot harian: riset viral (Indonesia + internasional) -> pilih ide terbaik -> master prompt -> storyboard -> produksi.
+// Pasar Indonesia menghasilkan video bahasa Indonesia, pasar internasional video bahasa Inggris.
 // Video TIDAK diposting otomatis: pemilik memeriksa lalu menekan Posting sendiri (sesuai aturan TikTok Direct Post).
 import fs from "node:fs";
 import path from "node:path";
 import { makeMasterPrompt, makePlan, type AiMode } from "./claude";
-import { DEFAULT_CONFIG, maskotOf, normalizeConfig, SUARA, type Rasio } from "./config";
+import { DEFAULT_CONFIG, maskotOf, normalizeConfig, SUARA, suaraCocok, type Bahasa, type Rasio } from "./config";
 import { jobDirOf, produce, type Reporter } from "./pipeline";
 import { geminiReady } from "./tts";
 import type { OnUsage, UsageEntry } from "./usage";
 import { DATA_DIR } from "./users";
-import { gagasanDari, risetViral, type LaporanViral } from "./viral";
+import { bahasaPasar, gagasanDari, risetViral, type LaporanViral, type Pasar } from "./viral";
 
+type PerPasar = { jumlah: number; suara: string; audiens: string };
 export type AutopilotSetelan = {
   aktif: boolean;
   jam: string; // "HH:MM" WIB
-  jumlah: number; // video per hari (1-4)
   durasi: number;
   rasio: Rasio;
-  suara: string;
   maskot: string;
-  audiens: string;
+  id: PerPasar; // video bahasa Indonesia dari tren Indonesia
+  global: PerPasar; // video bahasa Inggris dari tren internasional
 };
 export type AutopilotRun = {
   tanggal: string; // YYYY-MM-DD WIB
   mulai: string;
   selesai: string | null;
-  laporan: string | null; // id laporan viral
-  video: { judul: string; gaya: string; jobId: string | null; error: string | null }[];
+  laporan: string[]; // id laporan viral
+  video: { judul: string; gaya: string; bahasa: Bahasa; jobId: string | null; error: string | null }[];
   error: string | null;
 };
 type State = { setelan: AutopilotSetelan; terakhir: string; riwayat: AutopilotRun[] };
 
 const FILE = path.join(DATA_DIR, "autopilot.json");
-export const AUTOPILOT_DEFAULT: AutopilotSetelan = {
-  aktif: false,
-  jam: "07:00",
-  jumlah: 2,
-  durasi: 60,
-  rasio: "9:16",
-  suara: "gemini:Charon",
-  maskot: "robo",
-  audiens: DEFAULT_CONFIG.audiens,
+const SUARA_DEFAULT: Record<Pasar, () => string> = {
+  id: () => (geminiReady() ? "gemini:Charon" : DEFAULT_CONFIG.suara),
+  global: () => (geminiReady() ? "gemini:Charon" : "en-US-AndrewMultilingualNeural"),
 };
+const AUDIENS_DEFAULT: Record<Pasar, string> = {
+  id: DEFAULT_CONFIG.audiens,
+  global: "General audience worldwide, teens and young adults (US, UK, international)",
+};
+
+function cleanPasar(x: Partial<PerPasar> | undefined, p: Pasar): PerPasar {
+  const bahasa = bahasaPasar(p);
+  const suara = String(x?.suara ?? "");
+  const ok = SUARA.some((s) => s.id === suara && (!s.gemini || geminiReady())) && suaraCocok(suara, bahasa);
+  return {
+    jumlah: Math.min(4, Math.max(0, Math.round(Number(x?.jumlah ?? 2)))),
+    suara: ok ? suara : SUARA_DEFAULT[p](),
+    audiens: String(x?.audiens ?? "").trim().slice(0, 200) || AUDIENS_DEFAULT[p],
+  };
+}
+
+export function cleanSetelan(x: Partial<AutopilotSetelan>): AutopilotSetelan {
+  const jam = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(x.jam)) ? String(x.jam) : "07:00";
+  return {
+    aktif: Boolean(x.aktif),
+    jam,
+    durasi: Math.min(180, Math.max(30, Number(x.durasi) || 60)),
+    rasio: x.rasio === "16:9" ? "16:9" : "9:16",
+    maskot: x.maskot === "none" || maskotOf(String(x.maskot)) ? String(x.maskot) : "robo",
+    id: cleanPasar(x.id, "id"),
+    global: cleanPasar(x.global, "global"),
+  };
+}
 
 function read(): State {
   try {
@@ -57,26 +80,10 @@ function write(s: State) {
   fs.renameSync(tmp, FILE);
 }
 
-export function cleanSetelan(x: Partial<AutopilotSetelan>): AutopilotSetelan {
-  const d = { ...AUTOPILOT_DEFAULT, ...x };
-  const jam = /^([01]\d|2[0-3]):[0-5]\d$/.test(String(d.jam)) ? String(d.jam) : AUTOPILOT_DEFAULT.jam;
-  const suaraOk = SUARA.some((s) => s.id === d.suara && (!s.gemini || geminiReady()));
-  return {
-    aktif: Boolean(d.aktif),
-    jam,
-    jumlah: Math.min(4, Math.max(1, Math.round(Number(d.jumlah) || 2))),
-    durasi: Math.min(180, Math.max(30, Number(d.durasi) || 60)),
-    rasio: d.rasio === "16:9" ? "16:9" : "9:16",
-    suara: suaraOk ? d.suara : geminiReady() ? "gemini:Charon" : DEFAULT_CONFIG.suara,
-    maskot: d.maskot === "none" || maskotOf(String(d.maskot)) ? String(d.maskot) : "robo",
-    audiens: String(d.audiens ?? "").trim().slice(0, 200) || AUTOPILOT_DEFAULT.audiens,
-  };
-}
-
 export const autopilotState = () => read();
 export function saveSetelan(x: Partial<AutopilotSetelan>): AutopilotSetelan {
   const s = read();
-  s.setelan = cleanSetelan({ ...s.setelan, ...x });
+  s.setelan = cleanSetelan({ ...s.setelan, ...x, id: { ...s.setelan.id, ...x.id }, global: { ...s.setelan.global, ...x.global } });
   write(s);
   return s.setelan;
 }
@@ -106,45 +113,67 @@ function saveRun(run: AutopilotRun) {
   write(s);
 }
 
+type Antre = { pasar: Pasar; lap: LaporanViral; ide: LaporanViral["ide"][number]; pre: UsageEntry[] };
+
 /**
  * Satu putaran autopilot. `ledger` mencatat langkah sebelum job (riset/prompt/storyboard) di catatan biaya server.
- * Ide-ide diproduksi berurutan; kegagalan satu video tidak menghentikan video berikutnya.
+ * Riset kedua pasar dulu, lalu video dibuat bergantian (Indonesia 1, English 1, Indonesia 2, ...) agar tiap bahasa
+ * tetap dapat video walau laptop render lambat. Kegagalan satu video tidak menghentikan video berikutnya.
  */
 export async function runAutopilot(
   r: Reporter,
   opts: { mode: AiMode; ownerId: string | null; ledger: OnUsage; onJob: (id: string) => void },
 ): Promise<string | void> {
   const set = read().setelan;
-  const run: AutopilotRun = { tanggal: nowWib().tanggal, mulai: new Date().toISOString(), selesai: null, laporan: null, video: [], error: null };
+  const run: AutopilotRun = { tanggal: nowWib().tanggal, mulai: new Date().toISOString(), selesai: null, laporan: [], video: [], error: null };
   saveRun(run);
   let lastId: string | undefined;
   try {
-    r.log(`Autopilot: riset viral untuk ${set.jumlah} video hari ini.`);
-    const risetUsage: UsageEntry[] = [];
-    const lap: LaporanViral = await risetViral(r.log, (u) => (risetUsage.push(u), opts.ledger(u)), opts.mode);
-    run.laporan = lap.id;
-    lap.catatan.forEach((c) => r.log(`Catatan: ${c}`));
-    const pilih = lap.ide.slice(0, set.jumlah);
-    for (const [n, ide] of pilih.entries()) {
-      const v: AutopilotRun["video"][number] = { judul: ide.judul, gaya: ide.gaya, jobId: null, error: null };
+    const perPasar: Antre[][] = [];
+    for (const pasar of ["id", "global"] as Pasar[]) {
+      const n = set[pasar].jumlah;
+      if (!n) continue;
+      r.log(`Autopilot: riset viral ${pasar === "id" ? "Indonesia" : "internasional"} untuk ${n} video.`);
+      const pre: UsageEntry[] = [];
+      try {
+        const lap = await risetViral(pasar, r.log, (u) => (pre.push(u), opts.ledger(u)), opts.mode);
+        run.laporan.push(lap.id);
+        lap.catatan.forEach((c) => r.log(`Catatan: ${c}`));
+        // Biaya riset dihitung di video pertama pasar ini.
+        perPasar.push(lap.ide.slice(0, n).map((ide, i) => ({ pasar, lap, ide, pre: i === 0 ? pre : [] })));
+      } catch (e) {
+        r.log(`Riset ${pasar === "id" ? "Indonesia" : "internasional"} gagal: ${(e as Error).message}`);
+      }
+      saveRun(run);
+    }
+    const antre: Antre[] = [];
+    for (let i = 0; i < Math.max(0, ...perPasar.map((x) => x.length)); i++) for (const list of perPasar) if (list[i]) antre.push(list[i]);
+    if (!antre.length) throw new Error("Riset viral gagal untuk semua pasar.");
+
+    for (const [n, a] of antre.entries()) {
+      const bahasa = bahasaPasar(a.pasar);
+      const v: AutopilotRun["video"][number] = { judul: a.ide.judul, gaya: a.ide.gaya, bahasa, jobId: null, error: null };
       run.video.push(v);
       saveRun(run);
       try {
-        r.log(`Autopilot video ${n + 1}/${pilih.length}: "${ide.judul}" (${ide.gaya}, skor ${ide.skor}).`);
-        const g = gagasanDari(ide);
+        r.log(`Autopilot video ${n + 1}/${antre.length} (${bahasa === "en" ? "English" : "Indonesia"}): "${a.ide.judul}" (${a.ide.gaya}, skor ${a.ide.skor}).`);
+        const g = gagasanDari(a.ide, bahasa);
+        const p = set[a.pasar];
         const cfg = normalizeConfig({
           ...DEFAULT_CONFIG,
           topik: g.topik,
-          judul: ide.judul,
+          judul: a.ide.judul,
           catatan: g.catatan,
-          gaya: ide.gaya,
+          gaya: a.ide.gaya,
+          bahasa,
           durasi: set.durasi,
           rasio: set.rasio,
-          suara: set.suara,
+          suara: p.suara,
           maskot: set.maskot,
-          audiens: set.audiens,
+          audiens: p.audiens,
+          ...(bahasa === "en" ? { gayaNarasi: "Casual, fast, energetic, friendly storytelling" } : {}),
         });
-        const pre: UsageEntry[] = n === 0 ? [...risetUsage] : []; // biaya riset dihitung di video pertama
+        const pre = [...a.pre];
         const track: OnUsage = (u) => (pre.push(u), opts.ledger(u));
         r.log("Menyusun master prompt...");
         const prompt = await makeMasterPrompt(cfg, track, opts.mode);
@@ -155,7 +184,7 @@ export async function runAutopilot(
         const id = await produce(plan, prompt, cfg, r, pre, opts.ownerId, (jobId) => {
           v.jobId = jobId;
           saveRun(run);
-          fs.writeFileSync(path.join(jobDirOf(jobId), "autopilot.json"), JSON.stringify({ laporan: lap.id, ide }, null, 2));
+          fs.writeFileSync(path.join(jobDirOf(jobId), "autopilot.json"), JSON.stringify({ laporan: a.lap.id, pasar: a.pasar, ide: a.ide }, null, 2));
           opts.onJob(jobId);
         }, opts.mode);
         lastId = id;

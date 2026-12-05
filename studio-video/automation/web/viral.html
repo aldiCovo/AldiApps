@@ -16,11 +16,17 @@
   .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: rot .8s linear infinite; }
   @keyframes rot { to { transform: rotate(360deg); } }
 
-  .ap-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 14px; }
+  .ap-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 14px; }
   .ap-grid label { display: block; font-size: 12.5px; color: var(--muted); font-weight: 500; margin-bottom: 5px; }
   .ap-grid input, .ap-grid select { width: 100%; border: 0; border-radius: 12px; padding: 9px 12px; background: rgba(255,255,255,0.8); box-shadow: inset 0 0 0 1px var(--line); font-size: 13.5px; outline: none; }
   .ap-grid input:focus, .ap-grid select:focus { box-shadow: inset 0 0 0 2px var(--accent); }
   .ap-grid .wide { grid-column: span 2; }
+  .ap-grid.three { grid-template-columns: 1fr 1.4fr 1.6fr; }
+  .ap-two { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 14px; }
+  .ap-box { padding: 14px; border-radius: 16px; background: rgba(28,20,70,0.035); }
+  .ap-box h3 { font: 600 14.5px var(--display); margin: 0 0 10px; }
+  .ap-box h3 small { font: 400 12px var(--text); color: var(--muted); margin-left: 4px; }
+  .pill.en { background: #e6f6ee; color: #1f6b47; }
   .ap-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; }
   .ap-state { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; font-size: 13.5px; color: var(--ink-2); margin-bottom: 16px; }
   .dot { width: 9px; height: 9px; border-radius: 50%; background: rgba(28,20,70,0.2); display: inline-block; margin-right: 6px; }
@@ -59,7 +65,8 @@
   .tr .v { color: var(--muted); font-size: 12px; white-space: nowrap; }
   .riset { white-space: pre-wrap; font-size: 13px; color: var(--ink-2); max-height: 420px; overflow: auto; }
   .ring { font-size: 14px; color: var(--ink-2); margin: 0 0 14px; }
-  @media (max-width: 760px) { .ap-grid { grid-template-columns: 1fr 1fr; } .idea { grid-template-columns: 1fr; } }
+  @media (max-width: 1100px) { .ap-two { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) { .ap-grid, .ap-grid.three { grid-template-columns: 1fr 1fr; } .idea { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -79,9 +86,10 @@
     <div class="head">
       <div>
         <h1>Viral &amp; autopilot</h1>
-        <p id="headSub">Apa yang sedang ramai hari ini, ide video darinya, dan produksi otomatis setiap hari.</p>
+        <p id="headSub">Apa yang sedang ramai di Indonesia dan luar negeri, ide video darinya, dan produksi otomatis setiap hari.</p>
       </div>
       <div class="tools">
+        <div class="seg" id="pasar" role="tablist" aria-label="Pasar"><button data-v="id" class="on">🇮🇩 Indonesia</button><button data-v="global">🌍 Internasional (English)</button></div>
         <button class="btn primary" id="cari"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M20 20l-4.2-4.2"/></svg>Cari yang viral sekarang</button>
       </div>
     </div>
@@ -89,17 +97,28 @@
     <div class="err hidden" id="err"></div>
 
     <section class="card" style="margin-bottom:14px">
-      <div class="card-head"><div><h2>Autopilot harian</h2><p class="sub">Setiap hari pada jam ini: riset viral, pilih ide terbaik, lalu video dibuat sampai jadi. Video tidak diposting otomatis: periksa dulu di Studio, lalu tekan Posting.</p></div></div>
+      <div class="card-head"><div><h2>Autopilot harian</h2><p class="sub">Setiap hari pada jam ini: riset viral Indonesia dan internasional, pilih ide terbaik, lalu video dibuat sampai jadi (bergantian Indonesia dan English). Video tidak diposting otomatis: periksa dulu di Studio, lalu tekan Posting.</p></div></div>
       <div class="ap-state" id="apState"></div>
       <div class="ap-grid">
         <div><label>Autopilot</label><div class="seg" id="aktif"><button data-v="1">Aktif</button><button data-v="0">Mati</button></div></div>
         <div><label for="jam">Jam mulai (WIB)</label><input type="time" id="jam" step="60"></div>
-        <div><label for="jumlah">Video per hari</label><select id="jumlah"><option value="1">1 video</option><option value="2">2 video</option><option value="3">3 video</option><option value="4">4 video</option></select></div>
         <div><label for="durasi">Durasi</label><select id="durasi"><option value="30">30 detik</option><option value="45">45 detik</option><option value="60">60 detik</option><option value="90">90 detik</option><option value="120">2 menit</option></select></div>
         <div><label>Rasio</label><div class="seg" id="rasio"><button data-v="9:16">9:16</button><button data-v="16:9">16:9</button></div></div>
-        <div><label for="suara">Suara narator</label><select id="suara"></select></div>
         <div><label for="maskot">Maskot (Diorama 3D)</label><select id="maskot"></select></div>
-        <div><label for="audiens">Target penonton</label><input type="text" id="audiens"></div>
+      </div>
+      <div class="ap-two">
+        <div class="ap-box"><h3>🇮🇩 Video bahasa Indonesia <small>dari tren Indonesia</small></h3>
+          <div class="ap-grid three">
+            <div><label for="idJumlah">Video per hari</label><select id="idJumlah" class="jml"></select></div>
+            <div><label for="idSuara">Suara narator</label><select id="idSuara"></select></div>
+            <div><label for="idAudiens">Target penonton</label><input type="text" id="idAudiens"></div>
+          </div></div>
+        <div class="ap-box"><h3>🌍 Video bahasa Inggris <small>dari tren internasional (AS, Inggris, global)</small></h3>
+          <div class="ap-grid three">
+            <div><label for="globalJumlah">Video per hari</label><select id="globalJumlah" class="jml"></select></div>
+            <div><label for="globalSuara">Suara narator</label><select id="globalSuara"></select></div>
+            <div><label for="globalAudiens">Target penonton</label><input type="text" id="globalAudiens"></div>
+          </div></div>
       </div>
       <div class="ap-row">
         <button class="btn primary" id="simpan">Simpan setelan</button>
@@ -118,11 +137,11 @@
 
     <section class="grid2b">
       <div class="card">
-        <div class="card-head"><div><h2>Google Trends Indonesia</h2><p class="sub">Pencarian yang sedang naik, dengan berita terkait.</p></div></div>
+        <div class="card-head"><div><h2 id="trTitle">Google Trends Indonesia</h2><p class="sub">Pencarian yang sedang naik, dengan berita terkait.</p></div></div>
         <div class="trends" id="trends"><div class="empty">Belum ada data.</div></div>
       </div>
       <div class="card">
-        <div class="card-head"><div><h2>Riset media sosial</h2><p class="sub">Gemini + Google Search: yang viral di TikTok, YouTube, Instagram, dan X.</p></div></div>
+        <div class="card-head"><div><h2>Riset media sosial</h2><p class="sub" id="risetSub">Gemini + Google Search: yang viral di TikTok, YouTube, Instagram, dan X.</p></div></div>
         <div class="riset" id="riset"><div class="empty">Belum ada data.</div></div>
         <div class="src" id="risetSrc" style="font-size:12px;margin-top:10px"></div>
       </div>
@@ -136,7 +155,9 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const safeUrl = (u) => /^https?:\/\//i.test(String(u)) ? esc(u) : "#";
 const fmtWhen = (iso) => new Date(iso).toLocaleString("id-ID", { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }) + " WIB";
 const GAYA = { kartun: "Kartun 2D", diorama: "Diorama 3D" };
-let data = null, aktif = false, rasio = "9:16";
+let data = null, aktif = false, rasio = "9:16", pasar = "id";
+const BAHASA = { id: "id", global: "en" };
+const suaraCocok = (id, b) => id.startsWith("gemini:") || id.startsWith(b === "en" ? "en-" : "id-");
 
 function showErr(m) { const e = $("#err"); e.textContent = m || ""; e.classList.toggle("hidden", !m); if (m) scrollTo({ top: 0, behavior: "smooth" }); }
 async function api(path, body) {
@@ -152,6 +173,7 @@ async function busy(btn, label, fn) {
 }
 function seg(id, v) { document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle("on", b.dataset.v === v)); }
 $("#aktif").onclick = (e) => { const b = e.target.closest("button"); if (b) { aktif = b.dataset.v === "1"; seg("aktif", b.dataset.v); } };
+$("#pasar").onclick = (e) => { const b = e.target.closest("button"); if (b) { pasar = b.dataset.v; seg("pasar", pasar); renderLaporan(data.laporan[pasar]); } };
 $("#rasio").onclick = (e) => { const b = e.target.closest("button"); if (b) { rasio = b.dataset.v; seg("rasio", rasio); } };
 
 /** form=false: hanya status & riwayat (refresh berkala, agar isian yang sedang diedit tidak tertimpa). */
@@ -159,8 +181,12 @@ function renderAutopilot(form = true) {
   const a = data.autopilot, s = a.setelan;
   if (form) {
   aktif = s.aktif; rasio = s.rasio; seg("aktif", aktif ? "1" : "0"); seg("rasio", rasio);
-  $("#jam").value = s.jam; $("#jumlah").value = String(s.jumlah); $("#durasi").value = String(s.durasi); $("#audiens").value = s.audiens;
-  $("#suara").innerHTML = data.suara.map(x => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join(""); $("#suara").value = s.suara;
+  $("#jam").value = s.jam; $("#durasi").value = String(s.durasi);
+  for (const p of ["id", "global"]) {
+    $(`#${p}Jumlah`).innerHTML = [0, 1, 2, 3, 4].map(n => `<option value="${n}">${n ? n + " video" : "Tidak ada"}</option>`).join(""); $(`#${p}Jumlah`).value = String(s[p].jumlah);
+    $(`#${p}Suara`).innerHTML = data.suara.filter(x => suaraCocok(x.id, BAHASA[p])).map(x => `<option value="${esc(x.id)}">${esc(x.label)}</option>`).join(""); $(`#${p}Suara`).value = s[p].suara;
+    $(`#${p}Audiens`).value = s[p].audiens;
+  }
   $("#maskot").innerHTML = data.maskot.map(x => `<option value="${esc(x.id)}">${esc(x.nama)}</option>`).join("") + `<option value="none">Tanpa maskot</option>`; $("#maskot").value = s.maskot;
   }
   const today = new Date(Date.now() + 7 * 3600e3).toISOString().slice(0, 10);
@@ -170,12 +196,20 @@ function renderAutopilot(form = true) {
     <span><span class="dot ${data.gemini ? "on" : "warn"}"></span>Riset Gemini ${data.gemini ? "siap" : "belum disetel (hanya Google Trends)"}</span>
     ${a.berjalan ? `<span><span class="dot on"></span>Ada proses berjalan, lihat log di <a href="/">Studio</a></span>` : ""}`;
   $("#runs").innerHTML = a.riwayat.slice(0, 7).map(r => `<div class="run"><span class="when">${esc(fmtWhen(r.mulai))}${r.selesai ? "" : " · sedang berjalan"}</span>
-    ${r.video.map(v => `<div>${v.jobId ? `<a href="/?job=${encodeURIComponent(v.jobId)}">${esc(v.judul)}</a>` : esc(v.judul)} <span class="pill ${esc(v.gaya)}">${esc(GAYA[v.gaya] || v.gaya)}</span>${v.error ? ` <span class="bad">gagal: ${esc(v.error)}</span>` : ""}</div>`).join("")}
+    ${r.video.map(v => `<div>${v.jobId ? `<a href="/?job=${encodeURIComponent(v.jobId)}">${esc(v.judul)}</a>` : esc(v.judul)} <span class="pill ${esc(v.gaya)}">${esc(GAYA[v.gaya] || v.gaya)}</span><span class="pill ${v.bahasa === "en" ? "en" : ""}">${v.bahasa === "en" ? "English" : "Indonesia"}</span>${v.error ? ` <span class="bad">gagal: ${esc(v.error)}</span>` : ""}</div>`).join("")}
     ${r.error ? `<div class="bad">${esc(r.error)}</div>` : ""}</div>`).join("");
 }
 
 function renderLaporan(l) {
-  if (!l) return;
+  const gl = pasar === "global";
+  $("#trTitle").textContent = gl ? "Google Trends AS & Inggris" : "Google Trends Indonesia";
+  $("#risetSub").textContent = gl ? "Gemini + Google Search: yang viral di dunia (TikTok, YouTube, Instagram, X, Reddit)." : "Gemini + Google Search: yang viral di TikTok, YouTube, Instagram, dan X.";
+  if (!l) {
+    $("#lapWhen").textContent = `Belum ada riset ${gl ? "internasional" : "Indonesia"}. Tekan "Cari yang viral sekarang".`;
+    for (const id of ["ringkasan", "ideas", "catatan"]) $("#" + id).innerHTML = "";
+    $("#trends").innerHTML = $("#riset").innerHTML = `<div class="empty">Belum ada data.</div>`; $("#risetSrc").innerHTML = "";
+    return;
+  }
   $("#lapWhen").textContent = `Riset terakhir: ${fmtWhen(l.at)}. Skor = perkiraan potensi viral (1-100).`;
   $("#ringkasan").textContent = l.ringkasan || "";
   $("#ideas").innerHTML = l.ide.map((d, i) => `<div class="idea">
@@ -199,19 +233,23 @@ function renderLaporan(l) {
 
 /** Isi langkah 1 Studio dengan ide ini (lewat draf yang dibaca halaman Studio), lalu buka Studio. */
 function pakai(d) {
-  const s = data.autopilot.setelan;
-  const config = { topik: `${d.gagasan}\n\nHook pembuka: ${d.hook}`, judul: d.judul, gaya: d.gaya, durasi: s.durasi, rasio: s.rasio, suara: s.suara, maskot: s.maskot, audiens: s.audiens,
-    catatan: `Video tentang tren yang sedang viral (${d.topik}). Pakai HANYA fakta ini, jangan mengarang fakta lain: ${d.fakta.join("; ")}.${d.hashtag?.length ? " Hashtag: " + d.hashtag.join(" ") + "." : ""}` };
+  const s = data.autopilot.setelan, p = s[pasar], en = pasar === "global";
+  const config = { topik: `${d.gagasan}\n\n${en ? "Opening hook" : "Hook pembuka"}: ${d.hook}`, judul: d.judul, gaya: d.gaya, bahasa: BAHASA[pasar], durasi: s.durasi, rasio: s.rasio, suara: p.suara, maskot: s.maskot, audiens: p.audiens,
+    ...(en ? { gayaNarasi: "Casual, fast, energetic, friendly storytelling" } : {}),
+    catatan: en
+      ? `English video about a trend that is viral right now (${d.topik}). Use ONLY these facts, do not invent others: ${d.fakta.join("; ")}.${d.hashtag?.length ? " Hashtags: " + d.hashtag.join(" ") + "." : ""}`
+      : `Video tentang tren yang sedang viral (${d.topik}). Pakai HANYA fakta ini, jangan mengarang fakta lain: ${d.fakta.join("; ")}.${d.hashtag?.length ? " Hashtag: " + d.hashtag.join(" ") + "." : ""}` };
   try { localStorage.setItem("studio.draft", JSON.stringify({ config, prompt: "", plan: null, preUsage: [] })); } catch {}
   location.href = "/";
 }
 
 $("#cari").onclick = (e) => busy(e.currentTarget, "Mencari & menganalisis (1-3 menit)…", async () => {
-  showErr(""); const r = await api("/api/viral", {}); renderLaporan(r.laporan);
+  showErr(""); const p = pasar; const r = await api("/api/viral", { pasar: p }); data.laporan[p] = r.laporan; if (pasar === p) renderLaporan(r.laporan);
 });
 $("#simpan").onclick = (e) => busy(e.currentTarget, "Menyimpan…", async () => {
   showErr("");
-  await api("/api/autopilot", { aktif, jam: $("#jam").value, jumlah: +$("#jumlah").value, durasi: +$("#durasi").value, rasio, suara: $("#suara").value, maskot: $("#maskot").value, audiens: $("#audiens").value });
+  const per = (p) => ({ jumlah: +$(`#${p}Jumlah`).value, suara: $(`#${p}Suara`).value, audiens: $(`#${p}Audiens`).value });
+  await api("/api/autopilot", { aktif, jam: $("#jam").value, durasi: +$("#durasi").value, rasio, maskot: $("#maskot").value, id: per("id"), global: per("global") });
   await load(); $("#saved").textContent = "Tersimpan ✓"; setTimeout(() => $("#saved").textContent = "", 2500);
 });
 $("#jalan").onclick = (e) => busy(e.currentTarget, "Memulai…", async () => {
@@ -221,7 +259,7 @@ $("#jalan").onclick = (e) => busy(e.currentTarget, "Memulai…", async () => {
 
 async function load() {
   data = await api("/api/viral");
-  renderAutopilot(); renderLaporan(data.laporan);
+  renderAutopilot(); renderLaporan(data.laporan[pasar]);
 }
 load().catch(e => showErr(e.message));
 setInterval(() => api("/api/viral").then(d => { data = d; renderAutopilot(false); }).catch(() => {}), 30000);

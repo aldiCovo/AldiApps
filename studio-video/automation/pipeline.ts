@@ -209,6 +209,7 @@ export async function produce(
     music: tracks.length ? `music/${tracks[Math.floor(Math.random() * tracks.length)]}` : null,
     sfx: true,
     ...(engine === "blender" ? { engine, maskot: cfg.maskot, font: cfg.font } : {}),
+    ...(cfg.bahasa === "en" ? { lang: "en" as const } : {}),
     ...(cfg.gaya === "diorama" ? { style: "diorama" as const, kicker: plan.kicker || undefined, title: plan.judulPendek || plan.judul } : {}),
     scenes: timed,
   };
@@ -418,6 +419,7 @@ export type JobSummary = {
   uploads: Record<string, string>;
   biaya: { usd: number; tokens: number; partial: boolean } | null; // null = video lama tanpa catatan biaya
   autopilot: boolean; // dibuat otomatis oleh autopilot harian
+  bahasa: "id" | "en";
 };
 
 /** Untuk dasbor Video & upload: ringkasan job ditambah durasi dan riwayat upload. */
@@ -461,6 +463,7 @@ export function listJobs(canSee: (ownerId: string | null) => boolean = () => tru
         uploads: readJson<Record<string, string>>(path.join(dir, "uploads.json"), {}),
         biaya: biayaOf(dir),
         autopilot: fs.existsSync(path.join(dir, "autopilot.json")),
+        bahasa: cfg.bahasa === "en" ? "en" : "id",
       };
     });
 }

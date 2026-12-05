@@ -1,9 +1,11 @@
 // Riset viral: apa yang sedang ramai hari ini -> ide video untuk Studio (mirip analisis vidIQ).
-// Sumber: Google Trends harian Indonesia (RSS, gratis) + Gemini dengan Google Search (GEMINI_API_KEY).
+// Dua pasar: Indonesia (video bahasa Indonesia) dan internasional (video bahasa Inggris).
+// Sumber: Google Trends harian (RSS, gratis) + Gemini dengan Google Search (GEMINI_API_KEY).
 // Claude lalu memilih 5 tren dan menulis ide video (gaya kartun atau diorama) dengan fakta dari riset.
 import fs from "node:fs";
 import path from "node:path";
-import { analyzeViral, type AiMode, type IdeViral } from "./claude";
+import { analyzeViral, type AiMode, type IdeViral, type Pasar } from "./claude";
+import type { Bahasa } from "./config";
 import { env } from "./env";
 import { geminiReady } from "./tts";
 import { DATA_DIR } from "./users";
@@ -12,8 +14,15 @@ import type { OnUsage } from "./usage";
 export type Berita = { judul: string; url: string; sumber: string };
 export type Tren = { judul: string; trafik: string; berita: Berita[] };
 export type Sumber = { judul: string; url: string };
+export type { Pasar };
+export const PASAR: Pasar[] = ["id", "global"];
+export const bahasaPasar = (p: Pasar): Bahasa => (p === "global" ? "en" : "id");
+/** Negara Google Trends per pasar (bisa diganti lewat env, mis. VIRAL_GEO_GLOBAL=US,GB). */
+const geoOf = (p: Pasar) => (p === "global" ? env("VIRAL_GEO_GLOBAL", "US,GB") : env("VIRAL_GEO", "ID")).split(",").map((g) => g.trim()).filter(Boolean);
+
 export type LaporanViral = {
   id: string;
+  pasar: Pasar;
   at: string; // ISO
   tren: Tren[];
   riset: { teks: string; sumber: Sumber[] } | null; // null = Gemini tidak dipakai/gagal
@@ -34,8 +43,8 @@ const decode = (s: string) =>
     .trim();
 const tag = (xml: string, name: string) => decode(new RegExp(`<${name}>([\\s\\S]*?)</${name}>`).exec(xml)?.[1] ?? "");
 
-/** Pencarian yang sedang naik di Google (Indonesia), dari RSS Google Trends. */
-export async function googleTrends(geo = env("VIRAL_GEO", "ID")): Promise<Tren[]> {
+/** Pencarian yang sedang naik di Google untuk satu negara, dari RSS Google Trends. */
+export async function googleTrends(geo = "ID"): Promise<Tren[]> {
   const res = await fetch(`https://trends.google.com/trending/rss?geo=${encodeURIComponent(geo)}`, {
     headers: { "User-Agent": "Mozilla/5.0 (compatible; StudioVideo/1.0)" },
     signal: AbortSignal.timeout(20_000),
@@ -61,16 +70,21 @@ type GeminiAnswer = {
 };
 
 /** Gemini + Google Search: apa yang viral di media sosial Indonesia 48 jam terakhir, kenapa, dan faktanya. */
-export async function geminiRiset(tren: Tren[]): Promise<{ teks: string; sumber: Sumber[] }> {
+export async function geminiRiset(tren: Tren[], pasar: Pasar): Promise<{ teks: string; sumber: Sumber[] }> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("GEMINI_API_KEY kosong");
   const model = env("GEMINI_RISET_MODEL", "gemini-2.5-flash");
   const today = new Date().toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" });
+  const hint = tren.map((t) => t.judul).join(", ") || "(none)";
   const prompt =
-    `Hari ini ${today}. Cari di Google apa saja yang sedang VIRAL di Indonesia dalam 48 jam terakhir, terutama di TikTok, YouTube, Instagram, dan X, ` +
-    `ditambah tren global yang ramai dibicarakan orang Indonesia. Sebutkan 10-12 topik. Untuk tiap topik tulis: apa yang terjadi, kenapa ramai, ` +
-    `dan 2-4 fakta kunci dengan angka/tanggal yang bisa dicek. Jangan menebak; tulis "belum jelas" bila tidak pasti.\n\n` +
-    `Sebagai petunjuk, ini pencarian yang sedang naik di Google Trends Indonesia: ${tren.map((t) => t.judul).join(", ") || "(tidak ada)"}.`;
+    pasar === "global"
+      ? `Today is ${new Date().toDateString()}. Search Google for what is going VIRAL worldwide in the last 48 hours, especially on TikTok, YouTube, Instagram, X, and Reddit ` +
+        `(US, UK, and global internet culture). List 10-12 topics. For each: what happened, why people are talking about it, and 2-4 key facts with numbers/dates ` +
+        `that can be checked. Do not guess; write "unclear" when unsure. Answer in English.\n\nHint, rising Google searches in the US/UK now: ${hint}.`
+      : `Hari ini ${today}. Cari di Google apa saja yang sedang VIRAL di Indonesia dalam 48 jam terakhir, terutama di TikTok, YouTube, Instagram, dan X, ` +
+        `ditambah tren global yang ramai dibicarakan orang Indonesia. Sebutkan 10-12 topik. Untuk tiap topik tulis: apa yang terjadi, kenapa ramai, ` +
+        `dan 2-4 fakta kunci dengan angka/tanggal yang bisa dicek. Jangan menebak; tulis "belum jelas" bila tidak pasti.\n\n` +
+        `Sebagai petunjuk, ini pencarian yang sedang naik di Google Trends Indonesia: ${hint}.`;
   let last = "";
   for (let attempt = 0; attempt < 3; attempt++) {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -99,48 +113,54 @@ export async function geminiRiset(tren: Tren[]): Promise<{ teks: string; sumber:
 }
 
 /** Bahan riset untuk Claude, dalam teks biasa. */
-function bahanRiset(tren: Tren[], riset: LaporanViral["riset"]): string {
+function bahanRiset(tren: Tren[], riset: LaporanViral["riset"], pasar: Pasar): string {
   const a = tren.length
     ? tren
         .map((t, i) => `${i + 1}. ${t.judul} (${t.trafik || "?"} pencarian)\n${t.berita.map((b) => `   - ${b.judul} [${b.sumber}] ${b.url}`).join("\n")}`)
         .join("\n")
     : "(tidak tersedia)";
   const b = riset ? `${riset.teks}\n\nSumber:\n${riset.sumber.map((s) => `- ${s.judul}: ${s.url}`).join("\n")}` : "(tidak tersedia)";
-  return `BAHAN 1: GOOGLE TRENDS INDONESIA (pencarian yang sedang naik, dengan judul berita terkait)\n${a}\n\nBAHAN 2: RISET MEDIA SOSIAL (Gemini + Google Search)\n${b}`;
+  return `BAHAN 1: GOOGLE TRENDS ${pasar === "global" ? "AMERIKA & INGGRIS" : "INDONESIA"} (pencarian yang sedang naik, dengan judul berita terkait)\n${a}\n\nBAHAN 2: RISET MEDIA SOSIAL (Gemini + Google Search)\n${b}`;
 }
 
 const stamp = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 19).replace(/[-:T]/g, "").replace(/^(\d{8})/, "$1-");
 
-/** Jalankan riset lengkap dan simpan laporannya. */
-export async function risetViral(log: (m: string) => void, onUsage?: OnUsage, mode?: AiMode): Promise<LaporanViral> {
+const PASAR_NAMA: Record<Pasar, string> = { id: "Indonesia", global: "internasional" };
+
+/** Jalankan riset lengkap untuk satu pasar dan simpan laporannya. */
+export async function risetViral(pasar: Pasar, log: (m: string) => void, onUsage?: OnUsage, mode?: AiMode): Promise<LaporanViral> {
   const catatan: string[] = [];
-  log("Mengambil tren Google Indonesia...");
-  const tren = await googleTrends().catch((e: Error) => {
-    catatan.push(`Google Trends gagal: ${e.message}`);
-    return [] as Tren[];
-  });
+  log(`Mengambil tren Google (${PASAR_NAMA[pasar]})...`);
+  const tren: Tren[] = [];
+  for (const geo of geoOf(pasar)) {
+    const list = await googleTrends(geo).catch((e: Error) => {
+      catatan.push(`Google Trends ${geo} gagal: ${e.message}`);
+      return [] as Tren[];
+    });
+    for (const t of list) if (!tren.some((x) => x.judul.toLowerCase() === t.judul.toLowerCase())) tren.push(t);
+  }
   let riset: LaporanViral["riset"] = null;
   if (geminiReady()) {
-    log("Gemini mencari yang viral di media sosial (Google Search)...");
-    riset = await geminiRiset(tren).catch((e: Error) => {
+    log(`Gemini mencari yang viral di media sosial (${PASAR_NAMA[pasar]})...`);
+    riset = await geminiRiset(tren, pasar).catch((e: Error) => {
       catatan.push(`Riset Gemini gagal: ${e.message}`);
       return null;
     });
   } else catatan.push("Riset Gemini dilewati (GEMINI_API_KEY belum disetel).");
   if (!tren.length && !riset) throw new Error(`Tidak ada sumber tren yang berhasil. ${catatan.join(" ")}`);
-  log("Claude menganalisis tren dan menyusun 5 ide video...");
-  const ide = await analyzeViral(bahanRiset(tren, riset), onUsage, mode);
-  const lap: LaporanViral = { id: stamp(), at: new Date().toISOString(), tren, riset, catatan, ...ide };
+  log(`Claude menganalisis tren ${PASAR_NAMA[pasar]} dan menyusun 5 ide video...`);
+  const ide = await analyzeViral(bahanRiset(tren.slice(0, 30), riset, pasar), pasar, onUsage, mode);
+  const lap: LaporanViral = { id: `${stamp()}-${pasar}`, pasar, at: new Date().toISOString(), tren: tren.slice(0, 30), riset, catatan, ...ide };
   fs.mkdirSync(DIR, { recursive: true });
   fs.writeFileSync(path.join(DIR, `${lap.id}.json`), JSON.stringify(lap, null, 2));
-  const files = fs.readdirSync(DIR).filter((f) => f.endsWith(".json")).sort();
+  const files = fs.readdirSync(DIR).filter((f) => f.endsWith(`-${pasar}.json`)).sort();
   for (const f of files.slice(0, Math.max(0, files.length - SIMPAN))) fs.rmSync(path.join(DIR, f), { force: true });
   return lap;
 }
 
-export function latestLaporan(): LaporanViral | null {
+export function latestLaporan(pasar: Pasar): LaporanViral | null {
   if (!fs.existsSync(DIR)) return null;
-  const f = fs.readdirSync(DIR).filter((x) => x.endsWith(".json")).sort().pop();
+  const f = fs.readdirSync(DIR).filter((x) => x.endsWith(`-${pasar}.json`)).sort().pop();
   if (!f) return null;
   try {
     return JSON.parse(fs.readFileSync(path.join(DIR, f), "utf8")) as LaporanViral;
@@ -150,7 +170,14 @@ export function latestLaporan(): LaporanViral | null {
 }
 
 /** Gagasan untuk Studio dari satu ide, dengan fakta riset agar naskah tidak mengarang. */
-export function gagasanDari(ide: IdeViral["ide"][number]): { topik: string; catatan: string } {
+export function gagasanDari(ide: IdeViral["ide"][number], bahasa: Bahasa = "id"): { topik: string; catatan: string } {
+  if (bahasa === "en")
+    return {
+      topik: `${ide.gagasan}\n\nOpening hook: ${ide.hook}`,
+      catatan:
+        `English video about a trend that is viral right now (${ide.topik}). Use ONLY these facts, do not invent others: ${ide.fakta.join("; ")}.` +
+        (ide.hashtag.length ? ` Hashtags: ${ide.hashtag.join(" ")}.` : ""),
+    };
   return {
     topik: `${ide.gagasan}\n\nHook pembuka: ${ide.hook}`,
     catatan:

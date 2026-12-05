@@ -6,7 +6,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { apiKeyReady, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
-import { DEFAULT_CONFIG, FONTS, GAYA_LABEL, MASKOT, normalizeConfig, SFX, SUARA } from "./config";
+import { BAHASA_LABEL, DEFAULT_CONFIG, FONTS, GAYA_LABEL, MASKOT, normalizeConfig, SFX, SUARA } from "./config";
 import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
 import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, uploadJob, type Reporter, type Stage } from "./pipeline";
@@ -19,6 +19,7 @@ import { viaAccess } from "./access";
 import { posterFor } from "./poster";
 import { autopilotState, claimToday, runAutopilot, saveSetelan } from "./autopilot";
 import { latestLaporan, risetViral } from "./viral";
+import type { Pasar } from "./claude";
 import { appendChunk, checkWorkerAuth, claimNext, complete, fail, isNeededFile, reportProgress, workerStatus } from "./queue";
 
 const PORT = Number(process.env.STUDIO_PORT ?? 4321);
@@ -472,6 +473,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       tiktokKeys: tiktokKeys(),
       defaults: DEFAULT_CONFIG,
       gaya: GAYA_LABEL,
+      bahasa: BAHASA_LABEL,
       suara: SUARA.filter((s) => !s.gemini || geminiReady()),
       maskot: MASKOT.map(({ id, nama, ket }) => ({ id, nama, ket })),
       fonts: FONTS,
@@ -493,7 +495,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     if (m === "GET" && p === "/api/viral") {
       const st = autopilotState();
       return json(res, 200, {
-        laporan: latestLaporan(),
+        laporan: { id: latestLaporan("id"), global: latestLaporan("global") },
         autopilot: { ...st, berjalan: busy(me.openId) },
         gemini: geminiReady(),
         render: { online: workerStatus().online },
@@ -502,9 +504,10 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       });
     }
     if (m === "POST" && p === "/api/viral") {
+      const pasar: Pasar = (await readBody(req)).pasar === "global" ? "global" : "id";
       return jsonKeepAlive(res, async () => {
         const usage: UsageEntry[] = [];
-        const laporan = await risetViral(() => {}, ledger(usage), mode);
+        const laporan = await risetViral(pasar, () => {}, ledger(usage), mode);
         return { laporan, usage };
       });
     }

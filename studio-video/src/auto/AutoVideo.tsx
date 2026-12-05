@@ -13,6 +13,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
+import { LocaleCtx } from "./kit";
 import type { JobData, JobScene, SceneComponent, SceneWord } from "./types";
 
 const CAPTION_ACCENT = "#ffd23f";
@@ -203,8 +204,9 @@ const SceneSfx: React.FC<{ scene: JobScene }> = ({ scene }) => (
 
 // ---------- angka besar beranimasi (gaya Blender) ----------
 
-/** "384.000 KM" -> bagian angka + teks sebelum/sesudah. Format Indonesia: titik ribuan, koma desimal. */
-const parseAngka = (teks: string) => {
+/** "384.000 KM" -> bagian angka + teks sebelum/sesudah. Indonesia: titik ribuan, koma desimal; English: kebalikannya. */
+const parseAngka = (teks: string, en = false) => {
+  if (en) teks = teks.replace(/\d[\d.,]*\d/g, (x) => x.replace(/[.,]/g, (c) => (c === "," ? "." : ",")));
   const m = teks.match(/\d[\d.,]*\d|\d/);
   if (!m || m.index === undefined) return null;
   const raw = m[0];
@@ -229,22 +231,23 @@ const BigNumber: React.FC<{ teks: string; at: number; until: number }> = ({ teks
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   const font = useContext(FontCtx) ?? '"Segoe UI", Arial, sans-serif';
+  const locale = useContext(LocaleCtx);
   const f = frame - at;
   if (f < 0 || frame >= until) return null;
   const landscape = width > height;
   const k = landscape ? width / 1920 : width / 1080;
-  const n = parseAngka(teks);
+  const n = parseAngka(teks, locale.startsWith("en"));
   const enter = spring({ frame: f, fps, config: { damping: 14, stiffness: 140 } });
   const out = interpolate(frame, [until - 8, until], [1, 0], { extrapolateLeft: "clamp", extrapolateRight: "clamp" });
   const count = interpolate(f, [0, 34], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
   const num = n
-    ? (n.value * count).toLocaleString("id-ID", { minimumFractionDigits: n.dec, maximumFractionDigits: n.dec, useGrouping: n.group })
+    ? (n.value * count).toLocaleString(locale, { minimumFractionDigits: n.dec, maximumFractionDigits: n.dec, useGrouping: n.group })
     : teks;
   const kicker = n && /\p{L}/u.test(n.before) ? n.before : "";
   const prefix = n && !kicker ? n.before : "";
   const unit = n ? n.after : "";
   // Ukuran mengikuti panjang teks akhir (bukan angka yang sedang berhitung) agar stabil dan selalu muat di layar.
-  const full = n ? n.value.toLocaleString("id-ID", { minimumFractionDigits: n.dec, maximumFractionDigits: n.dec, useGrouping: n.group }) : teks;
+  const full = n ? n.value.toLocaleString(locale, { minimumFractionDigits: n.dec, maximumFractionDigits: n.dec, useGrouping: n.group }) : teks;
   const units = (prefix + full).length * 0.64 + (unit ? unit.length * 0.3 + 0.3 : 0);
   const size = Math.min((landscape ? 170 : 190) * k, (width * (landscape ? 0.6 : 0.84)) / Math.max(1, units));
   return (
@@ -308,11 +311,12 @@ const rise = (frame: number, fps: number, delay: number) => {
 const StepText: React.FC<{ scene: JobScene; steps: number }> = ({ scene, steps }) => {
   const frame = useCurrentFrame();
   const UI_FONT = useContext(FontCtx) ?? fontStack("poppins")!;
+  const en = useContext(LocaleCtx).startsWith("en");
   const { fps, width, height } = useVideoConfig();
   const landscape = width > height;
   const k = landscape ? width / 1920 : width / 1080;
   if (!scene.tahap && !scene.ket) return null;
-  const label = scene.nomor ? `TAHAP ${String(scene.nomor).padStart(2, "0")} / ${String(steps).padStart(2, "0")}` : null;
+  const label = scene.nomor ? `${en ? "STEP" : "TAHAP"} ${String(scene.nomor).padStart(2, "0")} / ${String(steps).padStart(2, "0")}` : null;
   return (
     <div
       style={{
@@ -423,9 +427,11 @@ export const AutoVideo: React.FC<{ job: JobData; scenes: SceneComponent[] }> = (
   const font = job.style === "diorama" ? job.font ?? "poppins" : job.font;
   useFont(font);
   return (
-    <FontCtx.Provider value={fontStack(font)}>
-      {job.style === "diorama" ? <DioramaVideo job={job} scenes={scenes} /> : <StandardVideo job={job} scenes={scenes} />}
-    </FontCtx.Provider>
+    <LocaleCtx.Provider value={job.lang === "en" ? "en-US" : "id-ID"}>
+      <FontCtx.Provider value={fontStack(font)}>
+        {job.style === "diorama" ? <DioramaVideo job={job} scenes={scenes} /> : <StandardVideo job={job} scenes={scenes} />}
+      </FontCtx.Provider>
+    </LocaleCtx.Provider>
   );
 };
 

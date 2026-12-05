@@ -25,7 +25,7 @@ export type LaporanViral = {
   pasar: Pasar;
   at: string; // ISO
   tren: Tren[];
-  riset: { teks: string; sumber: Sumber[] } | null; // null = Gemini tidak dipakai/gagal
+  riset: { teks: string; sumber: Sumber[]; via?: "gemini" | "claude" } | null; // null = riset media sosial gagal
   catatan: string[]; // peringatan sumber yang gagal
 } & IdeViral;
 
@@ -157,7 +157,7 @@ export async function risetViral(pasar: Pasar, log: (m: string) => void, onUsage
   let riset: LaporanViral["riset"] = null;
   if (geminiReady() && env("VIRAL_GEMINI", "1") !== "0") {
     log(`Gemini mencari yang viral di media sosial (${PASAR_NAMA[pasar]})...`);
-    riset = await geminiRiset(tren, pasar).catch((e: Error) => {
+    riset = await geminiRiset(tren, pasar).then((r) => ({ ...r, via: "gemini" as const })).catch((e: Error) => {
       log(`Gemini tidak bisa dipakai (${e.message.split("\n")[0].slice(0, 160)}), beralih ke Claude.`);
       return null;
     });
@@ -169,7 +169,7 @@ export async function risetViral(pasar: Pasar, log: (m: string) => void, onUsage
       onUsage,
       mode,
     )
-      .then((teks) => ({ teks, sumber: [...new Set(teks.match(/https?:\/\/[^\s)\]>"']+/g) ?? [])].slice(0, 20).map((url) => ({ judul: new URL(url).hostname.replace(/^www\./, ""), url })) }))
+      .then((teks) => ({ teks, via: "claude" as const, sumber: [...new Set(teks.match(/https?:\/\/[^\s)\]>"']+/g) ?? [])].slice(0, 20).map((url) => ({ judul: new URL(url).hostname.replace(/^www\./, ""), url })) }))
       .catch((e: Error) => {
         catatan.push(`Riset media sosial gagal: ${e.message.slice(0, 200)}`);
         return null;

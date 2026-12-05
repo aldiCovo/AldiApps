@@ -4,7 +4,7 @@
 // Claude lalu memilih 5 tren dan menulis ide video (gaya kartun atau diorama) dengan fakta dari riset.
 import fs from "node:fs";
 import path from "node:path";
-import { analyzeViral, type AiMode, type IdeViral, type Pasar } from "./claude";
+import { analyzeViral, webResearch, type AiMode, type IdeViral, type Pasar } from "./claude";
 import type { Bahasa } from "./config";
 import { env } from "./env";
 import { geminiReady } from "./tts";
@@ -69,11 +69,8 @@ type GeminiAnswer = {
   }[];
 };
 
-/** Gemini + Google Search: apa yang viral di media sosial Indonesia 48 jam terakhir, kenapa, dan faktanya. */
-export async function geminiRiset(tren: Tren[], pasar: Pasar): Promise<{ teks: string; sumber: Sumber[] }> {
-  const key = process.env.GEMINI_API_KEY;
-  if (!key) throw new Error("GEMINI_API_KEY kosong");
-  const model = env("GEMINI_RISET_MODEL", "gemini-2.5-flash");
+/** Pertanyaan riset media sosial untuk satu pasar (dipakai Gemini maupun Claude). */
+function risetPrompt(tren: Tren[], pasar: Pasar): string {
   const today = new Date().toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" });
   const hint = tren.map((t) => t.judul).join(", ") || "(none)";
   const prompt =
@@ -85,6 +82,15 @@ export async function geminiRiset(tren: Tren[], pasar: Pasar): Promise<{ teks: s
         `ditambah tren global yang ramai dibicarakan orang Indonesia. Sebutkan 10-12 topik. Untuk tiap topik tulis: apa yang terjadi, kenapa ramai, ` +
         `dan 2-4 fakta kunci dengan angka/tanggal yang bisa dicek. Jangan menebak; tulis "belum jelas" bila tidak pasti.\n\n` +
         `Sebagai petunjuk, ini pencarian yang sedang naik di Google Trends Indonesia: ${hint}.`;
+  return prompt;
+}
+
+/** Gemini + Google Search: apa yang viral di media sosial 48 jam terakhir, kenapa, dan faktanya. */
+export async function geminiRiset(tren: Tren[], pasar: Pasar): Promise<{ teks: string; sumber: Sumber[] }> {
+  const key = process.env.GEMINI_API_KEY;
+  if (!key) throw new Error("GEMINI_API_KEY kosong");
+  const model = env("GEMINI_RISET_MODEL", "gemini-flash-latest");
+  const prompt = risetPrompt(tren, pasar);
   let last = "";
   for (let attempt = 0; attempt < 3; attempt++) {
     const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
@@ -105,8 +111,16 @@ export async function geminiRiset(tren: Tren[], pasar: Pasar): Promise<{ teks: s
         .slice(0, 20);
       return { teks, sumber };
     }
-    last = `${res.status} ${(await res.text()).slice(0, 200)}`;
+    const body = await res.text();
+    let msg = body.slice(0, 200);
+    try {
+      msg = (JSON.parse(body) as { error?: { message?: string } }).error?.message?.slice(0, 200) ?? msg;
+    } catch {
+      /* bukan JSON */
+    }
+    last = `${res.status} ${msg}`;
     if (res.status !== 429 && res.status < 500) break;
+    if (/quota/i.test(last)) break; // kuota habis/tidak ada (mis. Google Search di paket gratis): tidak perlu diulang
     await new Promise((r) => setTimeout(r, 4000 * (attempt + 1)));
   }
   throw new Error(`Gemini: ${last}`);
@@ -139,14 +153,28 @@ export async function risetViral(pasar: Pasar, log: (m: string) => void, onUsage
     });
     for (const t of list) if (!tren.some((x) => x.judul.toLowerCase() === t.judul.toLowerCase())) tren.push(t);
   }
+  // Riset media sosial: Gemini + Google Search bila kuotanya ada, selain itu Claude + WebSearch (langganan).
   let riset: LaporanViral["riset"] = null;
-  if (geminiReady()) {
+  if (geminiReady() && env("VIRAL_GEMINI", "1") !== "0") {
     log(`Gemini mencari yang viral di media sosial (${PASAR_NAMA[pasar]})...`);
     riset = await geminiRiset(tren, pasar).catch((e: Error) => {
-      catatan.push(`Riset Gemini gagal: ${e.message}`);
+      log(`Gemini tidak bisa dipakai (${e.message.split("\n")[0].slice(0, 160)}), beralih ke Claude.`);
       return null;
     });
-  } else catatan.push("Riset Gemini dilewati (GEMINI_API_KEY belum disetel).");
+  }
+  if (!riset) {
+    log(`Claude mencari di web yang viral di media sosial (${PASAR_NAMA[pasar]})...`);
+    riset = await webResearch(
+      `${risetPrompt(tren, pasar)}\n\nUse web search (several searches). At the end list the source URLs you used, one per line, starting with "- ".`,
+      onUsage,
+      mode,
+    )
+      .then((teks) => ({ teks, sumber: [...new Set(teks.match(/https?:\/\/[^\s)\]>"']+/g) ?? [])].slice(0, 20).map((url) => ({ judul: new URL(url).hostname.replace(/^www\./, ""), url })) }))
+      .catch((e: Error) => {
+        catatan.push(`Riset media sosial gagal: ${e.message.slice(0, 200)}`);
+        return null;
+      });
+  }
   if (!tren.length && !riset) throw new Error(`Tidak ada sumber tren yang berhasil. ${catatan.join(" ")}`);
   log(`Claude menganalisis tren ${PASAR_NAMA[pasar]} dan menyusun 5 ide video...`);
   const ide = await analyzeViral(bahanRiset(tren.slice(0, 30), riset, pasar), pasar, onUsage, mode);

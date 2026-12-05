@@ -398,7 +398,10 @@ export const Marker: React.FC<{ text: string; delay?: number; duration?: number;
   );
 };
 
-/** Angka berjalan, format Indonesia (2.749). */
+/** Locale angka video ("id-ID" = 2.749, "en-US" = 2,749); diisi AutoVideo dari bahasa job. */
+export const LocaleCtx = createContext<string>("id-ID");
+
+/** Angka berjalan, format sesuai bahasa video (Indonesia 2.749, English 2,749). */
 export const Counter: React.FC<{
   to: number;
   from?: number;
@@ -415,7 +418,8 @@ export const Counter: React.FC<{
   const t = useTheme();
   const p = useProgress(delay, duration);
   const v = from + (to - from) * p;
-  const txt = v.toLocaleString("id-ID", { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+  const locale = useContext(LocaleCtx);
+  const txt = v.toLocaleString(locale, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
   return (
     <span
       style={{

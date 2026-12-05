@@ -31,6 +31,7 @@ export type JobData = {
   kicker?: string; // gaya diorama: label kecil di atas judul (mis. "PROSES TERBENTUKNYA")
   title?: string; // gaya diorama: judul pendek kiri atas (mis. "Air Pegunungan")
   font?: string; // gaya Blender: huruf teks layar & subtitle (poppins | inter | montserrat | manrope)
+  lang?: "id" | "en"; // bahasa video; kosong = "id" (format angka & label tahap)
   scenes: JobScene[];
 };
 

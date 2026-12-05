@@ -4,7 +4,7 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { SceneWord } from "../src/auto/types";
-import { DEFAULT_CONFIG, engineOf, FONTS, GAYA_LABEL, maskotOf, maxWords, SFX, SFX_IDS, sceneRange, size, SUARA, type VideoConfig } from "./config";
+import { BAHASA_LABEL, DEFAULT_CONFIG, engineOf, FONTS, GAYA_LABEL, maskotOf, maxWords, SFX, SFX_IDS, sceneRange, size, SUARA, type VideoConfig } from "./config";
 import { env, ROOT } from "./env";
 import { priceUsd, type Langkah, type OnUsage, type UsageEntry } from "./usage";
 
@@ -102,6 +102,22 @@ function runClaudeCli(args: string[], prompt: string): Promise<CliResult> {
   });
 }
 
+// ---------- Bahasa video ----------
+
+/** Prompt sistem ditulis untuk video Indonesia; video berbahasa Inggris mendapat aturan tambahan ini. */
+const bahasaRule = (cfg: VideoConfig) =>
+  cfg.bahasa === "en"
+    ? `\n\nBAHASA VIDEO: INGGRIS (penonton internasional)
+- Tulis SEMUA narasi, judul, deskripsi, caption, tags/hashtag, kicker, judulPendek, tahap, ket, angka, dan setiap teks layar di arahan visual dalam bahasa Inggris Amerika yang natural dan lisan, walaupun instruksi atau deskripsi field menyebut bahasa Indonesia.
+- Angka berformat Inggris (384,000 dan 2.5). Narasi untuk TTS: angka dengan digit, persen ditulis "percent".
+- Kata lisan alami bahasa Inggris ("so", "turns out", "imagine", "guess what") tanpa berlebihan. Ajakan penutup: follow/comment dalam bahasa Inggris.`
+    : "";
+/** Untuk prompt penulis kode (berbahasa Inggris). */
+const langCode = (cfg: VideoConfig) =>
+  cfg.bahasa === "en"
+    ? "\n\nLANGUAGE: this video is in ENGLISH. Every on-screen text you write (headlines, labels, cards, chips, 3D titles) must be in English, and numbers use English formatting (384,000; 2.5)."
+    : "";
+
 // ---------- 0. Gagasan -> Master Prompt ----------
 
 const MASTER_SYSTEM = `Kamu adalah prompt engineer dan produser video animasi. Ubah gagasan mentah pengguna menjadi MASTER PROMPT yang jelas, lengkap, dan siap dipakai AI lain untuk menulis storyboard video animasi berbahasa Indonesia.
@@ -119,9 +135,9 @@ Jika gagasan ambigu, pilih tafsiran paling menarik dan masuk akal; jangan bertan
 
 export async function makeMasterPrompt(cfg: VideoConfig, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<string> {
   const { width, height } = size(cfg.rasio);
-  const input = `GAGASAN:\n${cfg.topik}\n\nKONFIGURASI:\n- Judul: ${cfg.judul ?? "(buatkan)"}\n- Durasi target: ${cfg.durasi} detik (maks ${maxWords(cfg.durasi)} kata narasi)\n- Rasio: ${cfg.rasio} (${width}x${height}, 30 fps, MP4 H.264 + AAC)\n- Gaya animasi: ${GAYA_LABEL[cfg.gaya]}\n- Target penonton: ${cfg.audiens}\n- Gaya narasi: ${cfg.gayaNarasi}\n- Suara: ${SUARA.find((s) => s.id === cfg.suara)?.label ?? cfg.suara}\n${cfg.catatan ? `- Catatan tambahan: ${cfg.catatan}\n` : ""}`;
+  const input = `GAGASAN:\n${cfg.topik}\n\nKONFIGURASI:\n- Judul: ${cfg.judul ?? "(buatkan)"}\n- Durasi target: ${cfg.durasi} detik (maks ${maxWords(cfg.durasi)} kata narasi)\n- Rasio: ${cfg.rasio} (${width}x${height}, 30 fps, MP4 H.264 + AAC)\n- Gaya animasi: ${GAYA_LABEL[cfg.gaya]}\n- Target penonton: ${cfg.audiens}\n- Gaya narasi: ${cfg.gayaNarasi}\n- Suara: ${SUARA.find((s) => s.id === cfg.suara)?.label ?? cfg.suara}\n- Bahasa video: ${BAHASA_LABEL[cfg.bahasa]}\n${cfg.catatan ? `- Catatan tambahan: ${cfg.catatan}\n` : ""}`;
   if (mode === "langganan") {
-    const res = await runClaudeCli(["--effort", "low", "--no-session-persistence", "--system-prompt", MASTER_SYSTEM], input);
+    const res = await runClaudeCli(["--effort", "low", "--no-session-persistence", "--system-prompt", MASTER_SYSTEM + bahasaRule(cfg)], input);
     onUsage?.(cliEntry(res, "prompt", false));
     return String(res.result ?? "").trim();
   }
@@ -129,7 +145,7 @@ export async function makeMasterPrompt(cfg: VideoConfig, onUsage?: OnUsage, mode
     model: MODEL,
     max_tokens: 8000,
     output_config: { effort: "low" },
-    system: MASTER_SYSTEM,
+    system: MASTER_SYSTEM + bahasaRule(cfg),
     messages: [{ role: "user", content: input }],
   });
   onUsage?.(apiEntry(res.usage, res.model, "prompt"));
@@ -249,7 +265,7 @@ function planSystemFull(cfg: VideoConfig): string {
     planSystem(cfg) + "\n" + (cfg.gaya === "3d" || cfg.gaya === "diorama" ? PLAN_RULES.split("\n\nVISUAL")[0] : PLAN_RULES) + kartun + tiga + diorama.replace(
       "\n- Robo (maskot robot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.",
       mk ? `\n- ${mk.nama} (maskot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.` : "",
-    ).replace(", dan aksi Robo.", mk ? `, dan aksi ${mk.nama}.` : ".") + sinematik + pemandu;
+    ).replace(", dan aksi Robo.", mk ? `, dan aksi ${mk.nama}.` : ".") + sinematik + pemandu + bahasaRule(cfg);
   return PLAN_SYSTEM;
 }
 
@@ -302,6 +318,7 @@ function capabilities(cfg: VideoConfig): string {
   const sc = sceneRange(cfg.durasi, cfg.gaya);
   const mk = maskotOf(cfg.maskot);
   return `KEMAMPUAN STUDIO (konfigurasi saat ini)
+- Bahasa video: ${BAHASA_LABEL[cfg.bahasa]}${cfg.bahasa === "en" ? " (semua narasi & teks layar dalam bahasa Inggris)" : ""}.
 - Gaya: ${GAYA_LABEL[cfg.gaya]}. Rasio ${cfg.rasio}, 30 fps. Durasi target ${cfg.durasi} detik, ${sc.min}-${sc.max} scene, narasi maksimal ${maxWords(cfg.durasi)} kata.
 - Narasi dibacakan TTS (${SUARA.find((s) => s.id === cfg.suara)?.label ?? cfg.suara}); durasi tiap scene mengikuti panjang narasinya (+ jeda opsional 0-3 detik hening). Timestamp tidak bisa dipaksakan; yang bisa diatur: jumlah kata per scene dan jeda.
 - Musik: SATU lagu latar instrumental untuk seluruh video; per scene hanya volumenya yang bisa diatur: normal, pelan, kuat, hening (berhenti sejenak). Tidak bisa ganti genre/lagu di tengah video.
@@ -381,6 +398,60 @@ Pertahankan keputusan pengguna yang sudah baik; ubah hanya yang perlu. Jangan me
   return structured(OptimizedPlanSchema, system, input, "medium", "storyboard", onUsage, mode, 24000);
 }
 
+// ---------- 1c. Riset viral: tren hari ini -> ide video ----------
+
+export const IdeViralSchema = z.object({
+  ringkasan: z.string().describe("2-4 kalimat bahasa Indonesia: apa yang sedang ramai dibicarakan di pasar ini hari ini"),
+  ide: z
+    .array(
+      z.object({
+        topik: z.string().describe("Tren asal yang dipakai, singkat (mis. nama tren di Google Trends)"),
+        judul: z.string().describe("Judul video yang memancing klik, maks 70 karakter, dalam BAHASA VIDEO"),
+        gagasan: z
+          .string()
+          .describe("Gagasan lengkap untuk Studio dalam BAHASA VIDEO, 3-6 kalimat: sudut pandang, alur isi, fakta yang dipakai, dan penutup/ajakan komentar"),
+        alasanViral: z.string().describe("1-2 kalimat bahasa Indonesia: kenapa tren ini sedang ramai dan kenapa video ini bisa ikut naik"),
+        hook: z.string().describe("Kalimat pembuka untuk 2 detik pertama, dalam BAHASA VIDEO"),
+        gaya: z.enum(["kartun", "diorama"]).describe('"diorama" untuk proses/cara kerja/sains/struktur; "kartun" untuk cerita, kejadian, tokoh, humor'),
+        alasanGaya: z.string().describe("Setengah kalimat bahasa Indonesia: kenapa gaya itu cocok"),
+        skor: z.number().describe("Potensi viral 1-100 (besar tren, rasa penasaran, cocok dijadikan animasi, umur tren)"),
+        fakta: z.array(z.string()).describe("3-6 fakta kunci dengan angka dalam BAHASA VIDEO, HANYA dari bahan riset"),
+        sumber: z.array(z.string()).describe("URL dari bahan riset yang mendukung fakta (boleh kosong bila tidak ada)"),
+        hashtag: z.array(z.string()).describe("3-6 hashtag tanpa spasi, diawali #"),
+      }),
+    )
+    .describe("Tepat 5 ide dari tren yang berbeda, urut dari skor tertinggi"),
+});
+export type IdeViral = z.infer<typeof IdeViralSchema>;
+
+export type Pasar = "id" | "global";
+const PASAR_INFO: Record<Pasar, string> = {
+  id: "PASAR: INDONESIA. Kanal berbahasa Indonesia untuk penonton Indonesia. BAHASA VIDEO = bahasa Indonesia.",
+  global:
+    "PASAR: INTERNASIONAL. Kanal berbahasa Inggris untuk penonton global (terutama Amerika, Inggris, dan penonton internasional). Pilih tren yang dipahami penonton global, bukan berita lokal Indonesia. BAHASA VIDEO = bahasa Inggris Amerika (judul, hook, gagasan, fakta, hashtag dalam bahasa Inggris); ringkasan, alasanViral, dan alasanGaya tetap bahasa Indonesia untuk pemilik kanal.",
+};
+
+const VIRAL_SYSTEM = `Kamu adalah ahli strategi konten TikTok/YouTube Shorts (seperti analis vidIQ) untuk kanal video animasi edukatif-hiburan.
+Kanal ini hanya membuat dua gaya:
+- "kartun": ${GAYA_LABEL.kartun}. Cocok untuk cerita, kejadian, tokoh, kebiasaan, humor, perbandingan.
+- "diorama": ${GAYA_LABEL.diorama}. Cocok untuk proses bertahap, cara kerja mesin/alam/tubuh, struktur, sains, sejarah teknik.
+Video tidak memakai foto/rekaman asli; tokoh nyata hanya bisa digambarkan sebagai karakter generik.
+
+Dari bahan riset tren hari ini, pilih 5 tren berbeda yang paling berpotensi menjadi video animasi viral, lalu tulis idenya.
+ATURAN
+- Cari sudut yang membuat orang penasaran ("kenapa", "bagaimana", "fakta di balik", "apa yang terjadi kalau"), bukan sekadar mengulang berita.
+- Fakta dan angka HANYA dari bahan riset. Jangan mengarang kejadian, kutipan, atau angka. Bila bahan tipis, buat sudut penjelasan umum yang tetap benar.
+- Topik tentang orang nyata: netral, tanpa tuduhan atau fitnah, tanpa menyebut hal yang belum pasti sebagai fakta. Topik musibah: hormati korban, fokus pada penjelasan dan cara aman.
+- Tren yang cepat basi diberi skor lebih rendah kecuali sangat besar hari ini.
+- Ikuti BAHASA VIDEO pasar ini. Kembalikan tepat 5 ide, urut dari skor tertinggi.`;
+
+export async function analyzeViral(bahan: string, pasar: Pasar, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<IdeViral> {
+  const today = new Date().toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" });
+  const r = await structured(IdeViralSchema, `${VIRAL_SYSTEM}\n\n${PASAR_INFO[pasar]}`, `Hari ini: ${today}.\n\n${bahan}`, "medium", "riset", onUsage, mode);
+  r.ide.sort((a, b) => b.skor - a.skor);
+  return r;
+}
+
 // ---------- 2. Penulis kode animasi Remotion ----------
 
 const FENCE = "```";
@@ -396,7 +467,7 @@ export function codeSystem(cfg: VideoConfig = DEFAULT_CONFIG): string {
     cfg.gaya === "kartun"
       ? `\n\nCARTOON STYLE (requested)\n- Besides kinetic text, build flat 2D cartoon characters and objects in inline SVG as reusable React components (e.g. const Mascot: React.FC<{ mood: "happy" | "think" }>): simple round shapes, dot eyes, consistent colors across scenes.\n- Animate them: blinking (eye scaleY), bouncing walk cycles (sin-based), waving arms (rotate around shoulder), head tilts, squash & stretch on landing, objects sliding/rotating. Characters must stay on-model in every scene.\n- Friendly faces ARE allowed in this style.`
       : "";
-  return CODE_SYSTEM_BASE.replace("__CANVAS__", canvas) + style;
+  return CODE_SYSTEM_BASE.replace("__CANVAS__", canvas) + style + langCode(cfg);
 }
 
 /** Prompt sistem penulis skrip Blender (gaya 3D). Kit: automation/blender/studio_kit.py. */
@@ -418,7 +489,7 @@ function blenderSystemBase(cfg: VideoConfig): string {
 
 /** Prompt sistem penulis skrip Blender, disesuaikan dengan maskot pemandu pilihan (atau tanpa maskot). */
 export function blenderSystem(cfg: VideoConfig): string {
-  return withMaskot(blenderSystemBase(cfg), cfg.maskot);
+  return withMaskot(blenderSystemBase(cfg), cfg.maskot) + langCode(cfg);
 }
 
 const ROBO_DESC =

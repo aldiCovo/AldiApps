@@ -2,6 +2,7 @@
 
 export type Rasio = "9:16" | "16:9";
 export type Gaya = "kinetic" | "kartun" | "3d" | "diorama";
+export type Bahasa = "id" | "en";
 
 export type VideoConfig = {
   topik: string; // gagasan/ide mentah dari pengguna
@@ -9,6 +10,7 @@ export type VideoConfig = {
   durasi: number; // target detik
   rasio: Rasio;
   gaya: Gaya;
+  bahasa: Bahasa; // bahasa narasi & teks layar
   audiens: string;
   gayaNarasi: string;
   suara: string; // id suara Edge TTS
@@ -22,6 +24,7 @@ export const DEFAULT_CONFIG: VideoConfig = {
   durasi: 45,
   rasio: "9:16",
   gaya: "kinetic",
+  bahasa: "id",
   audiens: "Umum, remaja dan dewasa muda Indonesia",
   gayaNarasi: "Santai, cepat, bertenaga, tetap sopan",
   suara: "id-ID-GadisNeural",
@@ -102,6 +105,10 @@ export const SUARA: { id: string; label: string; gemini?: boolean }[] = [
   { id: "en-US-AvaMultilingualNeural", label: "Ava (English, female, free)" },
 ];
 
+export const BAHASA_LABEL: Record<Bahasa, string> = { id: "Indonesia", en: "English (internasional)" };
+/** Suara Edge yang hanya cocok untuk satu bahasa (Gemini bisa keduanya). */
+export const suaraCocok = (suara: string, bahasa: Bahasa) => suara.startsWith("gemini:") || (bahasa === "en" ? suara.startsWith("en-") : suara.startsWith("id-"));
+
 export const size = (r: Rasio) => (r === "16:9" ? { width: 1920, height: 1080 } : { width: 1080, height: 1920 });
 
 /** Kecepatan bicara TTS terukur: ±1,5-1,85 kata/detik tergantung panjang kata; pakai angka aman. */
@@ -127,7 +134,9 @@ export function normalizeConfig(c: Partial<VideoConfig>): VideoConfig {
     durasi: Math.min(300, Math.max(15, Number(d.durasi) || 45)),
     rasio: d.rasio === "16:9" ? "16:9" : "9:16",
     gaya: d.gaya === "kartun" || d.gaya === "3d" || d.gaya === "diorama" ? d.gaya : "kinetic",
-    suara: SUARA.some((s) => s.id === d.suara) ? d.suara : DEFAULT_CONFIG.suara,
+    bahasa: d.bahasa === "en" ? "en" : "id",
+    // Suara Edge Indonesia tidak bisa membaca bahasa Inggris dengan baik (dan sebaliknya): ganti ke suara bawaan bahasanya.
+    suara: SUARA.some((s) => s.id === d.suara) && suaraCocok(d.suara, d.bahasa === "en" ? "en" : "id") ? d.suara : d.bahasa === "en" ? "en-US-AndrewMultilingualNeural" : DEFAULT_CONFIG.suara,
     maskot: d.maskot === "none" || maskotOf(String(d.maskot)) ? String(d.maskot) : DEFAULT_CONFIG.maskot,
     font: FONTS.some((f) => f.id === d.font) ? String(d.font) : DEFAULT_CONFIG.font,
     catatan: d.catatan?.trim() || undefined,

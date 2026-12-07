@@ -441,7 +441,49 @@ const readJson = <T>(file: string, fallback: T): T => {
 
 /** openId pemilik job, atau null untuk job tanpa owner.json (milik pemilik Studio). */
 export function jobOwner(id: string): string | null {
-  return readJson<{ openId?: string }>(path.join(jobDirOf(id), "owner.json"), {}).openId ?? null;
+  return ownerOfDir(jobDirOf(id));
+}
+const ownerOfDir = (dir: string) => readJson<{ openId?: string }>(path.join(dir, "owner.json"), {}).openId ?? null;
+
+/* ---------------- Hapus video (tempat sampah) ---------------- */
+
+/** Job yang dihapus dipindah ke sini, bukan langsung dihapus permanen. */
+export const TRASH_DIR = path.join(JOBS_DIR, "_terhapus");
+const TRASH_DAYS = 30;
+/** File yang disimpan selamanya: catatan biaya tetap dihitung (dasbor & batas bulanan) walau video dihapus. */
+const KEEP_FOREVER = new Set(["owner.json", "usage.json", "deleted.json"]);
+
+/** Folder job aktif + job di tempat sampah, untuk menghitung biaya. */
+function usageJobDirs(): { id: string; dir: string }[] {
+  const list = (root: string) =>
+    fs.existsSync(root) ? fs.readdirSync(root).filter((d) => !d.startsWith("_")).map((d) => ({ id: d, dir: path.join(root, d) })) : [];
+  return [...list(JOBS_DIR), ...list(TRASH_DIR)];
+}
+
+/**
+ * Pindahkan job (folder job + audio di public/jobs) ke tempat sampah. Setelah 30 hari file besarnya dihapus permanen,
+ * kecuali owner.json + usage.json (catatan biaya).
+ */
+export function trashJob(id: string, by: string) {
+  const dir = jobDirOf(id);
+  if (!fs.existsSync(dir)) throw new Error("Video tidak ditemukan.");
+  fs.mkdirSync(TRASH_DIR, { recursive: true });
+  const dest = path.join(TRASH_DIR, path.basename(dir));
+  if (fs.existsSync(dest)) fs.rmSync(dest, { recursive: true, force: true });
+  fs.renameSync(dir, dest);
+  const audio = path.join(ROOT, "public", "jobs", path.basename(dir));
+  if (fs.existsSync(audio)) fs.renameSync(audio, path.join(dest, "_audio"));
+  fs.writeFileSync(path.join(dest, "deleted.json"), JSON.stringify({ at: new Date().toISOString(), by }, null, 2));
+  purgeTrash();
+}
+
+function purgeTrash() {
+  const cutoff = Date.now() - TRASH_DAYS * 86400_000;
+  for (const { dir } of usageJobDirs().filter((x) => x.dir.startsWith(TRASH_DIR))) {
+    const at = Date.parse(readJson<{ at?: string }>(path.join(dir, "deleted.json"), {}).at ?? "");
+    if (!(at < cutoff)) continue;
+    for (const f of fs.readdirSync(dir)) if (!KEEP_FOREVER.has(f)) fs.rmSync(path.join(dir, f), { recursive: true, force: true });
+  }
 }
 
 /** `canSee(ownerId)` menyaring job per pengguna; tanpa filter = semua job. */
@@ -504,11 +546,9 @@ export type TaggedEntry = UsageEntry & { jobId: string | null };
  */
 export function usageEntries(openId: string | null, ledgerKey: string): TaggedEntry[] {
   const out: TaggedEntry[] = readLedger(DATA_DIR, ledgerKey).map((e) => ({ ...e, jobId: null }));
-  if (fs.existsSync(JOBS_DIR)) {
-    for (const d of fs.readdirSync(JOBS_DIR)) {
-      if (d.startsWith("_") || jobOwner(d) !== openId) continue;
-      for (const e of readUsage(path.join(JOBS_DIR, d))) if (!PRE_LANGKAH.includes(e.langkah)) out.push({ ...e, jobId: d });
-    }
+  for (const { id: d, dir } of usageJobDirs()) {
+    if (ownerOfDir(dir) !== openId) continue;
+    for (const e of readUsage(dir)) if (!PRE_LANGKAH.includes(e.langkah)) out.push({ ...e, jobId: d });
   }
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
@@ -524,13 +564,11 @@ export type MonthlyUsage = UsageTotal & { videos: number };
 export function monthlyUsage(openId: string | null, ledgerKey: string, month: string): MonthlyUsage {
   const entries: UsageEntry[] = readLedger(DATA_DIR, ledgerKey).filter((e) => monthOf(e.at) === month);
   let videos = 0;
-  if (fs.existsSync(JOBS_DIR)) {
-    for (const d of fs.readdirSync(JOBS_DIR)) {
-      if (d.startsWith("_") || jobOwner(d) !== openId) continue;
-      const own = readUsage(path.join(JOBS_DIR, d)).filter((e) => !PRE_LANGKAH.includes(e.langkah) && monthOf(e.at) === month);
-      if (own.some((e) => e.langkah === "kode")) videos++;
-      entries.push(...own);
-    }
+  for (const { dir } of usageJobDirs()) {
+    if (ownerOfDir(dir) !== openId) continue;
+    const own = readUsage(dir).filter((e) => !PRE_LANGKAH.includes(e.langkah) && monthOf(e.at) === month);
+    if (own.some((e) => e.langkah === "kode")) videos++;
+    entries.push(...own);
   }
   return { ...summarize(entries), videos };
 }

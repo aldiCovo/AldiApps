@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { JobData, SceneWord } from "../src/auto/types";
 import { render, typecheck, writeGenerated, type RenderProgress } from "./build";
-import { blenderSystem, codeSystem, fixSceneCode, reviseSceneCode, writeSceneCode, type CodeSession, type Plan } from "./claude";
+import { blenderSystem, codeSystem, codeTimeoutMs, fixSceneCode, reviseSceneCode, writeSceneCode, type CodeSession, type Plan } from "./claude";
 import { DEFAULT_CONFIG, engineOf, normalizeConfig, SFX_IDS, size, SUARA, type VideoConfig } from "./config";
 import { ROOT } from "./env";
 import { remoteRenderEnabled, renderRemote } from "./queue";
@@ -156,7 +156,7 @@ async function buildVideo(
     if (!session || attempt === max) throw new Error(`Gagal setelah ${attempt} percobaan. Error terakhir:\n${error.slice(-2000)}`);
     r.stage?.("perbaikan");
     r.log("Ada error, Claude memperbaiki kode...");
-    code = await fixSceneCode(session, error, onUsage);
+    code = await fixSceneCode(session, error, onUsage, r.log);
   }
   throw new Error("unreachable");
 }
@@ -218,7 +218,7 @@ export async function produce(
 
   r.stage?.("kode");
   r.log(engine === "blender" ? "Claude menulis skrip 3D Blender (biasanya 5-10 menit)..." : "Claude menulis kode animasi (biasanya 5-10 menit)...");
-  const { code: first, session } = await writeSceneCode(plan, durations, sceneWords, cfg, track, mode);
+  const { code: first, session } = await writeSceneCode(plan, durations, sceneWords, cfg, track, mode, r.log);
   saveSession(jobDir, session);
   const code = await buildVideo(job, first, session, path.join(jobDir, "video.mp4"), r, (u) => {
     track(u);
@@ -318,7 +318,9 @@ export async function revise(id: string, feedback: string, r: Reporter, suara?: 
   r.stage?.("kode");
   r.log(job.engine === "blender" ? "Claude merevisi skrip 3D..." : "Claude merevisi kode animasi...");
   const track = recorder(jobDir);
-  const draft = await reviseSceneCode(session, feedback, track, timing);
+  // Batas waktu Claude ikut durasi video saat ini (bisa berubah bila suara diganti).
+  session.timeoutMs = codeTimeoutMs(job.scenes.reduce((a, s) => a + s.durationInFrames, 0) / FPS, job.engine === "blender");
+  const draft = await reviseSceneCode(session, feedback, track, timing, r.log);
   saveSession(jobDir, session);
   const code = await buildVideo(job, draft, session, path.join(jobDir, "video.mp4"), r, (u) => {
     track(u);

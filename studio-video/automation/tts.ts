@@ -130,15 +130,25 @@ async function geminiSpeak(text: string, voiceName: string, style: string): Prom
     `natural and warm, lively intonation, varied pace, natural breaths and short pauses at punctuation, never like a news reader. ` +
     `Speaking style: ${style}.\n\n${text}`;
   let last = "";
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: prompt }] }],
-        generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
-      }),
-    });
+  for (let attempt = 0; attempt < 4; attempt++) {
+    let res: Response;
+    try {
+      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: prompt }] }],
+          generationConfig: { responseModalities: ["AUDIO"], speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName } } } },
+        }),
+        signal: AbortSignal.timeout(180_000),
+      });
+    } catch (e) {
+      // Koneksi putus/timeout ("fetch failed"): coba lagi seperti error 5xx.
+      const c = (e as { cause?: { code?: string } }).cause?.code;
+      last = `koneksi gagal (${c ?? (e as Error).message})`;
+      await new Promise((r) => setTimeout(r, 4000 * (attempt + 1)));
+      continue;
+    }
     if (res.ok) {
       const j = (await res.json()) as { candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] } }[] };
       const part = j.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;

@@ -11,6 +11,7 @@ import type { OnUsage, UsageEntry } from "./usage";
 import { DATA_DIR } from "./users";
 import { bahasaPasar, gagasanDari, risetViral, type LaporanViral, type Pasar } from "./viral";
 
+export type GayaAutopilot = "ai" | "kartun" | "diorama";
 type PerPasar = { jumlah: number; suara: string; audiens: string };
 export type AutopilotSetelan = {
   aktif: boolean;
@@ -18,6 +19,8 @@ export type AutopilotSetelan = {
   durasi: number;
   rasio: Rasio;
   maskot: string;
+  /** Jenis video: "ai" = ikut saran AI per ide, atau paksa "kartun" (2D) / "diorama" (3D). */
+  gaya: GayaAutopilot;
   id: PerPasar; // video bahasa Indonesia dari tren Indonesia
   global: PerPasar; // video bahasa Inggris dari tren internasional
 };
@@ -60,6 +63,7 @@ export function cleanSetelan(x: Partial<AutopilotSetelan>): AutopilotSetelan {
     durasi: Math.min(180, Math.max(30, Number(x.durasi) || 60)),
     rasio: x.rasio === "16:9" ? "16:9" : "9:16",
     maskot: x.maskot === "none" || maskotOf(String(x.maskot)) ? String(x.maskot) : "robo",
+    gaya: x.gaya === "kartun" || x.gaya === "diorama" ? x.gaya : "ai",
     id: cleanPasar(x.id, "id"),
     global: cleanPasar(x.global, "global"),
   };
@@ -152,11 +156,12 @@ export async function runAutopilot(
 
     for (const [n, a] of antre.entries()) {
       const bahasa = bahasaPasar(a.pasar);
-      const v: AutopilotRun["video"][number] = { judul: a.ide.judul, gaya: a.ide.gaya, bahasa, jobId: null, error: null };
+      const gaya = set.gaya === "ai" ? a.ide.gaya : set.gaya;
+      const v: AutopilotRun["video"][number] = { judul: a.ide.judul, gaya, bahasa, jobId: null, error: null };
       run.video.push(v);
       saveRun(run);
       try {
-        r.log(`Autopilot video ${n + 1}/${antre.length} (${bahasa === "en" ? "English" : "Indonesia"}): "${a.ide.judul}" (${a.ide.gaya}, skor ${a.ide.skor}).`);
+        r.log(`Autopilot video ${n + 1}/${antre.length} (${bahasa === "en" ? "English" : "Indonesia"}): "${a.ide.judul}" (${gaya}${gaya !== a.ide.gaya ? `, saran AI ${a.ide.gaya}` : ""}, skor ${a.ide.skor}).`);
         const g = gagasanDari(a.ide, bahasa);
         const p = set[a.pasar];
         const cfg = normalizeConfig({
@@ -164,7 +169,7 @@ export async function runAutopilot(
           topik: g.topik,
           judul: a.ide.judul,
           catatan: g.catatan,
-          gaya: a.ide.gaya,
+          gaya,
           bahasa,
           durasi: set.durasi,
           rasio: set.rasio,

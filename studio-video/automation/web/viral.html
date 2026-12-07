@@ -16,7 +16,11 @@
   .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: rot .8s linear infinite; }
   @keyframes rot { to { transform: rotate(360deg); } }
 
-  .ap-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 14px; }
+  .ap-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px 14px; }
+  .ap-grid .seg { width: 100%; }
+  .ap-grid .seg button { flex: 1; padding: 8px 10px; }
+  .ap-grid .hint { font-size: 12px; color: var(--muted); margin: 5px 0 0; }
+  .ap-grid .off { opacity: .45; }
   .ap-grid label { display: block; font-size: 12.5px; color: var(--muted); font-weight: 500; margin-bottom: 5px; }
   .ap-grid input, .ap-grid select { width: 100%; border: 0; border-radius: 12px; padding: 9px 12px; background: rgba(255,255,255,0.8); box-shadow: inset 0 0 0 1px var(--line); font-size: 13.5px; outline: none; }
   .ap-grid input:focus, .ap-grid select:focus { box-shadow: inset 0 0 0 2px var(--accent); }
@@ -53,20 +57,31 @@
   .idea ul { margin: 6px 0 0; padding-left: 18px; }
   .idea li { margin: 2px 0; }
   .idea .acts { display: flex; gap: 8px; margin-top: 10px; }
-  .src a { color: var(--accent); word-break: break-all; }
+  .src a { color: var(--accent); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chips a { white-space: nowrap; padding: 3px 10px; border-radius: 999px; background: rgba(123,77,255,0.08); text-decoration: none; font-size: 12px; }
+  .chips a:hover { background: rgba(123,77,255,0.16); }
 
   .trends { display: grid; gap: 2px; }
-  .tr { display: grid; grid-template-columns: 26px 1fr auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+  .tr { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 10px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
   .tr:last-child { border-bottom: 0; }
   .tr .n { color: var(--muted); font-variant-numeric: tabular-nums; }
+  .tr .t { min-width: 0; }
   .tr .t b { font-weight: 500; }
   .tr .t a { display: block; color: var(--muted); font-size: 12px; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .tr .t a:hover { color: var(--accent); }
   .tr .v { color: var(--muted); font-size: 12px; white-space: nowrap; }
-  .riset { white-space: pre-wrap; font-size: 13px; color: var(--ink-2); max-height: 420px; overflow: auto; }
+  .riset { font-size: 13.5px; line-height: 1.55; color: var(--ink-2); max-height: 560px; overflow: auto; padding-right: 6px; }
+  .riset h4 { font: 600 14.5px var(--display); color: var(--ink); margin: 16px 0 6px; }
+  .riset h4:first-child { margin-top: 0; }
+  .riset p { margin: 6px 0; }
+  .riset ul { margin: 4px 0 10px; padding-left: 18px; }
+  .riset li { margin: 3px 0; }
+  .riset b { color: var(--ink); font-weight: 600; }
+  .riset .item { margin: 12px 0 4px; color: var(--ink); font-weight: 600; }
   .ring { font-size: 14px; color: var(--ink-2); margin: 0 0 14px; }
   @media (max-width: 1100px) { .ap-two { grid-template-columns: 1fr; } }
-  @media (max-width: 760px) { .ap-grid, .ap-grid.three { grid-template-columns: 1fr 1fr; } .idea { grid-template-columns: 1fr; } }
+  @media (max-width: 760px) { .ap-grid, .ap-grid.three { grid-template-columns: 1fr 1fr; } .ap-grid .gaya-col { grid-column: 1 / -1; } .idea { grid-template-columns: 1fr; } }
 </style>
 </head>
 <body>
@@ -104,7 +119,8 @@
         <div><label for="jam">Jam mulai (WIB)</label><input type="time" id="jam" step="60"></div>
         <div><label for="durasi">Durasi</label><select id="durasi"><option value="30">30 detik</option><option value="45">45 detik</option><option value="60">60 detik</option><option value="90">90 detik</option><option value="120">2 menit</option></select></div>
         <div><label>Rasio</label><div class="seg" id="rasio"><button data-v="9:16">9:16</button><button data-v="16:9">16:9</button></div></div>
-        <div><label for="maskot">Maskot (Diorama 3D)</label><select id="maskot"></select></div>
+        <div class="gaya-col"><label>Jenis video</label><div class="seg" id="gaya"><button data-v="ai">✨ Saran AI</button><button data-v="kartun">2D Kartun</button><button data-v="diorama">3D Diorama</button></div><p class="hint" id="gayaHint"></p></div>
+        <div id="maskotCol"><label for="maskot">Maskot (khusus 3D)</label><select id="maskot"></select></div>
       </div>
       <div class="ap-two">
         <div class="ap-box"><h3>🇮🇩 Video bahasa Indonesia <small>dari tren Indonesia</small></h3>
@@ -155,7 +171,9 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 const safeUrl = (u) => /^https?:\/\//i.test(String(u)) ? esc(u) : "#";
 const fmtWhen = (iso) => new Date(iso).toLocaleString("id-ID", { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }) + " WIB";
 const GAYA = { kartun: "Kartun 2D", diorama: "Diorama 3D" };
-let data = null, aktif = false, rasio = "9:16", pasar = "id";
+let data = null, aktif = false, rasio = "9:16", gaya = "ai", pasar = "id";
+const GAYA_HINT = { ai: "AI memilih 2D atau 3D sesuai topik tiap video.", kartun: "Semua video autopilot dibuat Kartun 2D.", diorama: "Semua video autopilot dibuat Diorama 3D (render di laptop)." };
+function setGaya(v) { gaya = v; seg("gaya", v); $("#gayaHint").textContent = GAYA_HINT[v] || ""; $("#maskotCol").classList.toggle("off", v === "kartun"); }
 const BAHASA = { id: "id", global: "en" };
 const suaraCocok = (id, b) => id.startsWith("gemini:") || id.startsWith(b === "en" ? "en-" : "id-");
 
@@ -174,7 +192,35 @@ async function busy(btn, label, fn) {
 function seg(id, v) { document.querySelectorAll(`#${id} button`).forEach(b => b.classList.toggle("on", b.dataset.v === v)); }
 $("#aktif").onclick = (e) => { const b = e.target.closest("button"); if (b) { aktif = b.dataset.v === "1"; seg("aktif", b.dataset.v); } };
 $("#pasar").onclick = (e) => { const b = e.target.closest("button"); if (b) { pasar = b.dataset.v; seg("pasar", pasar); renderLaporan(data.laporan[pasar]); } };
+$("#gaya").onclick = (e) => { const b = e.target.closest("button"); if (b) setGaya(b.dataset.v); };
 $("#rasio").onclick = (e) => { const b = e.target.closest("button"); if (b) { rasio = b.dataset.v; seg("rasio", rasio); } };
+
+/** Markdown sederhana dari riset AI (judul ###, **tebal**, daftar -) menjadi HTML. Teks di-escape dulu. */
+function md(t) {
+  const inl = (x) => esc(x).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/(^|[\s(])\*([^*\s][^*]*?)\*(?=[\s).,:;!?]|$)/g, "$1<i>$2</i>");
+  let html = "", list = false;
+  const close = () => { if (list) { html += "</ul>"; list = false; } };
+  for (const raw of String(t || "").split(/\r?\n/)) {
+    const line = raw.trim();
+    if (!line) { close(); continue; }
+    let m;
+    if ((m = line.match(/^#{1,6}\s+(.*)$/))) { close(); html += `<h4>${inl(m[1])}</h4>`; }
+    else if ((m = line.match(/^[-*•]\s+(.*)$/))) { if (!list) { html += "<ul>"; list = true; } html += `<li>${inl(m[1])}</li>`; }
+    else if ((m = line.match(/^\*\*(.+)\*\*:?$/))) { close(); html += `<div class="item">${inl(m[1])}</div>`; }
+    else { close(); html += `<p>${inl(line)}</p>`; }
+  }
+  close();
+  return html;
+}
+/** Sumber unik per domain (tanpa www.), urutan pertama dipertahankan. */
+function uniqSumber(list) {
+  const seen = new Set(), out = [];
+  for (const s of list || []) {
+    let host = ""; try { host = new URL(s.url).hostname.replace(/^www\./, ""); } catch { continue; }
+    if (seen.has(host)) continue; seen.add(host); out.push({ url: s.url, nama: host });
+  }
+  return out;
+}
 
 /** Sumber riset media sosial yang benar-benar dipakai di laporan terakhir (Gemini hanya bila kuota Google Search-nya ada). */
 function risetVia() {
@@ -187,7 +233,7 @@ function risetVia() {
 function renderAutopilot(form = true) {
   const a = data.autopilot, s = a.setelan;
   if (form) {
-  aktif = s.aktif; rasio = s.rasio; seg("aktif", aktif ? "1" : "0"); seg("rasio", rasio);
+  aktif = s.aktif; rasio = s.rasio; seg("aktif", aktif ? "1" : "0"); seg("rasio", rasio); setGaya(s.gaya || "ai");
   $("#jam").value = s.jam; $("#durasi").value = String(s.durasi);
   for (const p of ["id", "global"]) {
     $(`#${p}Jumlah`).innerHTML = [0, 1, 2, 3, 4].map(n => `<option value="${n}">${n ? n + " video" : "Tidak ada"}</option>`).join(""); $(`#${p}Jumlah`).value = String(s[p].jumlah);
@@ -234,8 +280,9 @@ function renderLaporan(l) {
   document.querySelectorAll("[data-pakai]").forEach(b => b.onclick = () => pakai(l.ide[+b.dataset.pakai]));
   $("#catatan").textContent = (l.catatan || []).join(" ");
   $("#trends").innerHTML = l.tren.length ? l.tren.map((t, i) => `<div class="tr"><span class="n">${i + 1}</span><div class="t"><b>${esc(t.judul)}</b>${t.berita.slice(0, 2).map(b => `<a href="${safeUrl(b.url)}" target="_blank" rel="noopener">${esc(b.judul)} · ${esc(b.sumber)}</a>`).join("")}</div><span class="v">${esc(t.trafik)}</span></div>`).join("") : `<div class="empty">Google Trends tidak tersedia.</div>`;
-  $("#riset").textContent = l.riset ? l.riset.teks : "Riset media sosial tidak tersedia untuk laporan ini.";
-  $("#risetSrc").innerHTML = l.riset && l.riset.sumber.length ? "Sumber: " + l.riset.sumber.map(s => `<a href="${safeUrl(s.url)}" target="_blank" rel="noopener">${esc(s.judul || "link")}</a>`).join(" · ") : "";
+  $("#riset").innerHTML = l.riset ? md(l.riset.teks) : `<div class="empty">Riset media sosial tidak tersedia untuk laporan ini.</div>`;
+  const src = l.riset ? uniqSumber(l.riset.sumber) : [];
+  $("#risetSrc").innerHTML = src.length ? `<div class="chips"><span style="color:var(--muted)">Sumber:</span>${src.map(s => `<a href="${safeUrl(s.url)}" target="_blank" rel="noopener" title="${esc(s.url)}">${esc(s.nama)}</a>`).join("")}</div>` : "";
 }
 
 /** Isi langkah 1 Studio dengan ide ini (lewat draf yang dibaca halaman Studio), lalu buka Studio. */
@@ -256,7 +303,7 @@ $("#cari").onclick = (e) => busy(e.currentTarget, "Mencari & menganalisis (1-3 m
 $("#simpan").onclick = (e) => busy(e.currentTarget, "Menyimpan…", async () => {
   showErr("");
   const per = (p) => ({ jumlah: +$(`#${p}Jumlah`).value, suara: $(`#${p}Suara`).value, audiens: $(`#${p}Audiens`).value });
-  await api("/api/autopilot", { aktif, jam: $("#jam").value, durasi: +$("#durasi").value, rasio, maskot: $("#maskot").value, id: per("id"), global: per("global") });
+  await api("/api/autopilot", { aktif, jam: $("#jam").value, durasi: +$("#durasi").value, rasio, gaya, maskot: $("#maskot").value, id: per("id"), global: per("global") });
   await load(); $("#saved").textContent = "Tersimpan ✓"; setTimeout(() => $("#saved").textContent = "", 2500);
 });
 $("#jalan").onclick = (e) => busy(e.currentTarget, "Memulai…", async () => {

@@ -2,6 +2,9 @@ import Anthropic from "@anthropic-ai/sdk";
 import { zodOutputFormat } from "@anthropic-ai/sdk/helpers/zod";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { z } from "zod";
 import type { SceneWord } from "../src/auto/types";
 import { BAHASA_LABEL, DEFAULT_CONFIG, engineOf, FONTS, GAYA_LABEL, maskotOf, maxWords, SFX, SFX_IDS, sceneRange, size, SUARA, type VideoConfig } from "./config";
@@ -689,6 +692,40 @@ function extractCode(content: Anthropic.Beta.BetaContentBlock[] | string, lang: 
   return blocks.sort((a, b) => b.length - a.length)[0].trim() + "\n";
 }
 
+const AUTO_CONTINUE = /^Output token limit hit/;
+/**
+ * Semua teks jawaban Claude Code untuk permintaan terakhir di sesi `id`, disambung dari transkrip
+ * (~/.claude/projects/<cwd>/<id>.jsonl), termasuk lanjutan otomatis setelah batas token. null bila tidak ketemu.
+ */
+export function cliTurnText(id: string): string | null {
+  const root = path.join(process.env.CLAUDE_CONFIG_DIR || path.join(os.homedir(), ".claude"), "projects");
+  let file: string | undefined;
+  try {
+    file = fs.readdirSync(root).map((d) => path.join(root, d, `${id}.jsonl`)).find((f) => fs.existsSync(f));
+  } catch {
+    return null;
+  }
+  if (!file) return null;
+  type Line = { type?: string; message?: { content?: string | { type?: string; text?: string }[] } };
+  const lines = fs.readFileSync(file, "utf8").split("\n").filter(Boolean).flatMap((l) => {
+    try {
+      return [JSON.parse(l) as Line];
+    } catch {
+      return [];
+    }
+  });
+  const textOf = (m: Line["message"]) =>
+    typeof m?.content === "string" ? m.content : (m?.content ?? []).filter((b) => b.type === "text").map((b) => b.text ?? "").join("");
+  let out = "";
+  for (const l of lines) {
+    if (l.type === "user") {
+      const t = textOf(l.message);
+      if (t && !AUTO_CONTINUE.test(t.trim())) out = ""; // permintaan baru: mulai dari sini
+    } else if (l.type === "assistant") out += textOf(l.message);
+  }
+  return out || null;
+}
+
 /** Satu panggilan Claude dengan batas waktu `session.timeoutMs`; bila habis, diulang sekali sebelum dianggap gagal. */
 async function ask(session: CodeSession, userText: string, langkah: Langkah, onUsage?: OnUsage, log?: (m: string) => void): Promise<string> {
   const timeoutMs = session.timeoutMs ?? codeTimeoutMs(60, session.lang === "python");
@@ -721,7 +758,15 @@ async function askOnce(session: CodeSession, userText: string, langkah: Langkah,
     session.cliSessionId = id;
     onUsage?.(cliEntry(res, langkah, !first, session.cliCostUsd));
     if (typeof res.total_cost_usd === "number") session.cliCostUsd = res.total_cost_usd;
-    return extractCode(res.result ?? "", session.lang);
+    try {
+      return extractCode(res.result ?? "", session.lang);
+    } catch (e) {
+      // Kode sangat panjang: Claude mencapai batas token keluaran, Claude Code melanjutkan di pesan berikutnya, dan
+      // `result` hanya berisi pesan terakhir (ekor kode tanpa pembuka blok). Sambung semua pesan dari transkrip sesi.
+      const full = cliTurnText(id);
+      if (!full) throw e;
+      return extractCode(full, session.lang);
+    }
   }
   const stream = api().beta.messages.stream({
     model: MODEL,

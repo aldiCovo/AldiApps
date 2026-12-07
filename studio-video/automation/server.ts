@@ -9,7 +9,7 @@ import { apiKeyReady, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, opti
 import { BAHASA_LABEL, DEFAULT_CONFIG, FONTS, GAYA_LABEL, MASKOT, normalizeConfig, SFX, SUARA } from "./config";
 import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
-import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, uploadJob, type Reporter, type Stage } from "./pipeline";
+import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, trashJob, uploadJob, type Reporter, type Stage } from "./pipeline";
 import { appendLedger, cleanEntries, PRE_LANGKAH, thisMonth, type UsageEntry } from "./usage";
 import { clearCookie, sameOrigin, sessionCookie, sessionUser } from "./session";
 import { tiktokAuthorizeUrl, tiktokExchangeCode, tiktokKeys, tiktokProfile } from "./upload/tiktok";
@@ -545,6 +545,14 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   if (m === "GET" && p === "/api/jobs") return json(res, 200, listJobs((o) => o === me.openId || (o === null && isOwner)));
 
   let mm = p.match(/^\/api\/jobs\/([^/]+)$/);
+  if (m === "DELETE" && mm) {
+    const id = safeId(decodeURIComponent(mm[1]));
+    if (!id || !mine(id)) return json(res, 404, { error: "Video tidak ditemukan" });
+    const sibuk = [...tasks.values()].some((t) => !t.done && t.jobId === id) || workerStatus().queue.some((q) => q.jobId === id);
+    if (sibuk) return json(res, 409, { error: "Video ini sedang diproses (produksi, render, revisi, atau upload). Tunggu sampai selesai, lalu hapus." });
+    trashJob(id, me.openId);
+    return json(res, 200, { ok: true });
+  }
   if (m === "GET" && mm) {
     const id = safeId(decodeURIComponent(mm[1]));
     const j = id && mine(id) ? loadJob(id) : null;

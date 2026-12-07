@@ -172,7 +172,7 @@ const safeUrl = (u) => /^https?:\/\//i.test(String(u)) ? esc(u) : "#";
 const fmtWhen = (iso) => new Date(iso).toLocaleString("id-ID", { weekday: "long", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" }) + " WIB";
 const GAYA = { kartun: "Kartun 2D", diorama: "Diorama 3D" };
 let data = null, aktif = false, rasio = "9:16", gaya = "ai", pasar = "id";
-const GAYA_HINT = { ai: "AI memilih 2D atau 3D sesuai topik tiap video.", kartun: "Semua video autopilot dibuat Kartun 2D.", diorama: "Semua video autopilot dibuat Diorama 3D (render di laptop)." };
+const GAYA_HINT = { ai: "AI memilih 2D atau 3D sesuai topik tiap video.", kartun: "Semua video autopilot dibuat Kartun 2D.", diorama: "Semua video autopilot dibuat Diorama 3D (Blender, lebih lama dirender)." };
 function setGaya(v) { gaya = v; seg("gaya", v); $("#gayaHint").textContent = GAYA_HINT[v] || ""; $("#maskotCol").classList.toggle("off", v === "kartun"); }
 const BAHASA = { id: "id", global: "en" };
 const suaraCocok = (id, b) => id.startsWith("gemini:") || id.startsWith(b === "en" ? "en-" : "id-");

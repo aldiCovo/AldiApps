@@ -70,8 +70,23 @@ function subscriptionEnv(): NodeJS.ProcessEnv {
   return e;
 }
 
+/** Batas waktu satu panggilan Claude habis (koneksi menggantung atau jauh lebih lama dari biasanya). */
+export class ClaudeTimeout extends Error {}
+const MENIT = 60_000;
+/** Batas waktu langkah teks (master prompt, storyboard, riset web): jauh di atas waktu normal 1-3 menit. */
+const TEXT_TIMEOUT = 15 * MENIT;
+/**
+ * Batas waktu menulis kode, ikut panjang video: 10 menit + 20 detik per detik video (Blender x1.5).
+ * Contoh 2D: 45 s -> 25 menit, 60 s -> 30 menit, 2 menit -> 50 menit. Normalnya 5-10 menit untuk video ~50 s.
+ */
+export function codeTimeoutMs(totalSeconds: number, blender = false): number {
+  const ms = 10 * MENIT + Math.max(0, totalSeconds) * 20_000;
+  return Math.round(blender ? ms * 1.5 : ms);
+}
+const fmtMenit = (ms: number) => `${Math.round(ms / MENIT)} menit`;
+
 /** Jalankan Claude Code tanpa tampilan interaktif. Default tanpa tools (hanya menjawab teks); `tools` mis. "WebSearch". */
-function runClaudeCli(args: string[], prompt: string, tools = ""): Promise<CliResult> {
+function runClaudeCli(args: string[], prompt: string, tools = "", timeoutMs = TEXT_TIMEOUT): Promise<CliResult> {
   return new Promise((resolve, reject) => {
     const p = spawn(
       "claude",
@@ -80,10 +95,18 @@ function runClaudeCli(args: string[], prompt: string, tools = ""): Promise<CliRe
     );
     let out = "";
     let err = "";
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      p.kill("SIGTERM");
+      setTimeout(() => p.exitCode === null && p.kill("SIGKILL"), 5000).unref();
+    }, timeoutMs);
     p.stdout.on("data", (d) => (out += d));
     p.stderr.on("data", (d) => (err += d));
-    p.on("error", (e) => reject(new Error(`Tidak bisa menjalankan 'claude' (Claude Code terpasang?): ${e.message}`)));
+    p.on("error", (e) => (clearTimeout(timer), reject(new Error(`Tidak bisa menjalankan 'claude' (Claude Code terpasang?): ${e.message}`))));
     p.on("close", (code) => {
+      clearTimeout(timer);
+      if (timedOut) return reject(new ClaudeTimeout(`Claude tidak selesai dalam ${fmtMenit(timeoutMs)} (koneksi menggantung atau terlalu lama), dihentikan.`));
       let res: CliResult;
       try {
         res = JSON.parse(out);
@@ -646,7 +669,7 @@ CODE RULES
 // `system` disimpan agar revisi memakai prompt sistem yang sama dengan saat kode pertama ditulis.
 // `cliCostUsd` = total_cost_usd terakhir dari Claude Code, untuk menghitung biaya panggilan berikutnya.
 // `mode` dipilih saat kode pertama ditulis, agar perbaikan dan revisi memakai cara yang sama.
-export type CodeSession = { messages: Anthropic.Beta.BetaMessageParam[]; cliSessionId?: string; system?: string; cliCostUsd?: number; mode?: AiMode; lang?: "tsx" | "python" };
+export type CodeSession = { messages: Anthropic.Beta.BetaMessageParam[]; cliSessionId?: string; system?: string; cliCostUsd?: number; mode?: AiMode; lang?: "tsx" | "python"; timeoutMs?: number };
 
 /** Mode sesi; sesi lama tanpa `mode` ditebak dari isinya. */
 const sessionMode = (s: CodeSession): AiMode => s.mode ?? (s.cliSessionId ? "langganan" : s.messages.length ? "api" : DEFAULT_MODE);
@@ -666,24 +689,40 @@ function extractCode(content: Anthropic.Beta.BetaContentBlock[] | string, lang: 
   return blocks.sort((a, b) => b.length - a.length)[0].trim() + "\n";
 }
 
-async function ask(session: CodeSession, userText: string, langkah: Langkah, onUsage?: OnUsage): Promise<string> {
+/** Satu panggilan Claude dengan batas waktu `session.timeoutMs`; bila habis, diulang sekali sebelum dianggap gagal. */
+async function ask(session: CodeSession, userText: string, langkah: Langkah, onUsage?: OnUsage, log?: (m: string) => void): Promise<string> {
+  const timeoutMs = session.timeoutMs ?? codeTimeoutMs(60, session.lang === "python");
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await askOnce(session, userText, langkah, timeoutMs, onUsage);
+    } catch (e) {
+      if (!(e instanceof ClaudeTimeout) || attempt >= 2) throw e;
+      log?.(`${e.message} Mencoba sekali lagi...`);
+    }
+  }
+}
+
+async function askOnce(session: CodeSession, userText: string, langkah: Langkah, timeoutMs: number, onUsage?: OnUsage): Promise<string> {
   const CODE_SYSTEM = session.system ?? codeSystem();
   if (sessionMode(session) === "langganan") {
     const first = !session.cliSessionId;
-    session.cliSessionId ??= randomUUID();
+    const id = first ? randomUUID() : session.cliSessionId!;
     const res = await runClaudeCli(
       [
         "--effort", "high",
         "--system-prompt", CODE_SYSTEM,
-        ...(first ? ["--session-id", session.cliSessionId] : ["--resume", session.cliSessionId]),
+        ...(first ? ["--session-id", id] : ["--resume", id]),
       ],
       userText,
+      "",
+      timeoutMs,
     );
+    // Id sesi baru disimpan hanya bila berhasil, agar percobaan ulang setelah timeout memulai sesi bersih.
+    session.cliSessionId = id;
     onUsage?.(cliEntry(res, langkah, !first, session.cliCostUsd));
     if (typeof res.total_cost_usd === "number") session.cliCostUsd = res.total_cost_usd;
     return extractCode(res.result ?? "", session.lang);
   }
-  session.messages.push({ role: "user", content: userText });
   const stream = api().beta.messages.stream({
     model: MODEL,
     max_tokens: 64000,
@@ -691,12 +730,22 @@ async function ask(session: CodeSession, userText: string, langkah: Langkah, onU
     fallbacks: "default",
     output_config: { effort: "high" },
     system: CODE_SYSTEM,
-    messages: session.messages,
+    messages: [...session.messages, { role: "user", content: userText }],
   });
-  const msg = await stream.finalMessage();
+  let timedOut = false;
+  const timer = setTimeout(() => ((timedOut = true), stream.abort()), timeoutMs);
+  let msg: Anthropic.Beta.BetaMessage;
+  try {
+    msg = await stream.finalMessage();
+  } catch (e) {
+    if (timedOut) throw new ClaudeTimeout(`Claude tidak selesai dalam ${fmtMenit(timeoutMs)} (koneksi menggantung atau terlalu lama), dihentikan.`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
   onUsage?.(apiEntry(msg.usage, msg.model, langkah));
   // Simpan seluruh content (termasuk blok thinking) agar percakapan tetap utuh untuk revisi.
-  session.messages.push({ role: "assistant", content: msg.content });
+  session.messages.push({ role: "user", content: userText }, { role: "assistant", content: msg.content });
   if (msg.stop_reason === "refusal") throw new Error("Claude menolak menulis kode untuk video ini.");
   if (msg.stop_reason === "max_tokens") throw new Error("Kode terpotong (max_tokens).");
   return extractCode(msg.content, session.lang);
@@ -709,11 +758,13 @@ export async function writeSceneCode(
   cfg: VideoConfig = DEFAULT_CONFIG,
   onUsage?: OnUsage,
   mode: AiMode = DEFAULT_MODE,
+  log?: (m: string) => void,
 ): Promise<{ code: string; session: CodeSession }> {
   const blender = engineOf(cfg.gaya) === "blender";
+  const timeoutMs = codeTimeoutMs(durations.reduce((a, b) => a + b, 0) / 30, blender);
   const session: CodeSession = blender
-    ? { messages: [], system: blenderSystem(cfg), mode, lang: "python" }
-    : { messages: [], system: codeSystem(cfg), mode };
+    ? { messages: [], system: blenderSystem(cfg), mode, lang: "python", timeoutMs }
+    : { messages: [], system: codeSystem(cfg), mode, timeoutMs };
   const brief = plan.scenes
     .map((s, i) => {
       const timing = words[i]?.length ? `\n  Word start frames: ${words[i].map((w) => `${w.t}@${w.s}`).join(" ")}` : "";
@@ -731,20 +782,22 @@ export async function writeSceneCode(
     `Video title: ${plan.judul}\nNumber of scenes: ${plan.scenes.length}\n\n${brief}\n\n${blender ? "Write scene.py." : "Write src/generated/Scenes.tsx."}`,
     "kode",
     onUsage,
+    log,
   );
   return { code, session };
 }
 
-export async function fixSceneCode(session: CodeSession, error: string, onUsage?: OnUsage): Promise<string> {
+export async function fixSceneCode(session: CodeSession, error: string, onUsage?: OnUsage, log?: (m: string) => void): Promise<string> {
   return ask(
     session,
     `The code failed. Fix the cause and return the complete corrected file.\n\nError output:\n${error.slice(-6000)}`,
     "perbaikan",
     onUsage,
+    log,
   );
 }
 
-export async function reviseSceneCode(session: CodeSession, feedback: string, onUsage?: OnUsage, timing = ""): Promise<string> {
+export async function reviseSceneCode(session: CodeSession, feedback: string, onUsage?: OnUsage, timing = "", log?: (m: string) => void): Promise<string> {
   return ask(
     session,
     `The user watched the rendered video and requests these changes (in Indonesian):\n"${feedback}"\n\n${
@@ -752,5 +805,6 @@ export async function reviseSceneCode(session: CodeSession, feedback: string, on
     }`,
     "revisi",
     onUsage,
+    log,
   );
 }

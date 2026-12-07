@@ -471,10 +471,21 @@ export function trashJob(id: string, by: string) {
   const dest = path.join(TRASH_DIR, path.basename(dir));
   if (fs.existsSync(dest)) fs.rmSync(dest, { recursive: true, force: true });
   fs.renameSync(dir, dest);
-  const audio = path.join(ROOT, "public", "jobs", path.basename(dir));
-  if (fs.existsSync(audio)) fs.renameSync(audio, path.join(dest, "_audio"));
   fs.writeFileSync(path.join(dest, "deleted.json"), JSON.stringify({ at: new Date().toISOString(), by }, null, 2));
+  const audio = path.join(ROOT, "public", "jobs", path.basename(dir));
+  if (fs.existsSync(audio)) moveDir(audio, path.join(dest, "_audio"));
   purgeTrash();
+}
+
+/** rename, atau salin lalu hapus bila sumber dan tujuan beda mount (EXDEV: public/jobs dan jobs dipasang terpisah di pod). */
+function moveDir(src: string, dest: string) {
+  try {
+    fs.renameSync(src, dest);
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EXDEV") throw e;
+    fs.cpSync(src, dest, { recursive: true });
+    fs.rmSync(src, { recursive: true, force: true });
+  }
 }
 
 function purgeTrash() {

@@ -252,7 +252,7 @@ async function voiceOver(plan: Plan, cfg: VideoConfig, id: string, base: string,
   const engine = engineOf(cfg.gaya);
   const audioDir = path.join(ROOT, "public", "jobs", id);
   fs.mkdirSync(audioDir, { recursive: true });
-  const voice = await narrate(plan.scenes.map((s) => s.narasi), path.join(audioDir, base), cfg.suara, cfg.gayaNarasi);
+  const voice = await narrate(plan.scenes.map((s) => s.narasi), path.join(audioDir, base), cfg.suara, cfg.gayaNarasi, r.log);
   const cut = splitNarration(voice.words, voice.seconds, plan.scenes.map((s) => Math.min(3, Math.max(0, Number(s.jeda) || 0))));
   const { durations, sceneWords } = cut;
   const audioFile = `jobs/${id}/${path.basename(voice.file)}`;

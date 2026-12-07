@@ -27,8 +27,24 @@ function parseWordBoundaries(raw: string): TimedWord[] {
   return words.sort((a, b) => a.start - b.start);
 }
 
-/** Buat file mp3 narasi (Edge TTS). Kembalikan durasi (detik) + timing per kata. */
-export async function synthesize(text: string, outFile: string, voice?: string): Promise<{ seconds: number; words: TimedWord[] }> {
+/**
+ * Buat file mp3 narasi (Edge TTS). Kembalikan durasi (detik) + timing per kata.
+ * Koneksi ke Edge kadang putus di tengah (ETIMEDOUT, "no turn.end received"), jadi dicoba sampai 6x dengan jeda (total jeda ±50 detik).
+ */
+export async function synthesize(text: string, outFile: string, voice?: string, log?: (m: string) => void): Promise<{ seconds: number; words: TimedWord[] }> {
+  const waits = [2000, 5000, 10000, 15000, 20000];
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await synthesizeOnce(text, outFile, voice);
+    } catch (e) {
+      if (attempt > waits.length) throw new Error(`Suara Edge TTS gagal ${attempt}x: ${(e as Error).message}`);
+      log?.(`Suara Edge TTS terputus (${(e as Error).message.slice(0, 120)}), coba lagi ${attempt + 1}/${waits.length + 1}...`);
+      await new Promise((r) => setTimeout(r, waits[attempt - 1]));
+    }
+  }
+}
+
+async function synthesizeOnce(text: string, outFile: string, voice?: string): Promise<{ seconds: number; words: TimedWord[] }> {
   const tts = new MsEdgeTTS();
   try {
     await tts.setMetadata(voice || env("TTS_VOICE", "id-ID-GadisNeural"), OUTPUT_FORMAT.AUDIO_24KHZ_96KBITRATE_MONO_MP3, {
@@ -74,7 +90,7 @@ export const geminiReady = () => Boolean(process.env.GEMINI_API_KEY);
  * Bacakan SELURUH narasi dalam satu tarikan agar intonasi menyambung seperti orang bercerita, lalu tandai setiap kata
  * dengan scene asalnya. outBase tanpa ekstensi; ekstensi (.mp3 / .wav) dipilih sesuai mesin suara.
  */
-export async function narrate(scenes: string[], outBase: string, voice: string, style: string): Promise<Narration> {
+export async function narrate(scenes: string[], outBase: string, voice: string, style: string, log?: (m: string) => void): Promise<Narration> {
   const text = scenes.map((s) => s.trim()).join(" ");
   if (isGemini(voice)) {
     const file = outBase + ".wav";
@@ -84,7 +100,7 @@ export async function narrate(scenes: string[], outBase: string, voice: string, 
     return { file, seconds: pcm.length / rate, words: alignWords(pcm, rate, tokens) };
   }
   const file = outBase + ".mp3";
-  const { seconds, words } = await synthesize(text, file, voice);
+  const { seconds, words } = await synthesize(text, file, voice, log);
   return { file, seconds, words: assignScenes(words, scenes) };
 }
 

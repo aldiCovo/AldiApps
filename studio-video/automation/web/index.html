@@ -616,10 +616,12 @@
                   <div class="wide"><label class="yt-lbl" for="thTime">Gambar dari video (geser untuk memilih momen)</label><input type="range" id="thTime" min="0" max="10" step="0.1" value="1"></div>
                   <div class="wide th-ai">
                     <select id="thNuansa" aria-label="Nuansa AI"><option value="dramatis">Dramatis</option><option value="pop">Cerah pop</option><option value="gelap">Gelap sinematik</option><option value="neon">Neon</option></select>
+                    <button class="btn primary" id="thClaude" title="Claude melihat frame lalu memilih zoom ke subjek, teks, template, penanda, emoji, dan warna. Gratis dengan langganan Claude.">🎯 Thumbnail otomatis (Claude)</button>
                     <button class="btn" id="thAi">✨ Percantik dengan AI</button>
                     <button class="btn ghost hidden" id="thAsli">Pakai frame asli</button>
                   </div>
                   <div class="wide th-ai-list" id="thAiList"></div>
+                  <p class="wide meter hidden" id="thArahInfo" style="margin:0"></p>
                   <div><label class="yt-lbl" for="thTeks">Teks</label><select id="thTeks"></select></div>
                   <div><label class="yt-lbl" for="thCustom">Atau tulis sendiri</label><input type="text" id="thCustom" maxlength="40" placeholder="2-4 kata"></div>
                   <div><label class="yt-lbl" for="thGaya">Template</label><select id="thGaya">
@@ -1077,7 +1079,7 @@ function renderYt(j) {
   thVid.src = "/media/" + encodeURIComponent(j.id) + "/video.mp4";
   thVid.onloadedmetadata = () => { $("#thTime").max = Math.max(0.1, thVid.duration - 0.1).toFixed(1); $("#thTime").value = Math.min(1, thVid.duration / 2).toFixed(1); thVid.currentTime = +$("#thTime").value; };
   thVid.onseeked = () => drawThumb();
-  thBg = null; thAiImgs.length = 0; $("#thAiList").innerHTML = ""; $("#thAsli").classList.add("hidden");
+  thBg = null; thArah = null; thAiImgs.length = 0; $("#thAiList").innerHTML = ""; $("#thAsli").classList.add("hidden"); $("#thArahInfo").classList.add("hidden");
   $("#thAi").classList.toggle("hidden", !(status && status.thumbnailAi));
   $("#thNuansa").classList.toggle("hidden", !(status && status.thumbnailAi));
   $("#thAiInfo").classList.toggle("hidden", !(status && status.thumbnailAi));
@@ -1114,11 +1116,15 @@ function thStroke(x, l, lx, y, fill, stroke, lw) {
 async function drawThumb() {
   await thFont();
   const c = $("#thCanvas"), x = c.getContext("2d"), W = c.width, H = c.height, lebar = W > H;
+  thSubjek = null;
   x.save();
-  x.filter = thBg ? "none" : "contrast(1.12) saturate(1.25)";
-  if (thBg) thCover(x, thBg, thBg.naturalWidth, thBg.naturalHeight, W, H);
-  else if (thVid.videoWidth) thCover(x, thVid, thVid.videoWidth, thVid.videoHeight, W, H);
-  else { x.fillStyle = "#222"; x.fillRect(0, 0, W, H); }
+  if (thArah && !thBg && thVid.videoWidth) thLatarClaude(x, W, H);
+  else {
+    x.filter = thBg ? "none" : "contrast(1.12) saturate(1.25)";
+    if (thBg) thCover(x, thBg, thBg.naturalWidth, thBg.naturalHeight, W, H);
+    else if (thVid.videoWidth) thCover(x, thVid, thVid.videoWidth, thVid.videoHeight, W, H);
+    else { x.fillStyle = "#222"; x.fillRect(0, 0, W, H); }
+  }
   x.restore();
   const bingkai = $("#thBingkai").checked;
   if (bingkai) {
@@ -1196,7 +1202,8 @@ async function drawThumb() {
   }
   // Penanda: panah dan/atau lingkaran ke subjek di tengah area yang tidak tertutup teks.
   const aksen = $("#thAksen").value;
-  const cy = teks ? (atas ? (y0 + blockH + H) / 2 : y0 / 2) : H / 2, cx = W * (lebar ? 0.62 : 0.5), r = Math.min(W, H) * (lebar ? 0.2 : 0.24);
+  let cy = teks ? (atas ? (y0 + blockH + H) / 2 : y0 / 2) : H / 2, cx = W * (lebar ? 0.62 : 0.5), r = Math.min(W, H) * (lebar ? 0.2 : 0.24);
+  if (thSubjek) { cx = thSubjek.cx; cy = thSubjek.cy; r = Math.max(Math.min(W, H) * 0.12, Math.max(thSubjek.rw, thSubjek.rh) * 0.55); }
   if (aksen === "lingkaran" || aksen === "keduanya") {
     x.save(); x.strokeStyle = "#ff2d2d"; x.lineWidth = Math.min(W, H) * 0.018; x.shadowColor = "rgba(0,0,0,0.5)"; x.shadowBlur = 12;
     x.beginPath(); x.ellipse(cx, cy, r * 1.15, r, -0.1, 0, Math.PI * 2); x.stroke(); x.restore();
@@ -1219,9 +1226,74 @@ async function drawThumb() {
 }
 ["thTeks", "thCustom", "thGaya", "thPos", "thAksen", "thEmoji", "thBingkai"].forEach(id => $("#" + id).addEventListener("input", drawThumb));
 $("#thTime").addEventListener("input", () => { thPakai(null); thVid.currentTime = +$("#thTime").value; });
-function thPakai(img) {
+/* ---------- Thumbnail otomatis (Claude): arahan + efek di browser ---------- */
+let thArah = null;   // arahan Claude untuk frame saat ini
+let thSubjek = null; // posisi subjek di kanvas (untuk panah/lingkaran)
+const GRADING = {
+  kontras: "contrast(1.18) saturate(1.3)",
+  hangat: "contrast(1.12) saturate(1.3) sepia(0.18)",
+  dingin: "contrast(1.15) saturate(1.1) hue-rotate(-8deg) brightness(0.95)",
+  cerah: "brightness(1.08) contrast(1.08) saturate(1.45)",
+};
+/** Latar dari frame + arahan Claude: blur teks/subtitle di frame, zoom ke subjek, blur latar, color grading. */
+function thLatarClaude(x, W, H) {
+  const a = thArah, sw = thVid.videoWidth, sh = thVid.videoHeight;
+  // 1) Frame bersih: area teks/subtitle yang sudah ada diburamkan kuat.
+  const b = document.createElement("canvas"); b.width = sw; b.height = sh;
+  const bx = b.getContext("2d"); bx.drawImage(thVid, 0, 0);
+  for (const t of a.teksDiFrame || []) {
+    const pad = 0.015, rx = Math.max(0, t.x - pad) * sw, ry = Math.max(0, t.y - pad) * sh, rw = Math.min(1, t.w + pad * 2) * sw, rh = Math.min(1, t.h + pad * 2) * sh;
+    bx.save(); bx.beginPath(); bx.rect(rx, ry, rw, rh); bx.clip(); bx.filter = `blur(${Math.round(Math.max(10, sw * 0.02))}px)`; bx.drawImage(b, 0, 0); bx.drawImage(b, 0, 0); bx.restore();
+  }
+  // 2) Zoom: subjek mengisi ±55% kanvas, digeser menjauhi area teks.
+  const s0 = Math.max(W / sw, H / sh), sj = a.subjek;
+  const isi = Math.max((sj.w * sw * s0) / W, (sj.h * sh * s0) / H);
+  const z = Math.min(1.8, Math.max(1, 0.55 / Math.max(0.05, isi))), sc = s0 * z;
+  const scx = (sj.x + sj.w / 2) * sw, scy = (sj.y + sj.h / 2) * sh;
+  const ty = $("#thPos").value === "atas" ? H * 0.6 : H * 0.42;
+  const dx = Math.min(0, Math.max(W - sw * sc, W / 2 - scx * sc)), dy = Math.min(0, Math.max(H - sh * sc, ty - scy * sc));
+  const g = GRADING[a.grading] || GRADING.kontras;
+  thSubjek = { cx: dx + scx * sc, cy: dy + scy * sc, rw: sj.w * sw * sc, rh: sj.h * sh * sc };
+  if (a.latarBlur) {
+    x.filter = `${g} blur(${Math.round(Math.min(W, H) * 0.012)}px) brightness(0.78)`;
+    x.drawImage(b, dx, dy, sw * sc, sh * sc);
+    // Lapisan tajam dengan tepi lembut di sekitar subjek.
+    const t = document.createElement("canvas"); t.width = W; t.height = H;
+    const tx = t.getContext("2d"); tx.filter = g; tx.drawImage(b, dx, dy, sw * sc, sh * sc); tx.filter = "none";
+    const R = Math.max(thSubjek.rw, thSubjek.rh) * 0.85;
+    const m = tx.createRadialGradient(thSubjek.cx, thSubjek.cy, R * 0.55, thSubjek.cx, thSubjek.cy, R);
+    m.addColorStop(0, "rgba(0,0,0,1)"); m.addColorStop(1, "rgba(0,0,0,0)");
+    tx.globalCompositeOperation = "destination-in"; tx.fillStyle = m; tx.fillRect(0, 0, W, H);
+    x.filter = "none"; x.drawImage(t, 0, 0);
+  } else {
+    x.filter = g; x.drawImage(b, dx, dy, sw * sc, sh * sc);
+  }
+  x.filter = "none";
+  // Cahaya pinggir halus agar subjek "keluar" dari layar.
+  const v = x.createRadialGradient(thSubjek.cx, thSubjek.cy, Math.min(W, H) * 0.3, thSubjek.cx, thSubjek.cy, Math.max(W, H) * 0.8);
+  v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,0.45)");
+  x.fillStyle = v; x.fillRect(0, 0, W, H);
+}
+$("#thClaude").onclick = (e) => busyBtn(e.currentTarget, "Claude melihat frame…", async () => {
+  if (!currentJob || !thVid.videoWidth) throw new Error("Video belum termuat.");
+  const k = Math.min(1, 1024 / Math.max(thVid.videoWidth, thVid.videoHeight));
+  const f = document.createElement("canvas"); f.width = Math.round(thVid.videoWidth * k); f.height = Math.round(thVid.videoHeight * k);
+  f.getContext("2d").drawImage(thVid, 0, 0, f.width, f.height);
+  const r = await api("/api/jobs/" + encodeURIComponent(currentJob.id) + "/thumbnail-claude", { frame: f.toDataURL("image/jpeg", 0.85) });
+  const a = r.arahan;
+  thArah = a; thPakai(null, true);
+  const opsi = [...$("#thTeks").options].map(o => o.value.toUpperCase());
+  if (opsi.includes(a.teks)) { $("#thTeks").value = [...$("#thTeks").options].find(o => o.value.toUpperCase() === a.teks).value; $("#thCustom").value = ""; } else $("#thCustom").value = a.teks;
+  $("#thGaya").value = a.template; $("#thPos").value = a.posisi; $("#thAksen").value = a.aksen; $("#thEmoji").value = a.emoji; $("#thBingkai").checked = false;
+  $("#thArahInfo").textContent = "Arahan Claude: " + a.alasan + " Semua pilihan di bawah tetap bisa diubah.";
+  $("#thArahInfo").classList.remove("hidden"); $("#thAsli").classList.remove("hidden");
+  await drawThumb();
+  api("/api/jobs/" + encodeURIComponent(currentJob.id)).then(j => renderBiaya(j.biaya)).catch(() => {});
+});
+function thPakai(img, simpanArah) {
   thBg = img;
-  $("#thAsli").classList.toggle("hidden", !img);
+  if (!simpanArah && !img) { thArah = null; $("#thArahInfo").classList.add("hidden"); }
+  $("#thAsli").classList.toggle("hidden", !img && !thArah);
   document.querySelectorAll("#thAiList img").forEach(el => el.classList.toggle("on", el._img === img));
   drawThumb();
 }

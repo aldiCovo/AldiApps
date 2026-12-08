@@ -17,6 +17,10 @@ export type VideoConfig = {
   maskot: string; // gaya 3D/diorama: id maskot pemandu (lihat MASKOT) atau "none" = tanpa maskot
   font: string; // gaya 3D/diorama: huruf teks layar & subtitle (lihat FONTS)
   catatan?: string; // permintaan tambahan bebas
+  /** Format/struktur cerita (lihat FORMAT). "" = dipilih AI sesuai topik. Variasi format menjaga kanal tidak terlihat seperti template. */
+  format?: string;
+  /** Pendapat, pengalaman, atau sudut pandang kreator sendiri yang wajib masuk ke narasi (kebijakan YouTube: konten harus membawa insight kreator). */
+  sudutPandang?: string;
 };
 
 export const DEFAULT_CONFIG: VideoConfig = {
@@ -59,6 +63,20 @@ export const SFX: { id: string; ket: string }[] = [
   { id: "ding", ket: "denting lonceng: berhasil, momen kagum" },
 ];
 export const SFX_IDS = SFX.map((s) => s.id) as [string, ...string[]];
+
+/** Format cerita. Video satu kanal yang selalu memakai struktur sama dinilai YouTube sebagai "template / produksi massal"
+ * (tidak dimonetisasi), jadi Studio memvariasikan format antar video. */
+export const FORMAT: { id: string; label: string; ket: string }[] = [
+  { id: "proses", label: "Proses bertahap", ket: "cara kerja / proses langkah demi langkah, tahap diberi nomor" },
+  { id: "kenapa", label: "Kenapa bisa begitu?", ket: "satu pertanyaan besar dijawab pelan-pelan dengan penyebab dan bukti, diakhiri insight" },
+  { id: "mitos", label: "Mitos vs fakta", ket: "2-4 anggapan yang salah kaprah, masing-masing dibantah atau dibenarkan dengan bukti" },
+  { id: "banding", label: "Perbandingan", ket: "dua hal (atau dulu vs sekarang) dibandingkan dari beberapa sisi, lalu kesimpulan" },
+  { id: "cerita", label: "Kisah / cerita", ket: "alur naratif dengan tokoh, konflik, titik balik, dan pelajaran (tanpa tahap bernomor)" },
+  { id: "andaikan", label: "Apa jadinya kalau…", ket: "skenario pengandaian yang ditelusuri dengan logika dan fakta ilmiah" },
+  { id: "daftar", label: "Daftar / hitung mundur", ket: "3-5 hal teratas dengan urutan hitung mundur, yang paling mengejutkan di akhir" },
+  { id: "tanya", label: "Tebak-tebakan / kuis", ket: "penonton diajak menebak dulu, jawaban dan penjelasannya dibuka setelahnya" },
+];
+export const formatOf = (id?: string) => FORMAT.find((f) => f.id === id) ?? null;
 
 export const GAYA_LABEL: Record<Gaya, string> = {
   kinetic: "Motion graphics / explainer kinetik (teks besar, kartu UI, angka berjalan, potongan cepat)",
@@ -140,5 +158,7 @@ export function normalizeConfig(c: Partial<VideoConfig>): VideoConfig {
     maskot: d.maskot === "none" || maskotOf(String(d.maskot)) ? String(d.maskot) : DEFAULT_CONFIG.maskot,
     font: FONTS.some((f) => f.id === d.font) ? String(d.font) : DEFAULT_CONFIG.font,
     catatan: d.catatan?.trim() || undefined,
+    format: formatOf(d.format) ? d.format : undefined,
+    sudutPandang: String(d.sudutPandang ?? "").trim().slice(0, 1000) || undefined,
   };
 }

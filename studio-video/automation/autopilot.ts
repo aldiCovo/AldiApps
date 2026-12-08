@@ -4,7 +4,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { makeMasterPrompt, makePlan, type AiMode } from "./claude";
-import { DEFAULT_CONFIG, maskotOf, normalizeConfig, SUARA, suaraCocok, type Bahasa, type Rasio } from "./config";
+import { DEFAULT_CONFIG, formatOf, maskotOf, normalizeConfig, SUARA, suaraCocok, type Bahasa, type Rasio } from "./config";
 import { jobDirOf, produce, type Reporter } from "./pipeline";
 import { geminiReady } from "./tts";
 import type { OnUsage, UsageEntry } from "./usage";
@@ -12,7 +12,8 @@ import { DATA_DIR } from "./users";
 import { bahasaPasar, gagasanDari, risetViral, type LaporanViral, type Pasar } from "./viral";
 
 export type GayaAutopilot = "ai" | "kartun" | "diorama";
-type PerPasar = { jumlah: number; suara: string; audiens: string };
+/** sudutPandang: ciri khas & pendapat kreator untuk kanal ini, dimasukkan ke setiap video (kebijakan orisinalitas YouTube). */
+type PerPasar = { jumlah: number; suara: string; audiens: string; sudutPandang: string };
 export type AutopilotSetelan = {
   aktif: boolean;
   jam: string; // "HH:MM" WIB
@@ -29,7 +30,7 @@ export type AutopilotRun = {
   mulai: string;
   selesai: string | null;
   laporan: string[]; // id laporan viral
-  video: { judul: string; gaya: string; bahasa: Bahasa; jobId: string | null; error: string | null }[];
+  video: { judul: string; gaya: string; bahasa: Bahasa; format?: string; jobId: string | null; error: string | null }[];
   error: string | null;
 };
 type State = { setelan: AutopilotSetelan; terakhir: string; riwayat: AutopilotRun[] };
@@ -52,6 +53,7 @@ function cleanPasar(x: Partial<PerPasar> | undefined, p: Pasar): PerPasar {
     jumlah: Math.min(4, Math.max(0, Math.round(Number(x?.jumlah ?? 2)))),
     suara: ok ? suara : SUARA_DEFAULT[p](),
     audiens: String(x?.audiens ?? "").trim().slice(0, 200) || AUDIENS_DEFAULT[p],
+    sudutPandang: String(x?.sudutPandang ?? "").trim().slice(0, 1000),
   };
 }
 
@@ -117,6 +119,39 @@ function saveRun(run: AutopilotRun) {
   write(s);
 }
 
+/** Video autopilot 14 hari terakhir untuk satu pasar ("judul" (format)), agar riset tidak mengulang topik/format. */
+export function videoTerakhir(pasar: Pasar): string[] {
+  const bahasa = bahasaPasar(pasar);
+  const batas = new Date(Date.now() - 14 * 86400_000).toISOString();
+  return read()
+    .riwayat.filter((r) => r.mulai >= batas)
+    .flatMap((r) => r.video.filter((v) => v.bahasa === bahasa && !v.error).map((v) => `"${v.judul}"${v.format ? ` (format: ${formatOf(v.format)?.label ?? v.format})` : ""}`))
+    .slice(0, 20);
+}
+
+/** Format video terakhir untuk satu pasar (terbaru dulu). */
+function formatTerakhir(pasar: Pasar): string[] {
+  const bahasa = bahasaPasar(pasar);
+  return read().riwayat.flatMap((r) => r.video.filter((v) => v.bahasa === bahasa && !v.error && v.format).map((v) => v.format as string));
+}
+
+/**
+ * Ambil n ide terbaik dengan format yang berbeda-beda dan tidak sama dengan format video terakhir pasar ini,
+ * agar kanal tidak terlihat seperti template. Bila tidak cukup ide yang berbeda, sisanya diisi urut skor.
+ */
+export function pilihIde<T extends { format?: string }>(ide: T[], n: number, terakhir: string[]): T[] {
+  const dipakai = new Set(terakhir.slice(0, 2));
+  const out: T[] = [];
+  for (const d of ide) {
+    if (out.length >= n) break;
+    if (d.format && dipakai.has(d.format)) continue;
+    out.push(d);
+    if (d.format) dipakai.add(d.format);
+  }
+  for (const d of ide) if (out.length < n && !out.includes(d)) out.push(d);
+  return out;
+}
+
 type Antre = { pasar: Pasar; lap: LaporanViral; ide: LaporanViral["ide"][number]; pre: UsageEntry[] };
 
 /**
@@ -140,11 +175,11 @@ export async function runAutopilot(
       r.log(`Autopilot: riset viral ${pasar === "id" ? "Indonesia" : "internasional"} untuk ${n} video.`);
       const pre: UsageEntry[] = [];
       try {
-        const lap = await risetViral(pasar, r.log, (u) => (pre.push(u), opts.ledger(u)), opts.mode);
+        const lap = await risetViral(pasar, r.log, (u) => (pre.push(u), opts.ledger(u)), opts.mode, videoTerakhir(pasar));
         run.laporan.push(lap.id);
         lap.catatan.forEach((c) => r.log(`Catatan: ${c}`));
         // Biaya riset dihitung di video pertama pasar ini.
-        perPasar.push(lap.ide.slice(0, n).map((ide, i) => ({ pasar, lap, ide, pre: i === 0 ? pre : [] })));
+        perPasar.push(pilihIde(lap.ide, n, formatTerakhir(pasar)).map((ide, i) => ({ pasar, lap, ide, pre: i === 0 ? pre : [] })));
       } catch (e) {
         r.log(`Riset ${pasar === "id" ? "Indonesia" : "internasional"} gagal: ${(e as Error).message}`);
       }
@@ -157,11 +192,11 @@ export async function runAutopilot(
     for (const [n, a] of antre.entries()) {
       const bahasa = bahasaPasar(a.pasar);
       const gaya = set.gaya === "ai" ? a.ide.gaya : set.gaya;
-      const v: AutopilotRun["video"][number] = { judul: a.ide.judul, gaya, bahasa, jobId: null, error: null };
+      const v: AutopilotRun["video"][number] = { judul: a.ide.judul, gaya, bahasa, format: a.ide.format, jobId: null, error: null };
       run.video.push(v);
       saveRun(run);
       try {
-        r.log(`Autopilot video ${n + 1}/${antre.length} (${bahasa === "en" ? "English" : "Indonesia"}): "${a.ide.judul}" (${gaya}${gaya !== a.ide.gaya ? `, saran AI ${a.ide.gaya}` : ""}, skor ${a.ide.skor}).`);
+        r.log(`Autopilot video ${n + 1}/${antre.length} (${bahasa === "en" ? "English" : "Indonesia"}): "${a.ide.judul}" (${gaya}${gaya !== a.ide.gaya ? `, saran AI ${a.ide.gaya}` : ""}, format ${formatOf(a.ide.format)?.label ?? "bebas"}, skor ${a.ide.skor}).`);
         const g = gagasanDari(a.ide, bahasa);
         const p = set[a.pasar];
         const cfg = normalizeConfig({
@@ -169,6 +204,8 @@ export async function runAutopilot(
           topik: g.topik,
           judul: a.ide.judul,
           catatan: g.catatan,
+          format: g.format,
+          sudutPandang: set[a.pasar].sudutPandang,
           gaya,
           bahasa,
           durasi: set.durasi,

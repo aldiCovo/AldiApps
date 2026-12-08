@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import type { SceneWord } from "../src/auto/types";
-import { BAHASA_LABEL, DEFAULT_CONFIG, engineOf, FONTS, GAYA_LABEL, maskotOf, maxWords, SFX, SFX_IDS, sceneRange, size, SUARA, type VideoConfig } from "./config";
+import { BAHASA_LABEL, DEFAULT_CONFIG, engineOf, FONTS, FORMAT, formatOf, GAYA_LABEL, maskotOf, maxWords, SFX, SFX_IDS, sceneRange, size, SUARA, type VideoConfig } from "./config";
 import { env, ROOT } from "./env";
 import { priceUsd, type Langkah, type OnUsage, type UsageEntry } from "./usage";
 
@@ -144,6 +144,29 @@ const langCode = (cfg: VideoConfig) =>
     ? "\n\nLANGUAGE: this video is in ENGLISH. Every on-screen text you write (headlines, labels, cards, chips, 3D titles) must be in English, and numbers use English formatting (384,000; 2.5)."
     : "";
 
+// ---------- Orisinalitas (kebijakan monetisasi YouTube) ----------
+// YouTube tidak memonetisasi kanal yang isinya "inauthentic" (template / produksi massal tanpa insight kreator),
+// "reused" (membacakan berita/teks orang lain), atau AI persona yang tampil sebagai ahli kesehatan/keuangan/hukum/politik.
+// Aturan ini dipakai di master prompt, storyboard, dan riset viral agar video Studio tidak masuk kriteria itu.
+
+const ORISINAL = `
+ORISINALITAS (WAJIB, agar video tetap layak dimonetisasi YouTube)
+- Video harus MENAMBAH NILAI, bukan mengulang berita: jelaskan kenapa/bagaimana, beri konteks, analisis, perbandingan, atau pelajaran yang bisa dipakai penonton. Dilarang membacakan atau memparafrasekan judul/isi berita, siaran pers, Wikipedia, atau teks sumber kalimat demi kalimat.
+- Minimal satu INSIGHT yang tidak tertulis langsung di sumber: kesimpulan, sudut pandang, analogi yang segar, atau "jadi apa artinya buat kamu".
+- Alur, hook, dan kalimat penutup harus khas untuk topik ini. Hindari pola baku yang sama di setiap video (mis. selalu "Tahukah kamu..." atau selalu "follow untuk fakta lainnya").
+- Jika ada SUDUT PANDANG KREATOR, itu inti video: masukkan ke narasi sebagai pendapat/pengalaman kreator sendiri (orang pertama, "menurut saya"/"I think"), jangan diubah maknanya.
+- Maskot/narator TIDAK boleh tampil sebagai dokter, penasihat keuangan, pengacara, atau ahli politik. Untuk topik kesehatan, keuangan, hukum, atau politik: berikan informasi umum dan konteks saja, tanpa diagnosis, saran investasi, atau saran hukum pribadi; bila perlu sarankan bertanya ke ahlinya.
+- Jangan memakai sensasi kosong: tanpa tragedi/penderitaan yang dieksploitasi, tanpa visual yang meniru kejadian nyata seolah sungguhan (kematian tokoh, bencana palsu), tanpa klaim menyesatkan di judul.`;
+
+/** Format & sudut pandang dari konfigurasi, untuk input Claude. */
+const formatInfo = (cfg: VideoConfig) => {
+  const f = formatOf(cfg.format);
+  return (
+    (f ? `- Format cerita: ${f.label} (${f.ket})\n` : "- Format cerita: pilih yang paling cocok untuk topik (proses bertahap, kenapa bisa begitu, mitos vs fakta, perbandingan, kisah, apa jadinya kalau, daftar hitung mundur, atau kuis)\n") +
+    (cfg.sudutPandang ? `- SUDUT PANDANG KREATOR (wajib masuk narasi): ${cfg.sudutPandang}\n` : "")
+  );
+};
+
 // ---------- 0. Gagasan -> Master Prompt ----------
 
 const MASTER_SYSTEM = `Kamu adalah prompt engineer dan produser video animasi. Ubah gagasan mentah pengguna menjadi MASTER PROMPT yang jelas, lengkap, dan siap dipakai AI lain untuk menulis storyboard video animasi berbahasa Indonesia.
@@ -157,11 +180,13 @@ Bagian wajib:
 5. ARAHAN VISUAL: palet, motif visual, elemen yang wajib muncul (diagram, angka, perbandingan, karakter jika gaya kartun), ritme potongan shot.
 6. ARAHAN AUDIO: karakter suara narator, tempo, momen efek suara.
 7. BATASAN: durasi, jumlah kata narasi maksimal, hal yang harus dihindari (misinformasi, istilah sulit tanpa penjelasan, dll.).
-Jika gagasan ambigu, pilih tafsiran paling menarik dan masuk akal; jangan bertanya balik.`;
+8. FORMAT & NILAI TAMBAH: format cerita yang dipakai (salin dari konfigurasi, atau pilih yang paling cocok) dan bagaimana alurnya mengikuti format itu; insight orisinal video ini; dan sudut pandang kreator bila ada.
+Jika gagasan ambigu, pilih tafsiran paling menarik dan masuk akal; jangan bertanya balik.
+${ORISINAL}`;
 
 export async function makeMasterPrompt(cfg: VideoConfig, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<string> {
   const { width, height } = size(cfg.rasio);
-  const input = `GAGASAN:\n${cfg.topik}\n\nKONFIGURASI:\n- Judul: ${cfg.judul ?? "(buatkan)"}\n- Durasi target: ${cfg.durasi} detik (maks ${maxWords(cfg.durasi)} kata narasi)\n- Rasio: ${cfg.rasio} (${width}x${height}, 30 fps, MP4 H.264 + AAC)\n- Gaya animasi: ${GAYA_LABEL[cfg.gaya]}\n- Target penonton: ${cfg.audiens}\n- Gaya narasi: ${cfg.gayaNarasi}\n- Suara: ${SUARA.find((s) => s.id === cfg.suara)?.label ?? cfg.suara}\n- Bahasa video: ${BAHASA_LABEL[cfg.bahasa]}\n${cfg.catatan ? `- Catatan tambahan: ${cfg.catatan}\n` : ""}`;
+  const input = `GAGASAN:\n${cfg.topik}\n\nKONFIGURASI:\n- Judul: ${cfg.judul ?? "(buatkan)"}\n- Durasi target: ${cfg.durasi} detik (maks ${maxWords(cfg.durasi)} kata narasi)\n- Rasio: ${cfg.rasio} (${width}x${height}, 30 fps, MP4 H.264 + AAC)\n- Gaya animasi: ${GAYA_LABEL[cfg.gaya]}\n- Target penonton: ${cfg.audiens}\n- Gaya narasi: ${cfg.gayaNarasi}\n- Suara: ${SUARA.find((s) => s.id === cfg.suara)?.label ?? cfg.suara}\n- Bahasa video: ${BAHASA_LABEL[cfg.bahasa]}\n${formatInfo(cfg)}${cfg.catatan ? `- Catatan tambahan: ${cfg.catatan}\n` : ""}`;
   if (mode === "langganan") {
     const res = await runClaudeCli(["--effort", "low", "--no-session-persistence", "--system-prompt", MASTER_SYSTEM + bahasaRule(cfg)], input);
     onUsage?.(cliEntry(res, "prompt", false));
@@ -234,7 +259,9 @@ const planSystem = (cfg: VideoConfig) => {
   const sc = sceneRange(cfg.durasi, cfg.gaya);
   const orient = cfg.rasio === "16:9" ? "horizontal 16:9 (YouTube biasa)" : "vertikal 9:16 (Shorts, TikTok, Reels)";
   return `Kamu adalah penulis naskah dan sutradara video animasi berbahasa Indonesia, bergaya motion design yang cepat dan modern.
-Dari master prompt / permintaan pengguna, buat rencana video ${orient} berdurasi sekitar ${cfg.durasi} detik: ${sc.min}-${sc.max} scene, total narasi semua scene MAKSIMAL ${maxWords(cfg.durasi)} kata. Gaya narasi: ${cfg.gayaNarasi}. Target penonton: ${cfg.audiens}.${cfg.judul ? ` Gunakan judul: "${cfg.judul}".` : ""}`;
+Dari master prompt / permintaan pengguna, buat rencana video ${orient} berdurasi sekitar ${cfg.durasi} detik: ${sc.min}-${sc.max} scene, total narasi semua scene MAKSIMAL ${maxWords(cfg.durasi)} kata. Gaya narasi: ${cfg.gayaNarasi}. Target penonton: ${cfg.audiens}.${cfg.judul ? ` Gunakan judul: "${cfg.judul}".` : ""}
+${formatInfo(cfg).trim()}
+Susun alur scene sesuai format cerita itu (atau format yang tertulis di master prompt).`;
 };
 
 const PLAN_RULES = `
@@ -244,9 +271,10 @@ NASKAH
 - Kalimat pendek, gaya lisan anak muda yang tetap sopan. Satu ide per scene. Akurat secara ilmiah/faktual.
 - Tulis seperti orang BERCERITA, bukan membaca berita: seluruh narasi dibacakan sekali jalan, jadi kalimat antar scene harus menyambung (boleh satu kalimat berlanjut ke scene berikutnya). Variasikan panjang kalimat, pakai koma untuk napas, dan sesekali kata lisan alami ("nah", "ternyata", "bayangin", "coba tebak") tanpa berlebihan.
 - Gunakan angka konkret jika relevan (angka bagus untuk animasi counter).
-- Scene terakhir merangkum dalam 1 kalimat dan mengajak follow/komentar.
+- Scene terakhir menutup dengan insight atau pertanyaan yang khas untuk topik ini (boleh mengajak komentar), bukan kalimat penutup baku.
 - Narasi untuk text-to-speech: tanpa singkatan, simbol, atau emoji; tulis angka dengan digit (contoh: 2749, 90 persen).
 - Ikuti struktur, fakta, batas kata, dan penutup yang diminta master prompt dengan tepat.
+${ORISINAL}
 
 AUDIO (diisi per scene)
 - musik: biasanya "normal". "kuat" untuk aksi besar/klimaks, "pelan" untuk momen tenang/kagum, "hening" untuk menahan napas tepat sebelum momen puncak (musik berhenti, lalu kembali di scene berikutnya). Perubahan volume dibuat halus otomatis.
@@ -274,7 +302,7 @@ function planSystemFull(cfg: VideoConfig): string {
       : "";
   const diorama =
     cfg.gaya === "diorama"
-      ? `\n\nGAYA DIORAMA 3D (BLENDER) - menggantikan aturan VISUAL di atas\n- Video berupa infografis 3D low-poly yang rapi dan cerah, seperti diagram proses di buku pelajaran yang hidup: SATU diorama/potongan dunia yang sama dipakai di semua scene (mis. potongan gunung terbelah yang memperlihatkan lapisan tanah, batuan, dan air tanah; laut di satu sisi; pohon cemara low-poly; matahari; awan), kamera bergerak pelan dan menyambung antar scene, menyorot bagian yang sedang dijelaskan.\n- Proses digambarkan dengan partikel dan aliran yang bergerak: uap heksagon naik, awan berkumpul, hujan turun, air meresap lewat lapisan, mengalir di bawah tanah, keluar sebagai mata air, panah alur.\n- Robo (maskot robot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.\n- Tidak ada teks 3D di dalam dunia. Teks layar dibuat otomatis dari kicker, judulPendek, tahap, dan ket.\n- Isi kicker + judulPendek. Tiap scene: tahap (judul tahap singkat), ket (keterangan maks 60 karakter), bernomor (true untuk tahap proses; false untuk pembuka dan penutup). Usahakan 3-6 tahap bernomor.\n- Deskripsikan per scene di visual: bagian diorama yang disorot, partikel/aliran yang bergerak, posisi & gerak kamera (dari mana ke mana, menyambung dari scene sebelumnya), dan aksi Robo.`
+      ? `\n\nGAYA DIORAMA 3D (BLENDER) - menggantikan aturan VISUAL di atas\n- Video berupa infografis 3D low-poly yang rapi dan cerah, seperti diagram proses di buku pelajaran yang hidup: SATU diorama/potongan dunia yang sama dipakai di semua scene (mis. potongan gunung terbelah yang memperlihatkan lapisan tanah, batuan, dan air tanah; laut di satu sisi; pohon cemara low-poly; matahari; awan), kamera bergerak pelan dan menyambung antar scene, menyorot bagian yang sedang dijelaskan.\n- Proses digambarkan dengan partikel dan aliran yang bergerak: uap heksagon naik, awan berkumpul, hujan turun, air meresap lewat lapisan, mengalir di bawah tanah, keluar sebagai mata air, panah alur.\n- Robo (maskot robot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.\n- Tidak ada teks 3D di dalam dunia. Teks layar dibuat otomatis dari kicker, judulPendek, tahap, dan ket.\n- Isi kicker + judulPendek. Tiap scene: tahap (judul tahap singkat), ket (keterangan maks 60 karakter), bernomor (true untuk tahap proses; false untuk pembuka dan penutup). Untuk format proses bertahap usahakan 3-6 tahap bernomor; untuk format lain (kenapa, mitos vs fakta, perbandingan, kisah, kuis, dst.) beri nomor hanya bila memang ada urutan, dan isi tahap dengan label yang cocok formatnya (mis. "Mitos 1", "Dulu", "Sekarang", "Jawabannya").\n- Deskripsikan per scene di visual: bagian diorama yang disorot, partikel/aliran yang bergerak, posisi & gerak kamera (dari mana ke mana, menyambung dari scene sebelumnya), dan aksi Robo.`
       : "";
   const sinematik =
     engineOf(cfg.gaya) === "blender"
@@ -440,6 +468,10 @@ export const IdeViralSchema = z.object({
         hook: z.string().describe("Kalimat pembuka untuk 2 detik pertama, dalam BAHASA VIDEO"),
         gaya: z.enum(["kartun", "diorama"]).describe('"diorama" untuk proses/cara kerja/sains/struktur; "kartun" untuk cerita, kejadian, tokoh, humor'),
         alasanGaya: z.string().describe("Setengah kalimat bahasa Indonesia: kenapa gaya itu cocok"),
+        format: z.enum(FORMAT.map((f) => f.id) as [string, ...string[]]).describe("Format cerita video ini (lihat daftar FORMAT di instruksi)"),
+        nilaiTambah: z
+          .string()
+          .describe("1-2 kalimat bahasa Indonesia: insight/penjelasan orisinal yang diberikan video ini DI LUAR isi berita (bukan ringkasan berita)"),
         skor: z.number().describe("Potensi viral 1-100 (besar tren, rasa penasaran, cocok dijadikan animasi, umur tren)"),
         fakta: z.array(z.string()).describe("3-6 fakta kunci dengan angka dalam BAHASA VIDEO, HANYA dari bahan riset"),
         sumber: z.array(z.string()).describe("URL dari bahan riset yang mendukung fakta (boleh kosong bila tidak ada)"),
@@ -469,7 +501,15 @@ ATURAN
 - Fakta dan angka HANYA dari bahan riset. Jangan mengarang kejadian, kutipan, atau angka. Bila bahan tipis, buat sudut penjelasan umum yang tetap benar.
 - Topik tentang orang nyata: netral, tanpa tuduhan atau fitnah, tanpa menyebut hal yang belum pasti sebagai fakta. Topik musibah: hormati korban, fokus pada penjelasan dan cara aman.
 - Tren yang cepat basi diberi skor lebih rendah kecuali sangat besar hari ini.
-- Ikuti BAHASA VIDEO pasar ini. Kembalikan tepat 5 ide, urut dari skor tertinggi.`;
+- Ikuti BAHASA VIDEO pasar ini. Kembalikan tepat 5 ide, urut dari skor tertinggi.
+
+ORISINALITAS (kebijakan monetisasi YouTube: kanal yang terlihat seperti template/produksi massal atau hanya membacakan berita tidak dimonetisasi)
+- Buang tren yang satu-satunya isi videonya adalah mengabarkan berita (skor pertandingan, pengumuman, gosip). Ambil hanya bila ada sudut penjelasan yang bernilai: kenapa, bagaimana cara kerjanya, sejarah di baliknya, sains/angka di baliknya, atau pelajaran untuk penonton. Tulis sudut itu di nilaiTambah.
+- Pilih format cerita yang paling cocok per ide, dan buat 5 ide memakai format yang BERBEDA-BEDA sebisa mungkin. Format:
+${FORMAT.map((f) => `  - ${f.id}: ${f.label} (${f.ket})`).join("\n")}
+- Jangan memilih topik atau format yang sama dengan VIDEO TERAKHIR KANAL (bila diberikan); topik yang mirip boleh hanya dengan sudut dan format yang jelas berbeda.
+- Hindari ide yang membuat maskot/narator tampil sebagai ahli kesehatan, keuangan, hukum, atau politik yang memberi saran; untuk topik itu pilih sudut penjelasan umum.
+- Hindari tragedi/penderitaan sebagai tontonan dan judul yang menyesatkan.`;
 
 /**
  * Riset web lewat Claude Code (alat WebSearch, langganan pemilik). Dipakai untuk riset viral bila Gemini + Google Search
@@ -484,9 +524,11 @@ export async function webResearch(prompt: string, onUsage?: OnUsage, mode: AiMod
   return teks;
 }
 
-export async function analyzeViral(bahan: string, pasar: Pasar, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<IdeViral> {
+/** `terakhir`: daftar video terakhir kanal ini (judul + format), agar ide baru tidak mengulang topik/format yang sama. */
+export async function analyzeViral(bahan: string, pasar: Pasar, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE, terakhir: string[] = []): Promise<IdeViral> {
   const today = new Date().toLocaleDateString("id-ID", { dateStyle: "full", timeZone: "Asia/Jakarta" });
-  const r = await structured(IdeViralSchema, `${VIRAL_SYSTEM}\n\n${PASAR_INFO[pasar]}`, `Hari ini: ${today}.\n\n${bahan}`, "medium", "riset", onUsage, mode);
+  const riwayat = terakhir.length ? `\n\nVIDEO TERAKHIR KANAL (jangan diulang topik maupun formatnya):\n${terakhir.map((t) => `- ${t}`).join("\n")}` : "";
+  const r = await structured(IdeViralSchema, `${VIRAL_SYSTEM}\n\n${PASAR_INFO[pasar]}`, `Hari ini: ${today}.${riwayat}\n\n${bahan}`, "medium", "riset", onUsage, mode);
   r.ide.sort((a, b) => b.skor - a.skor);
   return r;
 }

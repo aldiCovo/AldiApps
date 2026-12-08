@@ -10,13 +10,14 @@ import { BAHASA_LABEL, DEFAULT_CONFIG, FONTS, FORMAT, GAYA_LABEL, MASKOT, normal
 import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
 import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, trashJob, uploadJob, type Reporter, type Stage } from "./pipeline";
-import { appendLedger, cleanEntries, PRE_LANGKAH, thisMonth, type UsageEntry } from "./usage";
+import { appendLedger, cleanEntries, PRE_LANGKAH, recorder, thisMonth, type UsageEntry } from "./usage";
 import { clearCookie, sameOrigin, sessionCookie, sessionUser } from "./session";
 import { tiktokAuthorizeUrl, tiktokExchangeCode, tiktokKeys, tiktokProfile } from "./upload/tiktok";
 import { checkPost, creatorInfo, directPost, NeedsLogin, parsePostOptions, userAccessToken, waitPublish, type CreatorInfo } from "./upload/tiktok-post";
 import { createInvite, DATA_DIR, getUser, inviteUsable, listInvites, listUsers, newUser, normalizeCode, owner, publicUser, revokeInvite, saveUser, takeInvite, updateUser, type User } from "./users";
 import { viaAccess } from "./access";
 import { posterFor } from "./poster";
+import { buatPaket, simpanPilihan, simpanThumbnail } from "./paket";
 import { autopilotState, claimToday, runAutopilot, saveSetelan, videoTerakhir } from "./autopilot";
 import { latestLaporan, risetViral } from "./viral";
 import type { Pasar } from "./claude";
@@ -226,6 +227,7 @@ const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".jpg": "image/jpeg",
   ".css": "text/css; charset=utf-8",
+  ".ttf": "font/ttf",
 };
 
 /** Kirim file dengan dukungan Range (agar video bisa di-seek di browser). */
@@ -349,6 +351,9 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   const mk = p.match(/^\/maskot\/([a-z0-9-]+\.jpg)$/);
   if ((m === "GET" || m === "HEAD") && mk) return sendFile(req, res, path.join(WEB, "maskot", mk[1]), false, "public, max-age=3600");
 
+  // Huruf (public/fonts, OFL) untuk editor thumbnail di halaman Studio.
+  const fm = p.match(/^\/fonts\/([A-Za-z0-9-]+\.ttf)$/);
+  if ((m === "GET" || m === "HEAD") && fm) return sendFile(req, res, path.join(ROOT, "public", "fonts", fm[1]), false, "public, max-age=86400");
   // Contoh video hasil Studio untuk halaman depan (file tetap di automation/web/showcase).
   const sm = p.match(/^\/showcase\/([a-z0-9-]+\.(?:mp4|jpg))$/);
   if ((m === "GET" || m === "HEAD") && sm) return sendFile(req, res, path.join(WEB, "showcase", sm[1]), false, "public, max-age=86400");
@@ -561,6 +566,37 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     return j ? json(res, 200, j) : json(res, 404, { error: "Job tidak ditemukan" });
   }
 
+  // Paket YouTube (judul, deskripsi + chapter, tags, komentar, teks thumbnail) dan thumbnail buatan browser.
+  mm = p.match(/^\/api\/jobs\/([^/]+)\/(youtube|thumbnail)$/);
+  if (m === "POST" && mm) {
+    const id = safeId(decodeURIComponent(mm[1]));
+    if (!id || !mine(id)) return json(res, 404, { error: "Video tidak ditemukan" });
+    if (mm[2] === "thumbnail") {
+      try {
+        simpanThumbnail(id, String((await readBody(req)).gambar ?? ""));
+      } catch (e) {
+        return json(res, 400, { error: (e as Error).message });
+      }
+      return json(res, 200, { ok: true });
+    }
+    const body = await readBody(req);
+    if (body.simpan && typeof body.simpan === "object") {
+      // Simpan pilihan/editan pengguna (tanpa AI): judul yang dipilih, deskripsi, tags, komentar.
+      try {
+        return json(res, 200, { paket: simpanPilihan(id, body.simpan as Record<string, unknown>) });
+      } catch (e) {
+        return json(res, 400, { error: (e as Error).message });
+      }
+    }
+    if (creatorGate()) return;
+    return jsonKeepAlive(res, async () => {
+      const usage: UsageEntry[] = [];
+      const track = recorder(jobDirOf(id));
+      const paket = await buatPaket(id, (u) => (usage.push(u), track(u)), mode);
+      return { paket, usage };
+    });
+  }
+
   mm = p.match(/^\/media\/([^/]+)\/poster\.jpg$/);
   if (m === "GET" && mm) {
     const id = safeId(decodeURIComponent(mm[1]));
@@ -569,7 +605,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     return poster ? sendFile(req, res, poster) : json(res, 404, { error: "Sampul belum ada" });
   }
 
-  mm = p.match(/^\/media\/([^/]+)\/(video\.mp4|subtitles\.srt|storyboard\.json)$/);
+  mm = p.match(/^\/media\/([^/]+)\/(video\.mp4|subtitles\.srt|storyboard\.json|thumbnail\.jpg)$/);
   if (m === "GET" && mm) {
     const id = safeId(decodeURIComponent(mm[1]));
     if (!id || !mine(id)) return json(res, 404, { error: "File tidak ditemukan" });

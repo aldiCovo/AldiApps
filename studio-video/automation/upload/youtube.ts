@@ -34,5 +34,9 @@ export async function uploadYouTube(input: UploadInput): Promise<string> {
     },
     media: { body: fs.createReadStream(input.file) },
   });
+  if (input.thumbnail && res.data.id) {
+    // Custom thumbnail butuh channel terverifikasi (nomor HP); kalau gagal, video tetap terunggah.
+    await yt.thumbnails.set({ videoId: res.data.id, media: { mimeType: "image/jpeg", body: fs.createReadStream(input.thumbnail) } }).catch(() => undefined);
+  }
   return `https://youtube.com/shorts/${res.data.id}`;
 }

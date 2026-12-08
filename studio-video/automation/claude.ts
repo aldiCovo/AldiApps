@@ -550,6 +550,48 @@ Tulis HANYA yang berubah: scene yang tidak perlu diubah tulis {dari: nomornya, u
   return { plan: gabungPlan(plan, r), perubahan: r.perubahan };
 }
 
+// ---------- 1d. Paket YouTube: judul, deskripsi, tags, komentar, teks thumbnail ----------
+
+export const PaketYoutubeSchema = z.object({
+  judul: z
+    .array(z.string())
+    .describe("Tepat 3 pilihan judul YouTube dalam BAHASA VIDEO, maks 60 karakter: kata kunci utama di depan, rasa penasaran di belakang, gaya berbeda-beda"),
+  deskripsi: z
+    .string()
+    .describe("Deskripsi YouTube dalam BAHASA VIDEO, 2 paragraf pendek. Kalimat pertama memuat kata kunci utama dan menjelaskan isi video. Tanpa hashtag, tanpa timestamp/chapter"),
+  hashtag: z.array(z.string()).describe("Tepat 3 hashtag tanpa spasi, diawali #, yang paling relevan"),
+  tags: z.array(z.string()).describe("10-15 tag YouTube: kata kunci yang dicari orang, dari yang spesifik ke umum, dalam BAHASA VIDEO"),
+  komentar: z.string().describe("1 pertanyaan pendek untuk komentar yang disematkan (pinned), memancing penonton menjawab, dalam BAHASA VIDEO"),
+  thumbnail: z.array(z.string()).describe("Tepat 3 pilihan teks thumbnail, masing-masing 2-4 kata HURUF KAPITAL dalam BAHASA VIDEO, tidak mengulang judul"),
+  chapter: z.array(z.string()).describe("Judul chapter 2-5 kata untuk setiap segmen yang diberikan, urutan dan jumlah sama persis; [] bila tidak ada segmen"),
+});
+export type PaketYoutube = z.infer<typeof PaketYoutubeSchema>;
+
+const PAKET_SYSTEM = `Kamu adalah ahli YouTube SEO dan packaging (judul + thumbnail) untuk kanal video animasi edukatif.
+Dari naskah video, tulis paket upload YouTube yang membuat orang mengklik DAN tetap jujur pada isi video.
+- Judul: kata kunci yang dicari orang di depan; bangun rasa penasaran tanpa clickbait menyesatkan (janji di judul harus dijawab video).
+- Teks thumbnail melengkapi judul (bukan mengulang), maksimal 4 kata, mudah dibaca di layar kecil.
+- Deskripsi: kalimat pertama paling penting untuk pencarian. Jangan menulis hashtag atau timestamp di deskripsi (ditambahkan otomatis).
+- Chapter: judul singkat yang menjelaskan isi tiap segmen.
+- Ikuti BAHASA VIDEO.`;
+
+/** Buat paket YouTube dari naskah. `segmen` = awal tiap chapter (detik) + narasinya; kosong bila video tidak butuh chapter. */
+export async function makePaketYoutube(
+  plan: Plan,
+  cfg: VideoConfig,
+  segmen: { mulai: number; narasi: string }[],
+  onUsage?: OnUsage,
+  mode: AiMode = DEFAULT_MODE,
+): Promise<PaketYoutube> {
+  const mmss = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+  const input =
+    `BAHASA VIDEO: ${cfg.bahasa === "en" ? "Inggris (Amerika)" : "Indonesia"}\nFORMAT: ${cfg.rasio === "16:9" ? "video YouTube biasa 16:9" : "YouTube Shorts 9:16"}, ${cfg.durasi} detik\n` +
+    `JUDUL KERJA: ${plan.judul}\n\nNASKAH:\n${plan.scenes.map((s) => s.narasi).join(" ")}\n\n` +
+    (segmen.length ? `SEGMEN CHAPTER (${segmen.length}):\n${segmen.map((x, i) => `${i + 1}. [${mmss(x.mulai)}] ${x.narasi}`).join("\n")}` : "SEGMEN CHAPTER: tidak ada (chapter = [])");
+  const r = await structured(PaketYoutubeSchema, PAKET_SYSTEM, input, "medium", "paket", onUsage, mode, 8000);
+  return { ...r, chapter: segmen.length ? r.chapter.slice(0, segmen.length) : [] };
+}
+
 // ---------- 1c. Riset viral: tren hari ini -> ide video ----------
 
 export const IdeViralSchema = z.object({

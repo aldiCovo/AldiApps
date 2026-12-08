@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { apiKeyReady, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
+import { apiKeyReady, cekIklan, IklanSchema, perbaikiIklan, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
 import { BAHASA_LABEL, DEFAULT_CONFIG, FONTS, FORMAT, GAYA_LABEL, MASKOT, normalizeConfig, SFX, SUARA } from "./config";
 import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
@@ -658,6 +658,27 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     return jsonKeepAlive(res, async () => {
       const usage: UsageEntry[] = [];
       const r = await optimizePlan(parsed, prompt, cfg, ledger(usage), mode);
+      return { ...r, usage };
+    });
+  }
+
+  // Cek ramah iklan (pedoman pengiklan YouTube) + perbaikan otomatis bagian yang ditandai.
+  if (m === "POST" && (p === "/api/iklan/cek" || p === "/api/iklan/perbaiki")) {
+    if (creatorGate()) return;
+    const body = await readBody(req);
+    const parsed = parsePlan(body.plan);
+    if (!parsed) return json(res, 400, { error: "Storyboard tidak valid." });
+    if (p === "/api/iklan/cek")
+      return jsonKeepAlive(res, async () => {
+        const usage: UsageEntry[] = [];
+        return { hasil: await cekIklan(parsed, ledger(usage), mode), usage };
+      });
+    const hasil = IklanSchema.safeParse(body.hasil);
+    if (!hasil.success || !hasil.data.temuan.length) return json(res, 400, { error: "Tidak ada temuan untuk diperbaiki." });
+    const cfg = normalizeConfig((body.config ?? {}) as never);
+    return jsonKeepAlive(res, async () => {
+      const usage: UsageEntry[] = [];
+      const r = await perbaikiIklan(parsed, String(body.prompt ?? ""), cfg, hasil.data, ledger(usage), mode);
       return { ...r, usage };
     });
   }

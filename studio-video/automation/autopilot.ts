@@ -3,7 +3,7 @@
 // Video TIDAK diposting otomatis: pemilik memeriksa lalu menekan Posting sendiri (sesuai aturan TikTok Direct Post).
 import fs from "node:fs";
 import path from "node:path";
-import { makeMasterPrompt, makePlan, type AiMode } from "./claude";
+import { cekIklan, makeMasterPrompt, makePlan, perbaikiIklan, type AiMode } from "./claude";
 import { DEFAULT_CONFIG, formatOf, maskotOf, normalizeConfig, SUARA, suaraCocok, type Bahasa, type Rasio } from "./config";
 import { jobDirOf, produce, type Reporter } from "./pipeline";
 import { geminiReady } from "./tts";
@@ -139,7 +139,12 @@ function formatTerakhir(pasar: Pasar): string[] {
  * Ambil n ide terbaik dengan format yang berbeda-beda dan tidak sama dengan format video terakhir pasar ini,
  * agar kanal tidak terlihat seperti template. Bila tidak cukup ide yang berbeda, sisanya diisi urut skor.
  */
-export function pilihIde<T extends { format?: string }>(ide: T[], n: number, terakhir: string[]): T[] {
+/** Bonus skor menurut perkiraan RPM niche (topik beriklan mahal didahulukan bila potensi viralnya mirip). */
+const BONUS_RPM: Record<string, number> = { tinggi: 10, sedang: 0, rendah: -10 };
+
+export function pilihIde<T extends { format?: string; skor?: number; rpm?: string }>(semua: T[], n: number, terakhir: string[]): T[] {
+  const nilai = (d: T) => (d.skor ?? 0) + (BONUS_RPM[d.rpm ?? ""] ?? 0);
+  const ide = [...semua].sort((a, b) => nilai(b) - nilai(a));
   const dipakai = new Set(terakhir.slice(0, 2));
   const out: T[] = [];
   for (const d of ide) {
@@ -220,7 +225,19 @@ export async function runAutopilot(
         r.log("Menyusun master prompt...");
         const prompt = await makeMasterPrompt(cfg, track, opts.mode);
         r.log("Membuat storyboard...");
-        const plan = await makePlan(prompt, cfg, track, opts.mode);
+        let plan = await makePlan(prompt, cfg, track, opts.mode);
+        // Cek ramah iklan; bila berisiko, perbaiki bagian yang ditandai saja (patch, hemat token).
+        try {
+          const iklan = await cekIklan(plan, track, opts.mode);
+          r.log(`Cek ramah iklan: ${iklan.status.toUpperCase()}. ${iklan.ringkasan}`);
+          if (iklan.status !== "hijau" && iklan.temuan.length) {
+            const fix = await perbaikiIklan(plan, prompt, cfg, iklan, track, opts.mode);
+            plan = fix.plan;
+            r.log(`Diperbaiki agar ramah iklan: ${fix.perubahan.join("; ")}`);
+          }
+        } catch (e) {
+          r.log(`Cek ramah iklan dilewati: ${(e as Error).message}`);
+        }
         plan.scenes = plan.scenes.filter((s) => s.narasi.trim());
         if (!plan.scenes.length) throw new Error("Storyboard kosong.");
         const id = await produce(plan, prompt, cfg, r, pre, opts.ownerId, (jobId) => {

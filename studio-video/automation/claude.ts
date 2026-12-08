@@ -149,6 +149,14 @@ const langCode = (cfg: VideoConfig) =>
 // "reused" (membacakan berita/teks orang lain), atau AI persona yang tampil sebagai ahli kesehatan/keuangan/hukum/politik.
 // Aturan ini dipakai di master prompt, storyboard, dan riset viral agar video Studio tidak masuk kriteria itu.
 
+// Pedoman konten ramah pengiklan YouTube: video yang melanggar tetap tayang tetapi iklannya dibatasi (ikon kuning).
+const RAMAH_IKLAN = `RAMAH IKLAN (pedoman pengiklan YouTube, agar iklan penuh / ikon hijau)
+- Tanpa kata kasar/umpatan (terutama di judul, thumbnail, dan 30 detik pertama), tanpa hinaan atau ujaran kebencian.
+- Kekerasan, kecelakaan, penyakit, cedera: jelaskan secara edukatif dan tidak grafis — tanpa darah, luka, mayat, atau penderitaan yang dipertontonkan; senjata hanya sebagai konteks sejarah/sains, tanpa cara membuat/memakai.
+- Tanpa konten seksual, narkoba/rokok/vape/judi/alkohol yang dipromosikan atau dicontohkan, aksi berbahaya yang bisa ditiru, atau konten mengejutkan demi sensasi.
+- Isu sensitif (perang, terorisme, tragedi baru, politik yang memecah belah, agama): netral dan informatif; jangan jadikan judul/hook bombastis tentang korban atau tragedi.
+- Judul, hook, dan teks thumbnail tidak boleh lebih "keras" dari isi videonya.`;
+
 const ORISINAL = `
 ORISINALITAS (WAJIB, agar video tetap layak dimonetisasi YouTube)
 - Video harus MENAMBAH NILAI, bukan mengulang berita: jelaskan kenapa/bagaimana, beri konteks, analisis, perbandingan, atau pelajaran yang bisa dipakai penonton. Dilarang membacakan atau memparafrasekan judul/isi berita, siaran pers, Wikipedia, atau teks sumber kalimat demi kalimat.
@@ -156,7 +164,8 @@ ORISINALITAS (WAJIB, agar video tetap layak dimonetisasi YouTube)
 - Alur, hook, dan kalimat penutup harus khas untuk topik ini. Hindari pola baku yang sama di setiap video (mis. selalu "Tahukah kamu..." atau selalu "follow untuk fakta lainnya").
 - Jika ada SUDUT PANDANG KREATOR, itu inti video: masukkan ke narasi sebagai pendapat/pengalaman kreator sendiri (orang pertama, "menurut saya"/"I think"), jangan diubah maknanya.
 - Maskot/narator TIDAK boleh tampil sebagai dokter, penasihat keuangan, pengacara, atau ahli politik. Untuk topik kesehatan, keuangan, hukum, atau politik: berikan informasi umum dan konteks saja, tanpa diagnosis, saran investasi, atau saran hukum pribadi; bila perlu sarankan bertanya ke ahlinya.
-- Jangan memakai sensasi kosong: tanpa tragedi/penderitaan yang dieksploitasi, tanpa visual yang meniru kejadian nyata seolah sungguhan (kematian tokoh, bencana palsu), tanpa klaim menyesatkan di judul.`;
+- Jangan memakai sensasi kosong: tanpa tragedi/penderitaan yang dieksploitasi, tanpa visual yang meniru kejadian nyata seolah sungguhan (kematian tokoh, bencana palsu), tanpa klaim menyesatkan di judul.
+${RAMAH_IKLAN}`;
 
 /** Format & sudut pandang dari konfigurasi, untuk input Claude. */
 const formatInfo = (cfg: VideoConfig) => {
@@ -550,6 +559,46 @@ Tulis HANYA yang berubah: scene yang tidak perlu diubah tulis {dari: nomornya, u
   return { plan: gabungPlan(plan, r), perubahan: r.perubahan };
 }
 
+// ---------- 1c. Cek ramah iklan (pedoman pengiklan YouTube) ----------
+
+export const IklanSchema = z.object({
+  status: z.enum(["hijau", "kuning", "merah"]).describe("hijau = aman untuk iklan penuh; kuning = berisiko iklan terbatas; merah = kemungkinan besar iklan terbatas/tanpa iklan"),
+  ringkasan: z.string().describe("1-2 kalimat bahasa Indonesia untuk pemilik kanal"),
+  temuan: z
+    .array(
+      z.object({
+        bagian: z.string().describe('"judul", "deskripsi", "caption", "tags", atau "scene N"'),
+        kategori: z.string().describe("Kategori pedoman (mis. kata kasar, kekerasan, topik sensitif, judul menyesatkan, narkoba)"),
+        kutipan: z.string().describe("Potongan teks yang bermasalah, persis dari storyboard, maks 120 karakter"),
+        saran: z.string().describe("Perbaikan konkret dalam 1 kalimat bahasa Indonesia"),
+      }),
+    )
+    .describe("Kosong bila status hijau. Hanya masalah nyata, bukan kekhawatiran umum"),
+});
+export type HasilIklan = z.infer<typeof IklanSchema>;
+
+const IKLAN_SYSTEM = `Kamu adalah peninjau monetisasi YouTube. Periksa storyboard video animasi edukatif terhadap pedoman konten ramah pengiklan YouTube (advertiser-friendly content guidelines): kata kasar, kekerasan/grafis, konten dewasa, konten mengejutkan, aksi berbahaya, ujaran kebencian, narkoba/rokok/alkohol/judi, senjata, isu kontroversial & peristiwa sensitif, serta judul/thumbnail yang lebih sensasional dari isinya.
+Nilai SECARA KONTEKS: penjelasan edukatif yang tidak grafis tentang sejarah, sains, kesehatan, atau berita biasanya tetap hijau. Jangan mencari-cari masalah; laporkan hanya yang benar-benar berisiko membatasi iklan.
+Periksa judul, deskripsi, caption, tags, narasi, dan arahan visual tiap scene.`;
+
+const planRingkas = (plan: Plan) =>
+  JSON.stringify({ judul: plan.judul, deskripsi: plan.deskripsi, caption: plan.caption, tags: plan.tags, scenes: plan.scenes.map((x, i) => ({ no: i + 1, narasi: x.narasi, visual: x.visual })) });
+
+export async function cekIklan(plan: Plan, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<HasilIklan> {
+  const r = await structured(IklanSchema, IKLAN_SYSTEM, `STORYBOARD:\n${planRingkas(plan)}`, "low", "iklan", onUsage, mode, 6000);
+  if (r.status === "hijau") r.temuan = [];
+  return r;
+}
+
+/** Perbaiki hanya bagian yang ditandai cek ramah iklan (patch, seperti Optimalkan: scene yang tidak berubah tidak ditulis ulang). */
+export async function perbaikiIklan(plan: Plan, prompt: string, cfg: VideoConfig, hasil: HasilIklan, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE) {
+  const tugas = `TUGAS SEKARANG: kamu tidak membuat storyboard dari nol. Perbaiki storyboard yang sudah ada HANYA pada bagian yang ditandai TEMUAN RAMAH IKLAN di input, agar video aman untuk iklan penuh YouTube, tanpa mengubah fakta, alur, atau gaya. Ganti kata/visual yang bermasalah dengan versi edukatif yang setara.
+Tulis HANYA yang berubah: scene yang tidak perlu diubah tulis {dari: nomornya, ubah: false, isi: null}; scene yang diubah isi hanya field yang diubah (field lain null). Judul, deskripsi, caption, tags, kicker, judulPendek: null bila tidak diubah.`;
+  const input = `TEMUAN RAMAH IKLAN:\n${hasil.temuan.map((t) => `- ${t.bagian} (${t.kategori}): "${t.kutipan}" -> ${t.saran}`).join("\n")}\n\nMASTER PROMPT:\n${prompt || "(tidak ada)"}\n\nSTORYBOARD SAAT INI (JSON, scene bernomor mulai 1):\n${JSON.stringify({ ...plan, scenes: plan.scenes.map((x, i) => ({ no: i + 1, ...x })) })}`;
+  const r = await structured(OptimizedPlanSchema, { tetap: planSystemFull(cfg), tugas }, input, "low", "iklan", onUsage, mode, 16000);
+  return { plan: gabungPlan(plan, r), perubahan: r.perubahan };
+}
+
 // ---------- 1d. Paket YouTube: judul, deskripsi, tags, komentar, teks thumbnail ----------
 
 export const PaketYoutubeSchema = z.object({
@@ -613,6 +662,8 @@ export const IdeViralSchema = z.object({
           .string()
           .describe("1-2 kalimat bahasa Indonesia: insight/penjelasan orisinal yang diberikan video ini DI LUAR isi berita (bukan ringkasan berita)"),
         skor: z.number().describe("Potensi viral 1-100 (besar tren, rasa penasaran, cocok dijadikan animasi, umur tren)"),
+        rpm: z.enum(["tinggi", "sedang", "rendah"]).describe("Perkiraan nilai iklan (RPM/CPM) niche video ini (lihat aturan RPM)"),
+        nicheIklan: z.string().describe("Niche iklan video ini dalam 2-4 kata bahasa Indonesia (mis. teknologi & AI, keuangan pribadi, sains populer, hiburan)"),
         fakta: z.array(z.string()).describe("3-6 fakta kunci dengan angka dalam BAHASA VIDEO, HANYA dari bahan riset"),
         sumber: z.array(z.string()).describe("URL dari bahan riset yang mendukung fakta (boleh kosong bila tidak ada)"),
         hashtag: z.array(z.string()).describe("3-6 hashtag tanpa spasi, diawali #"),
@@ -649,7 +700,13 @@ ORISINALITAS (kebijakan monetisasi YouTube: kanal yang terlihat seperti template
 ${FORMAT.map((f) => `  - ${f.id}: ${f.label} (${f.ket})`).join("\n")}
 - Jangan memilih topik atau format yang sama dengan VIDEO TERAKHIR KANAL (bila diberikan); topik yang mirip boleh hanya dengan sudut dan format yang jelas berbeda.
 - Hindari ide yang membuat maskot/narator tampil sebagai ahli kesehatan, keuangan, hukum, atau politik yang memberi saran; untuk topik itu pilih sudut penjelasan umum.
-- Hindari tragedi/penderitaan sebagai tontonan dan judul yang menyesatkan.`;
+- Hindari tragedi/penderitaan sebagai tontonan dan judul yang menyesatkan.
+
+RPM (nilai iklan; YouTube membayar per 1.000 tayangan dan nilainya sangat bergantung pada niche)
+- "tinggi": keuangan pribadi & ekonomi (informasi umum, bukan saran investasi), teknologi/software/AI/gadget, bisnis & karier, pendidikan & keterampilan, otomotif, properti, kesehatan umum (bukan saran medis), asuransi/hukum dijelaskan umum.
+- "sedang": sains populer, sejarah, geografi, alam, psikologi, makanan, perjalanan, olahraga dijelaskan (bukan skor).
+- "rendah": gosip/selebritas, meme, prank, hiburan murni, game kasual, skor/hasil pertandingan, topik anak-anak (konten anak tidak mendapat iklan personal), topik sensitif/tragedi (iklan dibatasi).
+- Bila dua tren sama-sama kuat, utamakan yang RPM-nya lebih tinggi; tren RPM rendah boleh diambil bila bisa dibelokkan ke sudut penjelasan ber-RPM lebih tinggi (mis. dari skor pertandingan ke ekonomi/sains di baliknya). Semua ide tetap harus ramah iklan.`;
 
 /**
  * Riset web lewat Claude Code (alat WebSearch, langganan pemilik). Dipakai untuk riset viral bila Gemini + Google Search

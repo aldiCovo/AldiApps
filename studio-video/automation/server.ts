@@ -12,6 +12,7 @@ import { env, ROOT } from "./env";
 import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, trashJob, uploadJob, type Reporter, type Stage } from "./pipeline";
 import { appendLedger, cleanEntries, PRE_LANGKAH, recorder, thisMonth, type UsageEntry } from "./usage";
 import { clearCookie, sameOrigin, sessionCookie, sessionUser } from "./session";
+import { uploadYouTubeUser, youtubeAuthorizeUrl, youtubeKeys, youtubeLink, YouTubeLoginNeeded, youtubeYpp, type YouTubePrivasi } from "./upload/youtube";
 import { tiktokAuthorizeUrl, tiktokExchangeCode, tiktokKeys, tiktokProfile } from "./upload/tiktok";
 import { checkPost, creatorInfo, directPost, NeedsLogin, parsePostOptions, userAccessToken, waitPublish, type CreatorInfo } from "./upload/tiktok-post";
 import { createInvite, DATA_DIR, getUser, inviteUsable, listInvites, listUsers, newUser, normalizeCode, owner, publicUser, revokeInvite, saveUser, takeInvite, updateUser, type User } from "./users";
@@ -277,6 +278,13 @@ function startLogin(req: http.IncomingMessage, res: http.ServerResponse, undanga
   redirect(res, tiktokAuthorizeUrl(tiktokRedirectUri(req), state));
 }
 
+/* ---------------- Hubungkan channel YouTube (OAuth Google, per pengguna) ---------------- */
+
+const youtubeStates = new Map<string, { exp: number; openId: string; jobId: string }>();
+/** Harus sama persis dengan Authorized redirect URI di OAuth client Google (tipe Web). */
+const youtubeRedirectUri = (req: http.IncomingMessage) => env("YOUTUBE_REDIRECT_URI") || `https://${req.headers.host}/api/youtube/callback`;
+const backYt = (res: http.ServerResponse, msg: string, jobId = "") => redirect(res, `/?${jobId ? `job=${encodeURIComponent(jobId)}&` : ""}masuk=${encodeURIComponent(msg)}`);
+
 const KONTAK = "studio@aldiab.ai.id";
 
 // Studio di laptop (hanya bisa dibuka dari komputer itu sendiri): tanpa login, selalu sebagai pemilik.
@@ -478,6 +486,8 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       tiktokLinked: Boolean(me.tiktok),
       tiktokKeys: tiktokKeys(),
       thumbnailAi: Boolean(process.env.GEMINI_API_KEY),
+      youtubeKeys: youtubeKeys() && me.openId !== LOCAL_ID,
+      youtube: me.youtube ? { channelTitle: me.youtube.channelTitle, avatar: me.youtube.avatar, channelId: me.youtube.channelId } : null,
       defaults: DEFAULT_CONFIG,
       gaya: GAYA_LABEL,
       bahasa: BAHASA_LABEL,
@@ -496,6 +506,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   if (m === "GET" && p === "/dasbor") return sendFile(req, res, path.join(WEB, "dasbor.html"));
   if (m === "GET" && p === "/dasbor/video") return sendFile(req, res, path.join(WEB, "video.html"));
   if (m === "GET" && p === "/dasbor/viral") return sendFile(req, res, path.join(WEB, "viral.html"));
+  if (m === "GET" && p === "/dasbor/ypp") return sendFile(req, res, path.join(WEB, "ypp.html"));
 
   // Riset viral & autopilot: khusus pemilik Studio (memakai langganan Claude dan laptop render pemilik).
   if (p === "/api/viral" || p.startsWith("/api/autopilot")) {
@@ -741,6 +752,99 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     if (!mine(id)) return json(res, 404, { error: "Job tidak ditemukan" });
     startTask(me, "upload", id, async (r) => {
       await uploadJob(id, names, r);
+    });
+    return json(res, 202, { ok: true });
+  }
+
+  if (m === "GET" && p === "/api/youtube/login") {
+    if (!youtubeKeys()) return backYt(res, "Upload YouTube belum disiapkan di server (YOUTUBE_CLIENT_ID dan YOUTUBE_CLIENT_SECRET).");
+    if (me.openId === LOCAL_ID) return backYt(res, "Hubungkan YouTube hanya bisa setelah login TikTok di Studio online.");
+    const now = Date.now();
+    for (const [k, v] of youtubeStates) if (v.exp < now) youtubeStates.delete(k);
+    const state = crypto.randomBytes(16).toString("hex");
+    const jobId = safeId(url.searchParams.get("jobId") ?? "") || "";
+    youtubeStates.set(state, { exp: now + 10 * 60_000, openId: me.openId, jobId });
+    return redirect(res, youtubeAuthorizeUrl(youtubeRedirectUri(req), state));
+  }
+
+  if (m === "GET" && p === "/api/youtube/callback") {
+    const key = url.searchParams.get("state") ?? "";
+    const st = youtubeStates.get(key);
+    youtubeStates.delete(key);
+    if (!st || st.exp < Date.now() || st.openId !== me.openId) return backYt(res, "Hubungkan YouTube kedaluwarsa atau tidak dimulai dari Studio. Silakan coba lagi.");
+    const code = url.searchParams.get("code");
+    if (!code) return backYt(res, `Google tidak memberi izin: ${url.searchParams.get("error") || "dibatalkan"}`, st.jobId);
+    try {
+      const yt = await youtubeLink(code, youtubeRedirectUri(req));
+      updateUser(me.openId, { youtube: yt });
+      return backYt(res, `Channel YouTube "${yt.channelTitle}" terhubung.`, st.jobId);
+    } catch (e) {
+      console.error(e);
+      return backYt(res, `Hubungkan YouTube gagal: ${(e as Error).message}`, st.jobId);
+    }
+  }
+
+  if (m === "GET" && p === "/api/youtube/ypp") {
+    if (!me.youtube) return json(res, 200, { linked: false, keys: youtubeKeys() && me.openId !== LOCAL_ID });
+    try {
+      return json(res, 200, { linked: true, ...(await youtubeYpp(me.youtube.refreshToken)) });
+    } catch (e) {
+      if (e instanceof YouTubeLoginNeeded) updateUser(me.openId, { youtube: null });
+      return json(res, e instanceof YouTubeLoginNeeded ? 401 : 502, { error: (e as Error).message, needsLogin: e instanceof YouTubeLoginNeeded });
+    }
+  }
+
+  if (m === "POST" && p === "/api/youtube/unlink") {
+    updateUser(me.openId, { youtube: null });
+    return json(res, 200, { ok: true });
+  }
+
+  if (m === "POST" && p === "/api/youtube/post") {
+    if (busy(me.openId)) return json(res, 409, { error: "Masih ada proses berjalan." });
+    const yt = me.youtube;
+    if (!yt) return json(res, 401, { error: "Channel YouTube belum terhubung.", needsLogin: true });
+    const body = await readBody(req);
+    const id = safeId(String(body.jobId ?? ""));
+    if (!id || !mine(id)) return json(res, 404, { error: "Job tidak ditemukan" });
+    const dir = jobDirOf(id);
+    const file = path.join(dir, "video.mp4");
+    if (!fs.existsSync(file)) return json(res, 400, { error: "Video belum ada." });
+    const privasi = String(body.privasi ?? "") as YouTubePrivasi;
+    if (!["private", "unlisted", "public"].includes(privasi)) return json(res, 400, { error: "Pilih privasi video." });
+    const job = loadJob(id);
+    const paket = job.youtube as { judul?: string[]; judulDipilih?: string; deskripsiLengkap?: string; tags?: string[] } | null;
+    const plan = job.plan as { judul: string; deskripsi: string; caption: string; tags: string[] } | null;
+    const judul = String(body.judul ?? "").trim() || paket?.judulDipilih || paket?.judul?.[0] || plan?.judul || "";
+    if (!judul) return json(res, 400, { error: "Judul kosong." });
+    const cfg = (job.config ?? {}) as { rasio?: string; bahasa?: string };
+    const thumb = path.join(dir, "thumbnail.jpg");
+    startTask(me, "upload", id, async (r) => {
+      const resultsPath = path.join(dir, "uploads.json");
+      const save = (v: string) => {
+        const all = fs.existsSync(resultsPath) ? JSON.parse(fs.readFileSync(resultsPath, "utf8")) : {};
+        fs.writeFileSync(resultsPath, JSON.stringify({ ...all, YouTube: v }, null, 2));
+        logUpload(dir, { platform: "YouTube", result: v, account: yt.channelTitle, privacy: privasi });
+      };
+      try {
+        r.log(`Mengunggah ke YouTube "${yt.channelTitle}" (privasi: ${privasi})...`);
+        const out = await uploadYouTubeUser(yt.refreshToken, {
+          file,
+          title: judul,
+          description: paket?.deskripsiLengkap || plan?.deskripsi || "",
+          caption: plan?.caption || "",
+          tags: paket?.tags?.length ? paket.tags : plan?.tags || [],
+          ...(fs.existsSync(thumb) ? { thumbnail: thumb } : {}),
+          privasi,
+          vertikal: cfg.rasio !== "16:9",
+          bahasa: cfg.bahasa === "en" ? "en" : "id",
+        }, r.log);
+        save(out);
+        r.log(`Selesai: ${out}`);
+      } catch (e) {
+        if (e instanceof YouTubeLoginNeeded) updateUser(me.openId, { youtube: null });
+        save(`GAGAL: ${(e as Error).message}`);
+        throw e;
+      }
     });
     return json(res, 202, { ok: true });
   }

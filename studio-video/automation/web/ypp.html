@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Monetisasi · Aldi Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/dasbor.css">
+<style>
+  .who { display: flex; align-items: center; gap: 12px; }
+  .who img { width: 44px; height: 44px; border-radius: 50%; }
+  .tiers { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+  .tier h2 { display: flex; align-items: center; gap: 10px; }
+  .tier .badge { margin-left: auto; font: 600 12px var(--body, Inter); padding: 4px 10px; border-radius: 999px; background: rgba(28,20,70,0.06); color: var(--muted); }
+  .tier .badge.ok { background: #e3f7e9; color: #16703a; }
+  .req { display: grid; gap: 14px; margin-top: 8px; }
+  .req .row { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; align-items: baseline; }
+  .req .nm { font-weight: 500; font-size: 14px; }
+  .req .nm small { display: block; color: var(--muted); font-weight: 400; font-size: 12px; }
+  .req .v { font: 600 15px var(--display); font-variant-numeric: tabular-nums; }
+  .req .bar { grid-column: 1 / 3; height: 9px; border-radius: 6px; background: rgba(28,20,70,0.07); overflow: hidden; }
+  .req .bar b { display: block; height: 100%; width: 0; border-radius: 6px; background: linear-gradient(90deg, #7b4dff, #b18cff); transition: width .9s var(--ease); }
+  .req .bar b.done { background: linear-gradient(90deg, #1baf7a, #5fd6a5); }
+  .or { text-align: center; font-size: 12px; color: var(--muted); margin: -4px 0; letter-spacing: .08em; }
+  .tips { margin: 6px 0 0 18px; padding: 0; line-height: 1.55; font-size: 14px; }
+  .tips li { margin-bottom: 6px; }
+  .empty { text-align: center; padding: 40px 20px; }
+  .empty p { color: var(--muted); max-width: 520px; margin: 8px auto 18px; }
+  .warn { padding: 11px 16px; border-radius: 14px; background: #fff4dc; color: #7a5200; font-size: 13.5px; margin-bottom: 14px; }
+  @media (max-width: 900px) { .tiers { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<div class="bg" aria-hidden="true"><i></i><i></i><i></i></div>
+<div class="app">
+  <aside>
+    <a class="brand" href="/"><svg viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" fill="#1c1446"/><text x="512" y="610" text-anchor="middle" font-family="Inter, Helvetica, sans-serif" font-weight="600" font-size="400" letter-spacing="-20" fill="#f3f3f8">AB</text><path d="M220 690 L220 750 L272 720 Z" fill="#7b4dff"/></svg> Aldi Studio</a>
+    <nav class="side-nav">
+      <a href="/"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 9l1.5-4.2h14.3L20 9M9.5 5l-1.5 4M15 5l-1.5 4"/></svg>Studio</a>
+      <a href="/dasbor/viral"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>Viral &amp; autopilot</a>
+      <a href="/dasbor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Token &amp; biaya</a>
+      <a href="/dasbor/video"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/></svg>Video &amp; upload</a>
+      <a href="/dasbor/ypp" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M16.5 7.5c-.8-1.3-2.4-2-4.5-2-2.7 0-4.5 1.3-4.5 3.2 0 4.6 9.5 2.1 9.5 6.8 0 2-1.9 3.4-5 3.4-2.3 0-4.1-.8-5-2.3"/></svg>Monetisasi</a>
+    </nav>
+  </aside>
+
+  <main>
+    <div class="head">
+      <div>
+        <h1>Monetisasi YouTube</h1>
+        <p id="headSub">Progres channel Anda menuju YouTube Partner Program (YPP).</p>
+      </div>
+      <div class="tools" id="tools"></div>
+    </div>
+    <div class="err hidden" id="err"></div>
+    <div id="body"><div class="card"><div class="skel" style="height:160px"></div></div></div>
+  </main>
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const num = (v) => Number(v).toLocaleString("id-ID");
+const jt = (v) => v >= 1e6 ? (v / 1e6).toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " jt" : num(v);
+// Syarat YPP (YouTube Help "YouTube Partner Program overview & eligibility").
+const SYARAT = {
+  awal: { subs: 500, upload: 3, jam: 3000, shorts: 3e6 },
+  penuh: { subs: 1000, jam: 4000, shorts: 10e6 },
+};
+function bar(nama, ket, nilai, target, fmt = num) {
+  if (nilai == null) return `<div class="row"><div class="nm">${esc(nama)}<small>${esc(ket)}</small></div><div class="v">–</div><div class="bar"><b></b></div></div>`;
+  const p = Math.min(100, nilai / target * 100);
+  return `<div class="row"><div class="nm">${esc(nama)}<small>${esc(ket)}</small></div><div class="v">${fmt(nilai)} / ${fmt(target)}</div><div class="bar"><b class="${p >= 100 ? "done" : ""}" data-w="${p.toFixed(1)}"></b></div></div>`;
+}
+function tier(judul, ket, s, d, denganUpload) {
+  const subsOk = d.channel.subscribers != null && d.channel.subscribers >= s.subs;
+  const upOk = !denganUpload || d.upload90 >= s.upload;
+  const tayangOk = (d.jamTayang365 ?? 0) >= s.jam || (d.viewsShorts90 ?? 0) >= s.shorts;
+  const ok = subsOk && upOk && tayangOk;
+  return `<div class="card tier"><h2>${esc(judul)}<span class="badge ${ok ? "ok" : ""}">${ok ? "Memenuhi syarat ✓" : "Belum"}</span></h2><p class="sub">${esc(ket)}</p>
+    <div class="req">
+      ${bar("Subscriber", d.channel.hiddenSubs ? "jumlah disembunyikan di channel" : "", d.channel.subscribers, s.subs)}
+      ${denganUpload ? bar("Upload publik", "90 hari terakhir", d.upload90, s.upload) : ""}
+      ${bar("Jam tayang video panjang", "365 hari terakhir, tanpa Shorts", d.jamTayang365, s.jam)}
+      <div class="or">ATAU</div>
+      ${bar("Views Shorts", "90 hari terakhir", d.viewsShorts90, s.shorts, jt)}
+    </div></div>`;
+}
+function saran(d) {
+  const out = [], s = d.channel.subscribers ?? 0, jam = d.jamTayang365 ?? 0, sv = d.viewsShorts90 ?? 0;
+  if (d.upload90 < 3) out.push("Upload minimal 3 video publik tiap 90 hari, idealnya 3-5 Shorts per minggu dengan jadwal tetap (autopilot bisa menyiapkan videonya, Anda yang memeriksa lalu mengunggah).");
+  const pJam = jam / SYARAT.penuh.jam, pShorts = sv / SYARAT.penuh.shorts;
+  if (pJam >= pShorts) out.push("Jalur jam tayang lebih dekat: buat 1 video 16:9 berdurasi 8 menit ke atas per minggu (bisa iklan mid-roll), dengan chapter dan thumbnail kuat; Shorts dipakai untuk mengarahkan penonton ke video panjang.");
+  else out.push("Jalur Shorts lebih dekat: fokus pada retensi 3 detik pertama dan durasi 20-40 detik; pakai topik ber-RPM tinggi dari riset viral, dan satu bahasa per channel.");
+  if (s < 1000) out.push("Subscriber: tutup tiap video dengan satu pertanyaan (komentar pinned dari Paket YouTube) dan ajakan subscribe yang singkat; balas komentar di 1 jam pertama.");
+  out.push("Pastikan setiap storyboard lolos Cek ramah iklan (hijau) dan memuat sudut pandang Anda sendiri, karena YouTube meninjau channel secara manual saat mendaftar YPP.");
+  return out;
+}
+async function load() {
+  const r = await fetch("/api/youtube/ypp");
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && d.needsLogin) d.linked = false;
+  else if (!r.ok) { $("#err").textContent = d.error || "Gagal memuat data YouTube."; $("#err").classList.remove("hidden"); $("#body").innerHTML = ""; return; }
+  if (!d.linked) {
+    $("#body").innerHTML = `<div class="card empty"><h2>Hubungkan channel YouTube</h2><p>${d.keys === false ? "Upload & statistik YouTube belum disiapkan di server (YOUTUBE_CLIENT_ID / YOUTUBE_CLIENT_SECRET)." : "Studio membaca subscriber, upload, jam tayang, dan views Shorts channel Anda (hanya baca) untuk menghitung progres monetisasi."}</p>${d.keys === false ? "" : `<a class="btn" href="/api/youtube/login">Hubungkan YouTube</a>`}</div>`;
+    return;
+  }
+  $("#headSub").innerHTML = `<span class="who">${d.channel.avatar ? `<img src="${esc(d.channel.avatar)}" alt="" referrerpolicy="no-referrer">` : ""}<span><b>${esc(d.channel.title)}</b> · ${num(d.channel.videoCount)} video · ${jt(d.channel.totalViews)} total views</span></span>`;
+  $("#tools").innerHTML = `<button class="btn" id="reload">Muat ulang</button><a class="btn" href="/api/youtube/login">Hubungkan ulang</a>`;
+  $("#reload").onclick = () => { $("#body").innerHTML = '<div class="card"><div class="skel" style="height:160px"></div></div>'; load(); };
+  $("#body").innerHTML =
+    (d.analyticsError ? `<div class="warn">${esc(d.analyticsError)}</div>` : "") +
+    `<section class="tiers">
+      ${tier("Tahap awal: fan funding", "Membership, Super Thanks, Super Chat, Shopping (bila tersedia di negara Anda).", SYARAT.awal, d, true)}
+      ${tier("Penuh: bagi hasil iklan", "Pendapatan iklan di video panjang & Shorts, plus YouTube Premium.", SYARAT.penuh, d, false)}
+    </section>
+    <div class="card"><div class="card-head"><div><h2>Langkah berikutnya</h2><p class="sub">Dihitung dari angka di atas.</p></div></div><ul class="tips">${saran(d).map(t => `<li>${esc(t)}</li>`).join("")}</ul>
+    <p class="sub" style="margin-top:12px">Angka adalah perkiraan dari YouTube Data & Analytics API (data Analytics biasanya tertunda 2-3 hari; views/jam tayang dihitung dari semua video, termasuk yang tidak publik). Status resmi ada di YouTube Studio → Hasilkan uang.</p></div>`;
+  requestAnimationFrame(() => document.querySelectorAll(".bar b[data-w]").forEach(b => b.style.width = b.dataset.w + "%"));
+}
+load().catch(e => { $("#err").textContent = e.message; $("#err").classList.remove("hidden"); });
+</script>
+</body>
+</html>

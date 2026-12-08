@@ -12,7 +12,7 @@ import { env, ROOT } from "./env";
 import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, trashJob, uploadJob, type Reporter, type Stage } from "./pipeline";
 import { appendLedger, cleanEntries, PRE_LANGKAH, recorder, thisMonth, type UsageEntry } from "./usage";
 import { clearCookie, sameOrigin, sessionCookie, sessionUser } from "./session";
-import { uploadYouTubeUser, youtubeAuthorizeUrl, youtubeKeys, youtubeLink, YouTubeLoginNeeded, type YouTubePrivasi } from "./upload/youtube";
+import { uploadYouTubeUser, youtubeAuthorizeUrl, youtubeKeys, youtubeLink, YouTubeLoginNeeded, youtubeYpp, type YouTubePrivasi } from "./upload/youtube";
 import { tiktokAuthorizeUrl, tiktokExchangeCode, tiktokKeys, tiktokProfile } from "./upload/tiktok";
 import { checkPost, creatorInfo, directPost, NeedsLogin, parsePostOptions, userAccessToken, waitPublish, type CreatorInfo } from "./upload/tiktok-post";
 import { createInvite, DATA_DIR, getUser, inviteUsable, listInvites, listUsers, newUser, normalizeCode, owner, publicUser, revokeInvite, saveUser, takeInvite, updateUser, type User } from "./users";
@@ -504,6 +504,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   if (m === "GET" && p === "/dasbor") return sendFile(req, res, path.join(WEB, "dasbor.html"));
   if (m === "GET" && p === "/dasbor/video") return sendFile(req, res, path.join(WEB, "video.html"));
   if (m === "GET" && p === "/dasbor/viral") return sendFile(req, res, path.join(WEB, "viral.html"));
+  if (m === "GET" && p === "/dasbor/ypp") return sendFile(req, res, path.join(WEB, "ypp.html"));
 
   // Riset viral & autopilot: khusus pemilik Studio (memakai langganan Claude dan laptop render pemilik).
   if (p === "/api/viral" || p.startsWith("/api/autopilot")) {
@@ -753,6 +754,16 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     } catch (e) {
       console.error(e);
       return backYt(res, `Hubungkan YouTube gagal: ${(e as Error).message}`, st.jobId);
+    }
+  }
+
+  if (m === "GET" && p === "/api/youtube/ypp") {
+    if (!me.youtube) return json(res, 200, { linked: false, keys: youtubeKeys() && me.openId !== LOCAL_ID });
+    try {
+      return json(res, 200, { linked: true, ...(await youtubeYpp(me.youtube.refreshToken)) });
+    } catch (e) {
+      if (e instanceof YouTubeLoginNeeded) updateUser(me.openId, { youtube: null });
+      return json(res, e instanceof YouTubeLoginNeeded ? 401 : 502, { error: (e as Error).message, needsLogin: e instanceof YouTubeLoginNeeded });
     }
   }
 

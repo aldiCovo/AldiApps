@@ -43,8 +43,13 @@ export async function uploadYouTube(input: UploadInput): Promise<string> {
 
 /* ---------------- Akun YouTube per pengguna (Hubungkan YouTube di Studio) ---------------- */
 
-// youtube.upload = mengunggah video & thumbnail; youtube.readonly = membaca nama channel untuk ditampilkan.
-const YT_SCOPES = ["https://www.googleapis.com/auth/youtube.upload", "https://www.googleapis.com/auth/youtube.readonly"];
+// youtube.upload = mengunggah video & thumbnail; youtube.readonly = nama channel, subscriber, daftar upload.
+// yt-analytics.readonly = jam tayang & views Shorts untuk dasbor progres monetisasi (YPP).
+const YT_SCOPES = [
+  "https://www.googleapis.com/auth/youtube.upload",
+  "https://www.googleapis.com/auth/youtube.readonly",
+  "https://www.googleapis.com/auth/yt-analytics.readonly",
+];
 
 /** Client OAuth Google (Web) di server .env: YOUTUBE_CLIENT_ID + YOUTUBE_CLIENT_SECRET. */
 export const youtubeKeys = () => Boolean(env("YOUTUBE_CLIENT_ID") && env("YOUTUBE_CLIENT_SECRET"));
@@ -117,4 +122,84 @@ export async function uploadYouTubeUser(refreshToken: string, input: YouTubeUplo
   const status = res.data.status?.uploadStatus;
   if (status && status !== "uploaded" && status !== "processed") log(`Status upload YouTube: ${status}.`);
   return input.vertikal ? `https://youtube.com/shorts/${id}` : `https://youtu.be/${id}`;
+}
+
+/* ---------------- Progres YouTube Partner Program (dasbor YPP) ---------------- */
+
+export type YppData = {
+  channel: { title: string; avatar: string; subscribers: number | null; hiddenSubs: boolean; totalViews: number; videoCount: number };
+  /** Jam tayang video panjang (bukan Shorts) 365 hari terakhir. null = izin statistik belum diberikan. */
+  jamTayang365: number | null;
+  /** Tayangan Shorts 90 hari terakhir. */
+  viewsShorts90: number | null;
+  upload90: number;
+  analyticsError: string | null;
+  sampai: string; // tanggal akhir data Analytics (biasanya tertunda 2-3 hari)
+};
+
+const tgl = (d: Date) => d.toISOString().slice(0, 10);
+
+export async function youtubeYpp(refreshToken: string): Promise<YppData> {
+  const auth = webOAuth("postmessage");
+  auth.setCredentials({ refresh_token: refreshToken });
+  try {
+    await auth.getAccessToken();
+  } catch {
+    throw new YouTubeLoginNeeded("Akses YouTube sudah tidak berlaku. Hubungkan ulang YouTube di Studio.");
+  }
+  const yt = google.youtube({ version: "v3", auth });
+  const ch = (await yt.channels.list({ part: ["snippet", "statistics", "contentDetails"], mine: true })).data.items?.[0];
+  if (!ch) throw new Error("Channel YouTube tidak ditemukan.");
+  const st = ch.statistics ?? {};
+  // Upload 90 hari terakhir dari playlist "uploads" (maks 50 terbaru sudah cukup untuk syarat 3 upload).
+  let upload90 = 0;
+  const uploads = ch.contentDetails?.relatedPlaylists?.uploads;
+  if (uploads) {
+    const items = (await yt.playlistItems.list({ part: ["contentDetails"], playlistId: uploads, maxResults: 50 })).data.items ?? [];
+    const batas = Date.now() - 90 * 86400e3;
+    upload90 = items.filter((i) => Date.parse(i.contentDetails?.videoPublishedAt ?? "") >= batas).length;
+  }
+  const out: YppData = {
+    channel: {
+      title: ch.snippet?.title ?? "",
+      avatar: ch.snippet?.thumbnails?.default?.url ?? "",
+      subscribers: st.hiddenSubscriberCount ? null : Number(st.subscriberCount ?? 0),
+      hiddenSubs: Boolean(st.hiddenSubscriberCount),
+      totalViews: Number(st.viewCount ?? 0),
+      videoCount: Number(st.videoCount ?? 0),
+    },
+    jamTayang365: null,
+    viewsShorts90: null,
+    upload90,
+    analyticsError: null,
+    sampai: tgl(new Date()),
+  };
+  // YouTube Analytics: menit tayang & views per jenis konten (shorts vs video biasa).
+  try {
+    const ya = google.youtubeAnalytics({ version: "v2", auth });
+    const now = new Date();
+    const q = async (hari: number) => {
+      const r = await ya.reports.query({
+        ids: "channel==MINE",
+        startDate: tgl(new Date(now.getTime() - hari * 86400e3)),
+        endDate: tgl(now),
+        metrics: "views,estimatedMinutesWatched",
+        dimensions: "creatorContentType",
+      });
+      const rows = (r.data.rows ?? []) as [string, number, number][];
+      return {
+        shortsViews: rows.filter((x) => String(x[0]).toLowerCase() === "shorts").reduce((a, x) => a + Number(x[1]), 0),
+        menitPanjang: rows.filter((x) => String(x[0]).toLowerCase() !== "shorts").reduce((a, x) => a + Number(x[2]), 0),
+      };
+    };
+    const [t365, t90] = await Promise.all([q(365), q(90)]);
+    out.jamTayang365 = Math.round(t365.menitPanjang / 60);
+    out.viewsShorts90 = t90.shortsViews;
+  } catch (e) {
+    const msg = (e as Error).message;
+    out.analyticsError = /insufficient|scope|permission|403/i.test(msg)
+      ? "Izin statistik (YouTube Analytics) belum diberikan. Klik Hubungkan ulang untuk memberi izin."
+      : `Statistik YouTube Analytics tidak bisa dibaca: ${msg.slice(0, 200)}`;
+  }
+  return out;
 }

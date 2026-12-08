@@ -342,6 +342,11 @@
   .th-ctl { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
   .th-ctl .wide { grid-column: 1 / -1; }
   .th-ctl input[type=range] { width: 100%; }
+  .th-ai { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
+  .th-ai select { width: auto; }
+  .th-ai-list { display: flex; gap: 8px; flex-wrap: wrap; }
+  .th-ai-list img { height: 64px; border-radius: 8px; cursor: pointer; outline: 3px solid transparent; }
+  .th-ai-list img.on { outline-color: #7b4dff; }
   .plat { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
   .plat small { color: var(--muted); }
   .uplog { font-size: 13px; word-break: break-all; }
@@ -416,6 +421,7 @@
       <a href="/dasbor/viral" id="viralLink" class="hidden"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg>Viral &amp; autopilot</a>
       <a href="/dasbor"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Token &amp; biaya</a>
       <a href="/dasbor/video"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 9.5v5l4.5-2.5z"/></svg>Video &amp; upload</a>
+      <a href="/dasbor/ypp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v18M16.5 7.5c-.8-1.3-2.4-2-4.5-2-2.7 0-4.5 1.3-4.5 3.2 0 4.6 9.5 2.1 9.5 6.8 0 2-1.9 3.4-5 3.4-2.3 0-4.1-.8-5-2.3"/></svg>Monetisasi</a>
     </nav>
     <button class="side-title" id="histToggle" type="button" aria-expanded="false">Riwayat<span class="cnt" id="histCount"></span><svg class="chev" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
     <div id="jobs"></div>
@@ -608,18 +614,50 @@
                 <canvas id="thCanvas" width="1280" height="720"></canvas>
                 <div class="th-ctl">
                   <div class="wide"><label class="yt-lbl" for="thTime">Gambar dari video (geser untuk memilih momen)</label><input type="range" id="thTime" min="0" max="10" step="0.1" value="1"></div>
+                  <div class="wide th-ai">
+                    <select id="thNuansa" aria-label="Nuansa AI"><option value="dramatis">Dramatis</option><option value="pop">Cerah pop</option><option value="gelap">Gelap sinematik</option><option value="neon">Neon</option></select>
+                    <button class="btn" id="thAi">✨ Percantik dengan AI</button>
+                    <button class="btn ghost hidden" id="thAsli">Pakai frame asli</button>
+                  </div>
+                  <div class="wide th-ai-list" id="thAiList"></div>
                   <div><label class="yt-lbl" for="thTeks">Teks</label><select id="thTeks"></select></div>
                   <div><label class="yt-lbl" for="thCustom">Atau tulis sendiri</label><input type="text" id="thCustom" maxlength="40" placeholder="2-4 kata"></div>
-                  <div><label class="yt-lbl" for="thGaya">Gaya</label><select id="thGaya"><option value="kuning">Kuning tebal</option><option value="pita">Putih di pita ungu</option><option value="gelap">Gelap + sorotan kuning</option></select></div>
+                  <div><label class="yt-lbl" for="thGaya">Template</label><select id="thGaya">
+                    <option value="kuning">Kuning tebal</option><option value="merah">Kotak merah miring</option><option value="tiga">Teks 3D</option>
+                    <option value="angka">Angka raksasa</option><option value="glow">Neon glow</option><option value="pita">Putih di pita ungu</option>
+                    <option value="gelap">Gelap + sorotan kuning</option><option value="duo">Dua warna</option></select></div>
                   <div><label class="yt-lbl" for="thPos">Posisi teks</label><select id="thPos"><option value="atas">Atas</option><option value="bawah">Bawah</option></select></div>
+                  <div><label class="yt-lbl" for="thAksen">Penanda</label><select id="thAksen"><option value="">Tidak ada</option><option value="panah">Panah ke subjek</option><option value="lingkaran">Lingkaran merah</option><option value="keduanya">Panah + lingkaran</option></select></div>
+                  <div><label class="yt-lbl" for="thEmoji">Emoji</label><select id="thEmoji"><option value="">Tidak ada</option><option>😱</option><option>🤯</option><option>🔥</option><option>❓</option><option>✅</option><option>❌</option><option>💰</option><option>⚠️</option></select></div>
+                  <div class="wide"><label class="tt-check" style="margin:4px 0 0"><input type="checkbox" id="thBingkai"><span>Bingkai warna + vignette</span></label></div>
                 </div>
               </div>
+              <p class="meter" id="thAiInfo" style="margin:6px 0 0">AI (Gemini) mempercantik frame yang dipilih: cahaya, warna, dan fokus subjek, tanpa mengubah isi adegan. Teks tetap dari editor supaya ejaannya benar. Sekitar $0,04 per gambar.</p>
               <div class="row">
                 <button class="btn primary" id="thSave">Simpan sebagai thumbnail</button>
                 <a class="btn ghost" id="thDl" download="thumbnail.jpg">Unduh JPG</a>
                 <span class="meter" id="thSaved"></span>
               </div>
               <p class="meter" style="margin:6px 0 0">Thumbnail khusus di YouTube butuh channel yang sudah verifikasi nomor HP. Untuk Shorts, YouTube biasanya memakai frame dari video.</p>
+            </div>
+          </div>
+          <div class="box hidden" id="ytUpBox">
+            <h3>Upload ke YouTube</h3>
+            <div id="ytUpLink" class="hidden">
+              <p class="meter" style="margin:0">Hubungkan channel YouTube Anda sekali, lalu video bisa diunggah langsung dari Studio.</p>
+              <div class="row"><a class="btn" id="ytConnect" href="/api/youtube/login">Hubungkan YouTube</a></div>
+            </div>
+            <div id="ytUpForm" class="hidden">
+              <div class="tt-who"><img id="ytAvatar" alt="" referrerpolicy="no-referrer"><div><b id="ytChannel"></b><div class="meter"><a href="#" id="ytUnlink">Putuskan</a> · <a href="/api/youtube/login" id="ytRelink">Ganti channel</a></div></div></div>
+              <label class="yt-lbl" for="ytUpJudul">Judul</label>
+              <input type="text" id="ytUpJudul" maxlength="100">
+              <div class="tt-field">
+                <label for="ytPrivasi">Siapa yang bisa menonton</label>
+                <select id="ytPrivasi"><option value="private" selected>Privat (cek dulu di YouTube Studio)</option><option value="unlisted">Tidak publik (hanya yang punya link)</option><option value="public">Publik</option></select>
+              </div>
+              <p class="meter" id="ytUpInfo" style="margin:8px 0 0"></p>
+              <div class="row"><button class="btn primary" id="ytUpload">Upload ke YouTube</button><span class="meter" id="ytUpHasil"></span></div>
+              <p class="meter" style="margin:8px 0 0">Tidak ada yang dikirim sebelum Anda menekan Upload. Deskripsi, tags, dan thumbnail diambil dari Paket YouTube di atas (simpan pilihan dulu bila mengedit).</p>
             </div>
           </div>
           <div class="box hidden" id="ttBox">
@@ -1002,6 +1040,7 @@ async function openJob(id, scroll) {
   $("#uplog").innerHTML = Object.entries(j.uploads || {}).map(([k, v]) => `<div><b>${k}:</b> ${/^https?:/.test(v) ? `<a href="${v}" target="_blank" rel="noopener">${v}</a>` : v.replace(/</g, "&lt;")}</div>`).join("");
   loadTikTok(j);
   renderYt(j);
+  renderYtUp(j);
   if (scroll) $("#s5").scrollIntoView({ behavior: "smooth" });
 }
 
@@ -1038,6 +1077,10 @@ function renderYt(j) {
   thVid.src = "/media/" + encodeURIComponent(j.id) + "/video.mp4";
   thVid.onloadedmetadata = () => { $("#thTime").max = Math.max(0.1, thVid.duration - 0.1).toFixed(1); $("#thTime").value = Math.min(1, thVid.duration / 2).toFixed(1); thVid.currentTime = +$("#thTime").value; };
   thVid.onseeked = () => drawThumb();
+  thBg = null; thAiImgs.length = 0; $("#thAiList").innerHTML = ""; $("#thAsli").classList.add("hidden");
+  $("#thAi").classList.toggle("hidden", !(status && status.thumbnailAi));
+  $("#thNuansa").classList.toggle("hidden", !(status && status.thumbnailAi));
+  $("#thAiInfo").classList.toggle("hidden", !(status && status.thumbnailAi));
 }
 const judulDipilih = () => { const r = document.querySelector('input[name="ytJ"]:checked'); return r && yt ? yt.judul[+r.value] : ""; };
 /** Pecah teks jadi maksimal 2 baris yang seimbang. */
@@ -1048,53 +1091,154 @@ function thLines(t) {
   for (let i = 1; i < w.length; i++) { const a = w.slice(0, i).join(" "), b = w.slice(i).join(" "); const sc = Math.abs(a.length - b.length); if (sc < score) { score = sc; best = [a, b]; } }
   return best;
 }
+let thBg = null; // gambar hasil AI yang dipakai sebagai latar (null = frame video)
+const thAiImgs = [];
+function thCover(x, src, sw, sh, W, H) {
+  const s = Math.max(W / sw, H / sh), w = sw * s, h = sh * s;
+  x.drawImage(src, (W - w) / 2, (H - h) / 2, w, h);
+}
+function thArrow(x, x1, y1, x2, y2, w) {
+  const a = Math.atan2(y2 - y1, x2 - x1), hl = w * 3.2;
+  x.save(); x.lineCap = "round"; x.strokeStyle = "#ff2d2d"; x.fillStyle = "#ff2d2d"; x.lineWidth = w;
+  x.shadowColor = "rgba(0,0,0,0.55)"; x.shadowBlur = w;
+  x.beginPath(); x.moveTo(x1, y1); x.lineTo(x2 - Math.cos(a) * hl * 0.8, y2 - Math.sin(a) * hl * 0.8); x.stroke();
+  x.beginPath(); x.moveTo(x2, y2);
+  x.lineTo(x2 - hl * Math.cos(a - 0.45), y2 - hl * Math.sin(a - 0.45)); x.lineTo(x2 - hl * Math.cos(a + 0.45), y2 - hl * Math.sin(a + 0.45));
+  x.closePath(); x.fill(); x.restore();
+}
+/** Tulis satu baris dengan outline + isi; dipakai banyak template. */
+function thStroke(x, l, lx, y, fill, stroke, lw) {
+  if (lw) { x.lineWidth = lw; x.strokeStyle = stroke; x.strokeText(l, lx, y); }
+  x.fillStyle = fill; x.fillText(l, lx, y);
+}
 async function drawThumb() {
   await thFont();
-  const c = $("#thCanvas"), x = c.getContext("2d"), W = c.width, H = c.height;
-  x.filter = "contrast(1.12) saturate(1.25)";
-  if (thVid.videoWidth) {
-    const s = Math.max(W / thVid.videoWidth, H / thVid.videoHeight), vw = thVid.videoWidth * s, vh = thVid.videoHeight * s;
-    x.drawImage(thVid, (W - vw) / 2, (H - vh) / 2, vw, vh);
-  } else { x.fillStyle = "#222"; x.fillRect(0, 0, W, H); }
-  x.filter = "none";
-  const teks = ($("#thCustom").value.trim() || $("#thTeks").value || "").toUpperCase();
-  if (!teks) return;
-  const gaya = $("#thGaya").value, atas = $("#thPos").value === "atas";
-  const lines = thLines(teks), pad = W * 0.06;
-  let size = Math.round(H * (W > H ? 0.17 : 0.085));
-  x.font = `900 ${size}px StudioThumb, Montserrat, sans-serif`;
-  while (size > 20 && Math.max(...lines.map(l => x.measureText(l).width)) > W - pad * 2) { size -= 4; x.font = `900 ${size}px StudioThumb, Montserrat, sans-serif`; }
-  const lh = size * 1.05, blockH = lh * lines.length;
-  const y0 = atas ? H * 0.07 : H - H * 0.07 - blockH;
-  if (gaya === "gelap" || gaya === "kuning") {
-    const g = atas ? x.createLinearGradient(0, 0, 0, y0 + blockH + H * 0.12) : x.createLinearGradient(0, H, 0, y0 - H * 0.12);
-    g.addColorStop(0, "rgba(0,0,0,0.72)"); g.addColorStop(1, "rgba(0,0,0,0)");
-    x.fillStyle = g; atas ? x.fillRect(0, 0, W, y0 + blockH + H * 0.12) : x.fillRect(0, y0 - H * 0.12, W, H - y0 + H * 0.12);
+  const c = $("#thCanvas"), x = c.getContext("2d"), W = c.width, H = c.height, lebar = W > H;
+  x.save();
+  x.filter = thBg ? "none" : "contrast(1.12) saturate(1.25)";
+  if (thBg) thCover(x, thBg, thBg.naturalWidth, thBg.naturalHeight, W, H);
+  else if (thVid.videoWidth) thCover(x, thVid, thVid.videoWidth, thVid.videoHeight, W, H);
+  else { x.fillStyle = "#222"; x.fillRect(0, 0, W, H); }
+  x.restore();
+  const bingkai = $("#thBingkai").checked;
+  if (bingkai) {
+    const v = x.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35, W / 2, H / 2, Math.max(W, H) * 0.75);
+    v.addColorStop(0, "rgba(0,0,0,0)"); v.addColorStop(1, "rgba(0,0,0,0.6)");
+    x.fillStyle = v; x.fillRect(0, 0, W, H);
   }
-  x.textBaseline = "top"; x.textAlign = "left"; x.lineJoin = "round";
-  lines.forEach((l, i) => {
-    const y = y0 + i * lh, tw = x.measureText(l).width, lx = pad;
-    if (gaya === "pita") {
-      x.fillStyle = "#7b4dff"; const ph = size * 0.22;
-      x.beginPath(); x.roundRect(lx - ph, y - ph * 0.5, tw + ph * 2, lh + ph * 0.3, ph); x.fill();
-      x.fillStyle = "#fff"; x.fillText(l, lx, y);
-    } else if (gaya === "gelap") {
-      const kata = l.split(" "); let cx = lx;
-      kata.forEach((k, ki) => {
-        const akhir = i === lines.length - 1 && ki === kata.length - 1;
-        x.fillStyle = akhir ? "#FFD400" : "#fff"; x.shadowColor = "rgba(0,0,0,0.6)"; x.shadowBlur = size * 0.15;
-        x.fillText(k, cx, y); cx += x.measureText(k + " ").width;
-      });
-      x.shadowBlur = 0;
-    } else {
-      x.lineWidth = size * 0.16; x.strokeStyle = "#000"; x.strokeText(l, lx, y);
-      x.fillStyle = "#FFD400"; x.fillText(l, lx, y);
+  const teks = ($("#thCustom").value.trim() || $("#thTeks").value || "").toUpperCase();
+  const gaya = $("#thGaya").value, atas = $("#thPos").value === "atas", pad = W * 0.06;
+  const FONT = (sz) => `900 ${sz}px StudioThumb, Montserrat, sans-serif`;
+  let y0 = 0, blockH = 0, size = 0;
+  if (teks) {
+    // Template "angka": kata pertama yang mengandung angka (atau kata pertama) dibuat raksasa.
+    let lines = thLines(teks), big = null;
+    if (gaya === "angka") {
+      const w = teks.split(/\s+/), i = Math.max(0, w.findIndex(k => /\d/.test(k)));
+      big = w[i]; lines = thLines(w.filter((_, k) => k !== i).join(" ") || " ");
     }
-  });
+    size = Math.round(H * (lebar ? 0.17 : 0.085));
+    x.font = FONT(size);
+    while (size > 20 && Math.max(...lines.map(l => x.measureText(l).width)) > W - pad * 2) { size -= 4; x.font = FONT(size); }
+    let bigSize = 0;
+    if (big) { bigSize = Math.round(size * 2.1); x.font = FONT(bigSize); while (bigSize > 30 && x.measureText(big).width > W - pad * 2) { bigSize -= 6; x.font = FONT(bigSize); } }
+    const lh = size * 1.08;
+    blockH = lh * lines.length + (big ? bigSize * 1.0 : 0);
+    y0 = atas ? H * 0.06 : H - H * 0.06 - blockH;
+    if (["kuning", "gelap", "angka", "duo", "tiga"].includes(gaya)) {
+      const g = atas ? x.createLinearGradient(0, 0, 0, y0 + blockH + H * 0.14) : x.createLinearGradient(0, H, 0, y0 - H * 0.14);
+      g.addColorStop(0, "rgba(0,0,0,0.7)"); g.addColorStop(1, "rgba(0,0,0,0)");
+      x.fillStyle = g; atas ? x.fillRect(0, 0, W, y0 + blockH + H * 0.14) : x.fillRect(0, y0 - H * 0.14, W, H - y0 + H * 0.14);
+    }
+    x.textBaseline = "top"; x.textAlign = "left"; x.lineJoin = "round";
+    let y = y0;
+    if (big) {
+      x.font = FONT(bigSize);
+      x.save(); x.shadowColor = "rgba(0,0,0,0.6)"; x.shadowBlur = bigSize * 0.08; x.shadowOffsetY = bigSize * 0.04;
+      thStroke(x, big, pad, y, "#FFD400", "#000", bigSize * 0.12); x.restore();
+      y += bigSize * 1.0;
+    }
+    x.font = FONT(size);
+    lines.forEach((l, i) => {
+      const tw = x.measureText(l).width, lx = pad, ly = y + i * lh;
+      if (gaya === "pita") {
+        x.fillStyle = "#7b4dff"; const ph = size * 0.22;
+        x.beginPath(); x.roundRect(lx - ph, ly - ph * 0.5, tw + ph * 2, lh + ph * 0.3, ph); x.fill();
+        x.fillStyle = "#fff"; x.fillText(l, lx, ly);
+      } else if (gaya === "merah") {
+        const ph = size * 0.2;
+        x.save(); x.translate(lx + tw / 2, ly + lh / 2); x.rotate(-0.035);
+        x.fillStyle = i % 2 ? "#111" : "#e8202a"; x.shadowColor = "rgba(0,0,0,0.5)"; x.shadowBlur = size * 0.2; x.shadowOffsetY = size * 0.06;
+        x.fillRect(-tw / 2 - ph, -lh / 2 - ph * 0.3, tw + ph * 2, lh + ph * 0.2);
+        x.shadowBlur = 0; x.shadowOffsetY = 0; x.fillStyle = "#fff"; x.fillText(l, -tw / 2, -lh / 2 + size * 0.04); x.restore();
+      } else if (gaya === "gelap") {
+        const kata = l.split(" "); let cx = lx;
+        kata.forEach((k, ki) => {
+          const akhir = i === lines.length - 1 && ki === kata.length - 1;
+          x.fillStyle = akhir ? "#FFD400" : "#fff"; x.shadowColor = "rgba(0,0,0,0.6)"; x.shadowBlur = size * 0.15;
+          x.fillText(k, cx, ly); cx += x.measureText(k + " ").width;
+        });
+        x.shadowBlur = 0;
+      } else if (gaya === "glow") {
+        x.save();
+        for (const [col, blur] of [["#ff2bd6", size * 0.7], ["#ff2bd6", size * 0.35], ["#20e3ff", size * 0.18]]) { x.shadowColor = col; x.shadowBlur = blur; x.lineWidth = size * 0.12; x.strokeStyle = col; x.strokeText(l, lx, ly); }
+        x.restore(); thStroke(x, l, lx, ly, "#fff", "#2a0638", size * 0.07);
+      } else if (gaya === "tiga") {
+        const d = Math.max(4, Math.round(size * 0.09));
+        for (let k = d; k > 0; k--) { x.fillStyle = k === d ? "#000" : "#7a1fd6"; x.fillText(l, lx + k, ly + k); }
+        thStroke(x, l, lx, ly, "#fff", "#000", size * 0.06);
+      } else if (gaya === "duo") {
+        thStroke(x, l, lx, ly, i === 0 ? "#fff" : "#2bd9ff", "#000", size * 0.16);
+      } else {
+        thStroke(x, l, lx, ly, gaya === "angka" ? "#fff" : "#FFD400", "#000", size * 0.16);
+      }
+    });
+  }
+  // Penanda: panah dan/atau lingkaran ke subjek di tengah area yang tidak tertutup teks.
+  const aksen = $("#thAksen").value;
+  const cy = teks ? (atas ? (y0 + blockH + H) / 2 : y0 / 2) : H / 2, cx = W * (lebar ? 0.62 : 0.5), r = Math.min(W, H) * (lebar ? 0.2 : 0.24);
+  if (aksen === "lingkaran" || aksen === "keduanya") {
+    x.save(); x.strokeStyle = "#ff2d2d"; x.lineWidth = Math.min(W, H) * 0.018; x.shadowColor = "rgba(0,0,0,0.5)"; x.shadowBlur = 12;
+    x.beginPath(); x.ellipse(cx, cy, r * 1.15, r, -0.1, 0, Math.PI * 2); x.stroke(); x.restore();
+  }
+  if (aksen === "panah" || aksen === "keduanya") {
+    const w = Math.min(W, H) * 0.028;
+    const sx = lebar ? W * 0.18 : W * 0.14, sy = atas ? H * 0.92 : (teks ? y0 - H * 0.04 : H * 0.85);
+    const tx = cx - r * (aksen === "keduanya" ? 1.15 : 0.6), ty = cy + r * 0.25;
+    thArrow(x, sx, Math.min(sy, H * 0.95), tx, ty, w);
+  }
+  const emo = $("#thEmoji").value;
+  if (emo) {
+    const es = Math.min(W, H) * (lebar ? 0.3 : 0.22);
+    x.save(); x.font = `${es}px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif`; x.textBaseline = "middle"; x.textAlign = "center";
+    x.shadowColor = "rgba(0,0,0,0.45)"; x.shadowBlur = es * 0.12;
+    x.fillText(emo, W - es * 0.62, atas ? H - es * 0.62 : es * 0.62); x.restore();
+  }
+  if (bingkai) { const bw = Math.min(W, H) * 0.022; x.strokeStyle = "#FFD400"; x.lineWidth = bw; x.strokeRect(bw / 2, bw / 2, W - bw, H - bw); }
   $("#thDl").href = c.toDataURL("image/jpeg", 0.9);
 }
-["thTeks", "thCustom", "thGaya", "thPos"].forEach(id => $("#" + id).addEventListener("input", drawThumb));
-$("#thTime").addEventListener("input", () => { thVid.currentTime = +$("#thTime").value; });
+["thTeks", "thCustom", "thGaya", "thPos", "thAksen", "thEmoji", "thBingkai"].forEach(id => $("#" + id).addEventListener("input", drawThumb));
+$("#thTime").addEventListener("input", () => { thPakai(null); thVid.currentTime = +$("#thTime").value; });
+function thPakai(img) {
+  thBg = img;
+  $("#thAsli").classList.toggle("hidden", !img);
+  document.querySelectorAll("#thAiList img").forEach(el => el.classList.toggle("on", el._img === img));
+  drawThumb();
+}
+$("#thAsli").onclick = () => thPakai(null);
+$("#thAi").onclick = (e) => busyBtn(e.currentTarget, "Gemini menggambar… (±20 detik)", async () => {
+  if (!currentJob || !thVid.videoWidth) throw new Error("Video belum termuat.");
+  // Kirim frame bersih (tanpa teks), sisi terpanjang 1024 px.
+  const k = Math.min(1, 1024 / Math.max(thVid.videoWidth, thVid.videoHeight));
+  const f = document.createElement("canvas"); f.width = Math.round(thVid.videoWidth * k); f.height = Math.round(thVid.videoHeight * k);
+  f.getContext("2d").drawImage(thVid, 0, 0, f.width, f.height);
+  const r = await api("/api/jobs/" + encodeURIComponent(currentJob.id) + "/thumbnail-ai", { frame: f.toDataURL("image/jpeg", 0.85), nuansa: $("#thNuansa").value, posisi: $("#thPos").value });
+  const img = new Image(); img.src = r.gambar; await img.decode();
+  const t = document.createElement("img"); t.src = r.gambar; t._img = img; t.alt = "Hasil AI"; t.onclick = () => thPakai(img);
+  $("#thAiList").prepend(t); thAiImgs.unshift(img);
+  thPakai(img);
+  api("/api/jobs/" + encodeURIComponent(currentJob.id)).then(j => renderBiaya(j.biaya)).catch(() => {});
+});
 $("#ytMake").onclick = async (e) => {
   await busyBtn(e.currentTarget, "Claude menyusun paket…", async () => {
     if (!currentJob) return;
@@ -1122,6 +1266,40 @@ document.querySelectorAll("[data-salin]").forEach(b => b.onclick = async () => {
   const k = b.dataset.salin, v = k === "judul" ? judulDipilih() : $("#" + k).value;
   try { await navigator.clipboard.writeText(v); const o = b.textContent; b.textContent = "Tersalin ✓"; setTimeout(() => b.textContent = o, 1500); } catch { showError("Tidak bisa menyalin otomatis; salin manual dari kotaknya."); }
 });
+
+
+/* ---------- Upload langsung ke channel YouTube pengguna ---------- */
+function renderYtUp(j) {
+  const ok = status && status.youtubeKeys && j.hasVideo;
+  $("#ytUpBox").classList.toggle("hidden", !ok);
+  if (!ok) return;
+  const ch = status.youtube;
+  $("#ytUpLink").classList.toggle("hidden", !!ch);
+  $("#ytUpForm").classList.toggle("hidden", !ch);
+  const back = "/api/youtube/login?jobId=" + encodeURIComponent(j.id);
+  $("#ytConnect").href = back; $("#ytRelink").href = back;
+  if (!ch) return;
+  $("#ytChannel").textContent = ch.channelTitle;
+  $("#ytAvatar").src = ch.avatar || ""; $("#ytAvatar").classList.toggle("hidden", !ch.avatar);
+  const p = j.youtube;
+  $("#ytUpJudul").value = (p && (p.judulDipilih || p.judul[0])) || (j.plan && j.plan.judul) || "";
+  $("#ytUpInfo").textContent = (p ? "Memakai deskripsi" + (p.chapters && p.chapters.length ? " + chapter" : "") + " dan tags dari Paket YouTube" : "Belum ada Paket YouTube: memakai deskripsi dan tags dari storyboard") + (j.hasThumbnail ? " · thumbnail ikut dipasang." : ".");
+  const prev = j.uploads && j.uploads.YouTube;
+  $("#ytUpHasil").innerHTML = prev ? (/^https?:/.test(prev) ? `Sudah diunggah: <a href="${esc(prev)}" target="_blank" rel="noopener">${esc(prev)}</a>` : esc(prev)) : "";
+}
+$("#ytUpload").onclick = (e) => busyBtn(e.currentTarget, "Mengirim…", async () => {
+  if (!currentJob) return;
+  clearBanner(); resetProgress();
+  await api("/api/youtube/post", { jobId: currentJob.id, privasi: $("#ytPrivasi").value, judul: $("#ytUpJudul").value });
+  lockActions(true);
+  $("#s4").classList.remove("locked");
+  info("Video sedang diunggah ke YouTube. Prosesnya tampil di langkah 4.");
+});
+$("#ytUnlink").onclick = async (e) => {
+  e.preventDefault();
+  await api("/api/youtube/unlink", {});
+  status.youtube = null; if (currentJob) renderYtUp(currentJob);
+};
 
 /* ---------- Posting ke TikTok (aturan Direct Post TikTok) ---------- */
 const PRIVACY_LABEL = { PUBLIC_TO_EVERYONE: "Semua orang", MUTUAL_FOLLOW_FRIENDS: "Teman (saling mengikuti)", FOLLOWER_OF_CREATOR: "Pengikut", SELF_ONLY: "Hanya saya" };
@@ -1217,7 +1395,7 @@ $("#uploadBtn").onclick = (e) => busyBtn(e.currentTarget, "Memulai…", async ()
 /* ---------- biaya AI ---------- */
 const usd = (v) => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: v < 1 ? 3 : 2 });
 const tok = (v) => v.toLocaleString("id-ID");
-const LANGKAH_LABEL = { riset: "riset viral", prompt: "prompt", storyboard: "storyboard", kode: "kode animasi", perbaikan: "perbaikan", revisi: "revisi", paket: "paket YouTube", iklan: "cek iklan" };
+const LANGKAH_LABEL = { riset: "riset viral", prompt: "prompt", storyboard: "storyboard", kode: "kode animasi", perbaikan: "perbaikan", revisi: "revisi", paket: "paket YouTube", thumbnail: "thumbnail AI", iklan: "cek iklan" };
 function renderBiaya(b) {
   const el = $("#biaya");
   el.classList.toggle("hidden", !b);
@@ -1326,10 +1504,10 @@ $("#newBtn").onclick = () => {
       status.task.logs.forEach(appendLog); setStage(status.task.stage); setBar(status.task.progress);
       if (!status.task.done) { unlock(4); lockActions(true); info(status.queuePosition ? `Menunggu giliran render (antrean ke-${status.queuePosition}).` : "Ada proses yang sedang berjalan. Progresnya tampil di langkah 4."); }
     }
-    const jobQ = new URLSearchParams(location.search).get("job");
-    if (jobQ) { history.replaceState(null, "", "/"); openJob(jobQ, true).catch(e => showError(e.message)); }
-    const pesan = new URLSearchParams(location.search).get("masuk");
-    if (pesan) { history.replaceState(null, "", "/"); showError(pesan); }
+    const q = new URLSearchParams(location.search), jobQ = q.get("job"), pesan = q.get("masuk");
+    if (jobQ || pesan) history.replaceState(null, "", "/");
+    if (jobQ) openJob(jobQ, true).catch(e => showError(e.message));
+    if (pesan) /terhubung\.$/.test(pesan) ? info(pesan) : showError(pesan);
     connect(); updStepper();
     refreshRender(); setInterval(refreshRender, 10000);
   } catch (e) { showError("Tidak bisa terhubung ke server Studio: " + e.message); }

@@ -2,8 +2,8 @@
 import fs from "node:fs";
 import path from "node:path";
 
-export type Langkah = "riset" | "prompt" | "storyboard" | "kode" | "perbaikan" | "revisi" | "paket" | "iklan" | "render";
-export const LANGKAH: Langkah[] = ["riset", "prompt", "storyboard", "kode", "perbaikan", "revisi", "paket", "iklan", "render"];
+export type Langkah = "riset" | "prompt" | "storyboard" | "kode" | "perbaikan" | "revisi" | "paket" | "thumbnail" | "iklan" | "render";
+export const LANGKAH: Langkah[] = ["riset", "prompt", "storyboard", "kode", "perbaikan", "revisi", "paket", "thumbnail", "iklan", "render"];
 /** Langkah sebelum job ada (riset viral, prompt, storyboard): dicatat di ledger server; dari browser hanya untuk tampilan. */
 export const PRE_LANGKAH: Langkah[] = ["riset", "prompt", "storyboard", "iklan"];
 
@@ -39,6 +39,8 @@ const PRICE: Record<string, { in: number; out: number; read: number }> = {
   "claude-sonnet-5-5": { in: 2, out: 10, read: 0.1 },
   "claude-haiku-5-5": { in: 0.1, out: 0.5, read: 0.01 },
   "claude-fable-5-2": { in: 8, out: 40, read: 0.2 },
+  // Gemini gambar (thumbnail AI): 1 gambar 1K ≈ 1290 token output ≈ $0.039.
+  "gemini-2.5-flash-image": { in: 0.3, out: 30, read: 0.03 },
 };
 
 export function priceUsd(model: string, t: { input: number; output: number; cacheRead: number; cacheWrite: number }): number | null {

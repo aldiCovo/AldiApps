@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { apiKeyReady, cekIklan, IklanSchema, perbaikiIklan, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
+import { apiKeyReady, arahanThumbnail, cekIklan, IklanSchema, perbaikiIklan, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
 import { BAHASA_LABEL, DEFAULT_CONFIG, FONTS, FORMAT, GAYA_LABEL, MASKOT, normalizeConfig, SFX, SUARA } from "./config";
 import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
@@ -607,6 +607,40 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       const track = recorder(jobDirOf(id));
       const paket = await buatPaket(id, (u) => (usage.push(u), track(u)), mode);
       return { paket, usage };
+    });
+  }
+
+  // Thumbnail otomatis: Claude (langganan / API) melihat frame dan memberi arahan tata letak; efek dibuat di browser.
+  mm = p.match(/^\/api\/jobs\/([^/]+)\/thumbnail-claude$/);
+  if (m === "POST" && mm) {
+    const id = safeId(decodeURIComponent(mm[1]));
+    if (!id || !mine(id)) return json(res, 404, { error: "Video tidak ditemukan" });
+    const body = await readBody(req);
+    const fr = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(body.frame ?? ""));
+    if (!fr) return json(res, 400, { error: "Frame harus JPEG." });
+    const frame = Buffer.from(fr[1], "base64");
+    if (frame.length > 1_500_000 || frame[0] !== 0xff || frame[1] !== 0xd8) return json(res, 400, { error: "Frame tidak valid." });
+    if (creatorGate()) return;
+    const dir = jobDirOf(id);
+    const file = path.join(dir, "thumb-frame.jpg");
+    fs.writeFileSync(file, frame);
+    const job = loadJob(id);
+    const cfg = (job.config ?? {}) as { bahasa?: string };
+    const paket = job.youtube as { thumbnail?: string[]; judulDipilih?: string } | null;
+    const plan = job.plan as { judul?: string } | null;
+    return jsonKeepAlive(res, async () => {
+      const usage: UsageEntry[] = [];
+      const track = recorder(dir);
+      try {
+        const arahan = await arahanThumbnail(file, {
+          judul: paket?.judulDipilih || plan?.judul || "",
+          bahasa: cfg.bahasa ?? "id",
+          pilihan: (paket?.thumbnail ?? []).slice(0, 5),
+        }, (u) => (usage.push(u), track(u)), mode);
+        return { arahan, usage };
+      } finally {
+        fs.rmSync(file, { force: true });
+      }
     });
   }
 

@@ -60,6 +60,15 @@ export async function percantikThumbnail(
       if (!part?.data) throw new Error(`Gemini tidak mengembalikan gambar (${j.candidates?.[0]?.finishReason ?? "tanpa alasan"}). Coba frame lain.`);
       return { mime: part.mimeType ?? "image/png", data: part.data };
     }
+    if (res.status === 429) {
+      const t = await res.text();
+      // Kuota gambar 0 di tier gratis Gemini API: jangan diulang, beri penjelasan yang jelas.
+      if (/quota|billing/i.test(t))
+        throw new Error("Kuota gambar Gemini API habis atau tidak tersedia (tier gratis tidak punya kuota gambar). Aktifkan billing di Google AI Studio, atau pakai \"Thumbnail otomatis (Claude)\" yang gratis.");
+      last = `429 ${t.slice(0, 200)}`;
+      await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)));
+      continue;
+    }
     last = `${res.status} ${(await res.text()).slice(0, 300)}`;
     if (res.status !== 429 && res.status < 500) break;
     await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)));

@@ -355,8 +355,10 @@ async function structured<T extends z.ZodType>(
   onUsage?: OnUsage,
   mode: AiMode = DEFAULT_MODE,
   maxTokens = 16000,
+  gambar?: { file: string; mime: "image/jpeg" | "image/png" },
 ): Promise<z.infer<T>> {
   if (mode === "langganan") {
+    // CLI langganan: gambar dibaca Claude lewat alat Read (hanya Read yang diizinkan).
     const res = await runClaudeCli(
       [
         "--effort", effort,
@@ -364,7 +366,8 @@ async function structured<T extends z.ZodType>(
         "--system-prompt", systemText(system),
         "--json-schema", JSON.stringify({ ...z.toJSONSchema(schema), $schema: undefined }),
       ],
-      input,
+      gambar ? `GAMBAR: baca file ${gambar.file} dengan alat Read dan lihat isinya sebelum menjawab.\n\n${input}` : input,
+      gambar ? "Read" : "",
     );
     onUsage?.(cliEntry(res, langkah, false));
     return schema.parse(res.structured_output ?? JSON.parse(res.result ?? "{}"));
@@ -374,7 +377,17 @@ async function structured<T extends z.ZodType>(
     max_tokens: maxTokens,
     output_config: { effort, format: zodOutputFormat(schema) },
     system: systemBlocks(system),
-    messages: [{ role: "user", content: input }],
+    messages: [
+      {
+        role: "user",
+        content: gambar
+          ? [
+              { type: "image", source: { type: "base64", media_type: gambar.mime, data: fs.readFileSync(gambar.file).toString("base64") } },
+              { type: "text", text: input },
+            ]
+          : input,
+      },
+    ],
   });
   onUsage?.(apiEntry(res.usage, res.model, langkah));
   if (res.stop_reason === "refusal") throw new Error("Claude menolak permintaan ini.");
@@ -557,6 +570,43 @@ Tulis HANYA yang berubah: scene yang tidak perlu diubah tulis {dari: nomornya, u
   const input = `MASTER PROMPT:\n${prompt || "(tidak ada)"}\n\nSTORYBOARD SAAT INI (JSON, scene bernomor mulai 1):\n${JSON.stringify({ ...plan, scenes: plan.scenes.map((s, i) => ({ no: i + 1, ...s })) })}`;
   const r = await structured(OptimizedPlanSchema, { tetap: planSystemFull(cfg), tugas }, input, "medium", "storyboard", onUsage, mode, 24000);
   return { plan: gabungPlan(plan, r), perubahan: r.perubahan };
+}
+
+// ---------- 1e. Thumbnail otomatis: Claude sebagai art director (melihat frame, memilih tata letak) ----------
+
+const Kotak = z.object({ x: z.number(), y: z.number(), w: z.number(), h: z.number() }).describe("Kotak dalam pecahan 0..1 dari lebar/tinggi gambar (x,y = pojok kiri atas)");
+export const TEMPLATE_THUMB = ["kuning", "merah", "tiga", "angka", "glow", "pita", "gelap", "duo"] as const;
+export const EMOJI_THUMB = ["", "😱", "🤯", "🔥", "❓", "✅", "❌", "💰", "⚠️"] as const;
+export const ArahanThumbSchema = z.object({
+  subjek: Kotak.describe("Kotak subjek/objek utama yang paling menarik di frame (tokoh, maskot, objek kunci), cukup ketat"),
+  teksDiFrame: z.array(Kotak).describe("0-4 kotak berisi teks/subtitle/label/progress bar yang sudah ada di frame (akan diburamkan). Kosong bila tidak ada"),
+  teks: z.string().describe("Teks thumbnail 2-4 kata HURUF BESAR dalam BAHASA VIDEO; pilih dari PILIHAN TEKS bila cocok, atau tulis yang lebih kuat. Tidak boleh lebih sensasional dari isi video"),
+  template: z.enum(TEMPLATE_THUMB).describe("kuning=kuning tebal outline hitam, merah=kotak merah miring, tiga=teks 3D, angka=angka raksasa (hanya bila teks punya angka), glow=neon (latar gelap), pita=putih di pita ungu, gelap=putih + kata terakhir kuning, duo=dua warna"),
+  posisi: z.enum(["atas", "bawah"]).describe("Letak teks: area yang tidak menutupi subjek"),
+  aksen: z.enum(["", "panah", "lingkaran", "keduanya"]).describe("Penanda ke subjek; pakai hanya bila membantu (mis. detail kecil yang penting)"),
+  emoji: z.enum(EMOJI_THUMB).describe("Satu emoji reaksi yang cocok dengan emosi judul, atau kosong"),
+  grading: z.enum(["kontras", "hangat", "dingin", "cerah"]).describe("Gaya warna: kontras (default), hangat (oranye), dingin (biru/sinematik), cerah (pop)"),
+  latarBlur: z.boolean().describe("true bila latar ramai sehingga subjek perlu dipisahkan"),
+  alasan: z.string().describe("1 kalimat bahasa Indonesia: kenapa tata letak ini akan menarik klik"),
+});
+export type ArahanThumb = z.infer<typeof ArahanThumbSchema>;
+
+const ARAHAN_SYSTEM = `Kamu adalah art director thumbnail YouTube (CTR tinggi). Kamu melihat satu frame dari video animasi kreator dan menentukan tata letak thumbnail: subjek yang di-zoom, teks besar 2-4 kata, template teks, penanda, emoji, dan gaya warna. Gambar akhirnya dibuat oleh editor dari frame ini (zoom, blur latar, color grading, teks), jadi kotak subjek harus akurat.
+Prinsip: satu fokus visual yang jelas; teks besar dan singkat yang menambah rasa penasaran (bukan mengulang judul); kontras tinggi; jujur terhadap isi video (tanpa klaim menyesatkan).`;
+
+export async function arahanThumbnail(
+  file: string,
+  o: { judul: string; bahasa: string; pilihan: string[] },
+  onUsage?: OnUsage,
+  mode: AiMode = DEFAULT_MODE,
+): Promise<ArahanThumb> {
+  const input = `JUDUL VIDEO: ${o.judul}\nBAHASA VIDEO: ${o.bahasa === "en" ? "Inggris" : "Indonesia"}\nPILIHAN TEKS: ${o.pilihan.length ? o.pilihan.join(" | ") : "(belum ada)"}`;
+  const r = await structured(ArahanThumbSchema, ARAHAN_SYSTEM, input, "low", "thumbnail", onUsage, mode, 4000, { file, mime: "image/jpeg" });
+  const k = (b: { x: number; y: number; w: number; h: number }) => {
+    const x = Math.min(0.98, Math.max(0, b.x)), y = Math.min(0.98, Math.max(0, b.y));
+    return { x, y, w: Math.min(1 - x, Math.max(0.02, b.w)), h: Math.min(1 - y, Math.max(0.02, b.h)) };
+  };
+  return { ...r, subjek: k(r.subjek), teksDiFrame: r.teksDiFrame.slice(0, 4).map(k), teks: r.teks.toUpperCase().slice(0, 40) };
 }
 
 // ---------- 1c. Cek ramah iklan (pedoman pengiklan YouTube) ----------

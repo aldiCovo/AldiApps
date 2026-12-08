@@ -53,6 +53,7 @@
   .idea .meta { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
   .pill.kartun { background: #fdf1d8; color: #8a5a00; }
   .pill.diorama { background: #e3eefc; color: #1f5fae; }
+  .pill.rpm-tinggi { background: #e3f7e9; color: #16703a; } .pill.rpm-rendah { background: #f3f0f0; color: #7a6a6a; }
   .idea p { margin: 4px 0; font-size: 13.5px; color: var(--ink-2); }
   .idea p b { color: var(--ink); font-weight: 600; }
   .idea details { margin-top: 6px; font-size: 13px; }
@@ -279,7 +280,7 @@ function renderLaporan(l) {
     <div class="sk">${Math.round(d.skor)}<small>skor</small></div>
     <div>
       <h3>${esc(d.judul)}</h3>
-      <div class="meta"><span class="pill ${esc(d.gaya)}">${esc(GAYA[d.gaya] || d.gaya)}</span>${d.format ? `<span class="pill">Format: ${esc(fmtLabel(d.format))}</span>` : ""}<span class="pill">Tren: ${esc(d.topik)}</span>${(d.hashtag || []).map(h => `<span class="pill">${esc(h)}</span>`).join("")}</div>
+      <div class="meta"><span class="pill ${esc(d.gaya)}">${esc(GAYA[d.gaya] || d.gaya)}</span>${d.format ? `<span class="pill">Format: ${esc(fmtLabel(d.format))}</span>` : ""}${d.rpm ? `<span class="pill rpm-${esc(d.rpm)}" title="Perkiraan nilai iklan niche ini">💰 RPM ${esc(d.rpm)}${d.nicheIklan ? ` · ${esc(d.nicheIklan)}` : ""}</span>` : ""}<span class="pill">Tren: ${esc(d.topik)}</span>${(d.hashtag || []).map(h => `<span class="pill">${esc(h)}</span>`).join("")}</div>
       <p><b>Kenapa viral:</b> ${esc(d.alasanViral)}</p>
       ${d.nilaiTambah ? `<p><b>Nilai tambah:</b> ${esc(d.nilaiTambah)}</p>` : ""}
       <p><b>Hook:</b> “${esc(d.hook)}”</p>

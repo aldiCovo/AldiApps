@@ -19,6 +19,7 @@ import { createInvite, DATA_DIR, getUser, inviteUsable, listInvites, listUsers, 
 import { viaAccess } from "./access";
 import { posterFor } from "./poster";
 import { buatPaket, simpanPilihan, simpanThumbnail } from "./paket";
+import { isNuansa, percantikThumbnail } from "./thumbnail-ai";
 import { autopilotState, claimToday, runAutopilot, saveSetelan, videoTerakhir } from "./autopilot";
 import { latestLaporan, risetViral } from "./viral";
 import type { Pasar } from "./claude";
@@ -484,6 +485,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       tiktokPost: !localOnly(),
       tiktokLinked: Boolean(me.tiktok),
       tiktokKeys: tiktokKeys(),
+      thumbnailAi: Boolean(process.env.GEMINI_API_KEY),
       youtubeKeys: youtubeKeys() && me.openId !== LOCAL_ID,
       youtube: me.youtube ? { channelTitle: me.youtube.channelTitle, avatar: me.youtube.avatar, channelId: me.youtube.channelId } : null,
       defaults: DEFAULT_CONFIG,
@@ -605,6 +607,31 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       const track = recorder(jobDirOf(id));
       const paket = await buatPaket(id, (u) => (usage.push(u), track(u)), mode);
       return { paket, usage };
+    });
+  }
+
+  mm = p.match(/^\/api\/jobs\/([^/]+)\/thumbnail-ai$/);
+  if (m === "POST" && mm) {
+    const id = safeId(decodeURIComponent(mm[1]));
+    if (!id || !mine(id)) return json(res, 404, { error: "Video tidak ditemukan" });
+    const body = await readBody(req);
+    const fr = /^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/.exec(String(body.frame ?? ""));
+    if (!fr) return json(res, 400, { error: "Frame harus JPEG." });
+    const frame = Buffer.from(fr[1], "base64");
+    if (frame.length > 1_500_000) return json(res, 400, { error: "Frame terlalu besar." });
+    if (creatorGate()) return;
+    const cfg = (loadJob(id).config ?? {}) as { rasio?: string };
+    const plan = loadJob(id).plan as { judul?: string } | null;
+    return jsonKeepAlive(res, async () => {
+      const usage: UsageEntry[] = [];
+      const track = recorder(jobDirOf(id));
+      const img = await percantikThumbnail(frame, {
+        rasio: cfg.rasio ?? "9:16",
+        judul: plan?.judul ?? "",
+        nuansa: isNuansa(body.nuansa) ? body.nuansa : "dramatis",
+        ruangTeks: body.posisi === "bawah" ? "bawah" : "atas",
+      }, (u) => (usage.push(u), track(u)));
+      return { gambar: `data:${img.mime};base64,${img.data}`, usage };
     });
   }
 

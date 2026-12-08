@@ -4,6 +4,7 @@ export type UploadInput = {
   description: string;
   caption: string;
   tags: string[];
+  thumbnail?: string; // path JPEG (YouTube)
 };
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));

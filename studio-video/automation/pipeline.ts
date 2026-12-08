@@ -368,6 +368,14 @@ export async function uploadJob(id: string, names: string[], r: Reporter): Promi
     caption: plan.caption,
     tags: plan.tags,
   };
+  // Paket YouTube (bila sudah dibuat): judul pilihan pertama, deskripsi lengkap dengan chapter, tags, dan thumbnail.
+  const yt = readJson<{ judul?: string[]; judulDipilih?: string; deskripsiLengkap?: string; tags?: string[] } | null>(path.join(jobDir, "youtube.json"), null);
+  const thumb = path.join(jobDir, "thumbnail.jpg");
+  const inputYoutube: UploadInput = {
+    ...input,
+    ...(yt ? { title: yt.judulDipilih || yt.judul?.[0] || input.title, description: yt.deskripsiLengkap || input.description, tags: yt.tags?.length ? yt.tags : input.tags } : {}),
+    ...(fs.existsSync(thumb) ? { thumbnail: thumb } : {}),
+  };
   const resultsPath = path.join(jobDir, "uploads.json");
   const results: Record<string, string> = fs.existsSync(resultsPath) ? JSON.parse(fs.readFileSync(resultsPath, "utf8")) : {};
   for (const p of PLATFORMS.filter((x) => names.includes(x.name))) {
@@ -377,7 +385,7 @@ export async function uploadJob(id: string, names: string[], r: Reporter): Promi
     } else {
       r.log(`Upload ke ${p.name}...`);
       try {
-        results[p.name] = await p.upload(input);
+        results[p.name] = await p.upload(p.name === "YouTube" ? inputYoutube : input);
         r.log(`${p.name}: OK -> ${results[p.name]}`);
       } catch (e) {
         results[p.name] = `GAGAL: ${(e as Error).message}`;
@@ -544,6 +552,8 @@ export function loadJob(id: string) {
     uploads: readJson<Record<string, string>>(path.join(dir, "uploads.json"), {}),
     biaya: fs.existsSync(path.join(dir, "usage.json")) ? summarize(readUsage(dir)) : null,
     autopilot: readJson<{ laporan: string; ide: unknown } | null>(path.join(dir, "autopilot.json"), null),
+    youtube: readJson<unknown>(path.join(dir, "youtube.json"), null),
+    hasThumbnail: fs.existsSync(path.join(dir, "thumbnail.jpg")),
   };
 }
 

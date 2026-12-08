@@ -6,7 +6,7 @@
   --display: "Urbanist", system-ui, sans-serif; --text: "Inter", system-ui, sans-serif;
   --ease: cubic-bezier(.2,.7,.1,1);
   /* Warna seri per langkah AI (urutan tetap, divalidasi untuk buta warna) */
-  --s-riset: #8a5cf5; --s-prompt: #2a78d6; --s-storyboard: #eb6834; --s-kode: #1baf7a; --s-perbaikan: #eda100; --s-revisi: #e87ba4;
+  --s-riset: #8a5cf5; --s-prompt: #2a78d6; --s-storyboard: #eb6834; --s-kode: #1baf7a; --s-perbaikan: #eda100; --s-revisi: #e87ba4; --s-paket: #d6455d;
   /* Komposisi token (urutan sama, lolos uji buta warna) */
   --t-input: #2a78d6; --t-output: #eb6834; --t-cacheRead: #1baf7a; --t-cacheWrite: #eda100;
 }

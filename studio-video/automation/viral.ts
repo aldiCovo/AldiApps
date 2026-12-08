@@ -142,7 +142,7 @@ const stamp = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 1
 const PASAR_NAMA: Record<Pasar, string> = { id: "Indonesia", global: "internasional" };
 
 /** Jalankan riset lengkap untuk satu pasar dan simpan laporannya. */
-export async function risetViral(pasar: Pasar, log: (m: string) => void, onUsage?: OnUsage, mode?: AiMode): Promise<LaporanViral> {
+export async function risetViral(pasar: Pasar, log: (m: string) => void, onUsage?: OnUsage, mode?: AiMode, terakhir: string[] = []): Promise<LaporanViral> {
   const catatan: string[] = [];
   log(`Mengambil tren Google (${PASAR_NAMA[pasar]})...`);
   const tren: Tren[] = [];
@@ -177,7 +177,7 @@ export async function risetViral(pasar: Pasar, log: (m: string) => void, onUsage
   }
   if (!tren.length && !riset) throw new Error(`Tidak ada sumber tren yang berhasil. ${catatan.join(" ")}`);
   log(`Claude menganalisis tren ${PASAR_NAMA[pasar]} dan menyusun 5 ide video...`);
-  const ide = await analyzeViral(bahanRiset(tren.slice(0, 30), riset, pasar), pasar, onUsage, mode);
+  const ide = await analyzeViral(bahanRiset(tren.slice(0, 30), riset, pasar), pasar, onUsage, mode, terakhir);
   const lap: LaporanViral = { id: `${stamp()}-${pasar}`, pasar, at: new Date().toISOString(), tren: tren.slice(0, 30), riset, catatan, ...ide };
   fs.mkdirSync(DIR, { recursive: true });
   fs.writeFileSync(path.join(DIR, `${lap.id}.json`), JSON.stringify(lap, null, 2));
@@ -198,16 +198,20 @@ export function latestLaporan(pasar: Pasar): LaporanViral | null {
 }
 
 /** Gagasan untuk Studio dari satu ide, dengan fakta riset agar naskah tidak mengarang. */
-export function gagasanDari(ide: IdeViral["ide"][number], bahasa: Bahasa = "id"): { topik: string; catatan: string } {
+export function gagasanDari(ide: IdeViral["ide"][number], bahasa: Bahasa = "id"): { topik: string; catatan: string; format?: string } {
+  // Laporan lama (sebelum ada format/nilaiTambah) tetap bisa dipakai.
+  const nilai = ide.nilaiTambah ? (bahasa === "en" ? `\n\nOriginal insight this video must deliver (not a news recap): ${ide.nilaiTambah}` : `\n\nInsight orisinal yang wajib disampaikan (bukan rangkuman berita): ${ide.nilaiTambah}`) : "";
   if (bahasa === "en")
     return {
-      topik: `${ide.gagasan}\n\nOpening hook: ${ide.hook}`,
+      format: ide.format,
+      topik: `${ide.gagasan}${nilai}\n\nOpening hook: ${ide.hook}`,
       catatan:
         `English video about a trend that is viral right now (${ide.topik}). Use ONLY these facts, do not invent others: ${ide.fakta.join("; ")}.` +
         (ide.hashtag.length ? ` Hashtags: ${ide.hashtag.join(" ")}.` : ""),
     };
   return {
-    topik: `${ide.gagasan}\n\nHook pembuka: ${ide.hook}`,
+    format: ide.format,
+    topik: `${ide.gagasan}${nilai}\n\nHook pembuka: ${ide.hook}`,
     catatan:
       `Video tentang tren yang sedang viral (${ide.topik}). Pakai HANYA fakta ini, jangan mengarang fakta lain: ${ide.fakta.join("; ")}.` +
       (ide.hashtag.length ? ` Hashtag: ${ide.hashtag.join(" ")}.` : ""),

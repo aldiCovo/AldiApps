@@ -484,6 +484,9 @@
         <div><label for="audiens">Target penonton</label><input type="text" id="audiens" /></div>
         <div class="wide" style="grid-column: span 2"><label for="gayaNarasi">Gaya narasi</label><input type="text" id="gayaNarasi" /></div>
         <div class="wide"><label for="catatan">Catatan tambahan <span class="opt">(opsional)</span></label><input type="text" id="catatan" placeholder="Contoh: sebutkan 3 fakta, akhiri dengan pertanyaan ke penonton" /></div>
+        <div><label for="format">Format cerita</label><select id="format"></select></div>
+        <div class="wide" style="grid-column: span 2"><label for="sudutPandang">Sudut pandang saya <span class="opt">(disarankan untuk YouTube)</span></label><textarea id="sudutPandang" rows="2" placeholder="Pendapat, pengalaman, atau kesimpulan Anda sendiri tentang topik ini. Contoh: menurut saya ini bukti kita harus lebih hemat air di musim kemarau."></textarea>
+          <small style="display:block;margin-top:6px;color:var(--muted)">YouTube tidak memonetisasi video yang terlihat dibuat massal dari template tanpa insight kreatornya. Sudut pandang ini dimasukkan ke narasi.</small></div>
       </div>
       <div class="row">
         <button class="btn primary" id="toPrompt">Susun master prompt →</button>
@@ -657,11 +660,12 @@ async function busyBtn(btn, label, fn) {
 function getConfig() {
   return { topik: $("#topik").value, judul: $("#judul").value, durasi: Number($("#durasi").value), rasio: cfgRasio,
     gaya: $("#gaya").value, bahasa: $("#bahasa").value || "id", audiens: $("#audiens").value, gayaNarasi: $("#gayaNarasi").value, suara: $("#suara").value, catatan: $("#catatan").value,
+    format: $("#format").value, sudutPandang: $("#sudutPandang").value,
     maskot: cfgMaskotPakai ? cfgMaskot : "none", font: $("#font").value || "poppins" };
 }
 function setConfig(c) {
   if (!c) return;
-  for (const k of ["topik","judul","audiens","gayaNarasi","catatan"]) if (c[k] !== undefined) $("#"+k).value = c[k] || "";
+  for (const k of ["topik","judul","audiens","gayaNarasi","catatan","format","sudutPandang"]) if (c[k] !== undefined) $("#"+k).value = c[k] || "";
   if (c.durasi) { const sel = $("#durasi"); if (![...sel.options].some(o => o.value == c.durasi)) sel.add(new Option(c.durasi + " detik", c.durasi)); sel.value = c.durasi; }
   if (c.gaya) { $("#gaya").value = c.gaya; $("#gaya3d")?.classList.toggle("hidden", c.gaya !== "3d" && c.gaya !== "diorama"); }
   if (c.bahasa) $("#bahasa").value = c.bahasa;
@@ -806,7 +810,7 @@ $("#addScene").onclick = () => { plan.scenes.push({ narasi: "", visual: "", taha
 // Biaya langkah prompt & storyboard (sebelum job ada); dikirim bersama /api/produce.
 let preUsage = [];
 function saveDraft() { store.set("draft", { config: getConfig(), prompt: $("#prompt").value, plan, preUsage }); }
-["topik","judul","durasi","gaya","bahasa","audiens","gayaNarasi","suara","catatan","prompt","font"].forEach(id => $("#"+id).addEventListener("input", saveDraft));
+["topik","judul","durasi","gaya","bahasa","audiens","gayaNarasi","suara","catatan","format","sudutPandang","prompt","font"].forEach(id => $("#"+id).addEventListener("input", saveDraft));
 /** Suara Edge hanya cocok untuk bahasanya sendiri (Gemini bisa keduanya): ganti otomatis saat bahasa diubah. */
 const suaraCocok = (id, b) => id.startsWith("gemini:") || id.startsWith(b === "en" ? "en-" : "id-");
 $("#bahasa").addEventListener("change", () => {
@@ -1078,7 +1082,7 @@ $("#deleteBtn").onclick = (e) => { if (currentJob) armDelete(e.currentTarget, cu
 function setHist(open) { const a = document.querySelector("aside"); a.classList.toggle("hist-open", open); $("#histToggle").setAttribute("aria-expanded", String(open)); }
 $("#histToggle").onclick = () => { if (matchMedia("(max-width: 900px)").matches) setHist(!document.querySelector("aside").classList.contains("hist-open")); };
 $("#newBtn").onclick = () => {
-  currentJob = null; plan = null; $("#prompt").value = ""; $("#scenes").innerHTML = ""; setConfig({ ...status.defaults, topik: "", judul: "", catatan: "" });
+  currentJob = null; plan = null; $("#prompt").value = ""; $("#scenes").innerHTML = ""; setConfig({ ...status.defaults, topik: "", judul: "", catatan: "", format: "", sudutPandang: "" });
   for (const id of ["pJudul","pCaption","pDesk","pTags"]) $("#"+id).value = "";
   preUsage = []; renderBiaya(null);
   unlock(1); markDone(0); clearBanner(); store.set("draft", null); document.querySelectorAll(".job").forEach(b => b.classList.remove("active"));
@@ -1111,6 +1115,7 @@ $("#newBtn").onclick = () => {
     maskotList = status.maskot || [];
     sfxList = status.sfx || [];
     $("#font").innerHTML = (status.fonts || []).map(f => `<option value="${f.id}">${f.label}</option>`).join("");
+    $("#format").innerHTML = `<option value="">✨ Pilihan AI sesuai topik</option>` + (status.format || []).map(f => `<option value="${f.id}" title="${f.ket}">${f.label}</option>`).join("");
     setConfig(status.defaults);
     const d = store.get("draft");
     if (d) { if (Array.isArray(d.preUsage)) preUsage = d.preUsage; setConfig(d.config); if (d.prompt) { $("#prompt").value = d.prompt; unlock(2); markDone(1); } if (d.plan) { fillPlan(d.plan); unlock(3); markDone(2); } }

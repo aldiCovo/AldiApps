@@ -6,7 +6,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { apiKeyReady, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
-import { BAHASA_LABEL, DEFAULT_CONFIG, FONTS, GAYA_LABEL, MASKOT, normalizeConfig, SFX, SUARA } from "./config";
+import { BAHASA_LABEL, DEFAULT_CONFIG, FONTS, FORMAT, GAYA_LABEL, MASKOT, normalizeConfig, SFX, SUARA } from "./config";
 import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
 import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, trashJob, uploadJob, type Reporter, type Stage } from "./pipeline";
@@ -17,7 +17,7 @@ import { checkPost, creatorInfo, directPost, NeedsLogin, parsePostOptions, userA
 import { createInvite, DATA_DIR, getUser, inviteUsable, listInvites, listUsers, newUser, normalizeCode, owner, publicUser, revokeInvite, saveUser, takeInvite, updateUser, type User } from "./users";
 import { viaAccess } from "./access";
 import { posterFor } from "./poster";
-import { autopilotState, claimToday, runAutopilot, saveSetelan } from "./autopilot";
+import { autopilotState, claimToday, runAutopilot, saveSetelan, videoTerakhir } from "./autopilot";
 import { latestLaporan, risetViral } from "./viral";
 import type { Pasar } from "./claude";
 import { appendChunk, checkWorkerAuth, claimNext, complete, fail, isNeededFile, reportProgress, workerStatus } from "./queue";
@@ -477,6 +477,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       suara: SUARA.filter((s) => !s.gemini || geminiReady()),
       maskot: MASKOT.map(({ id, nama, ket }) => ({ id, nama, ket })),
       fonts: FONTS,
+      format: FORMAT,
       sfx: SFX,
       // Kreator tidak melihat job orang lain di antrean render.
       render: isOwner ? render : { ...render, queue: render.queue.map((q) => ({ ...q, jobId: mine(q.jobId) ? q.jobId : "" })) },
@@ -501,13 +502,14 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
         render: { online: workerStatus().online },
         suara: SUARA.filter((s) => !s.gemini || geminiReady()),
         maskot: MASKOT.map(({ id, nama }) => ({ id, nama })),
+        format: FORMAT,
       });
     }
     if (m === "POST" && p === "/api/viral") {
       const pasar: Pasar = (await readBody(req)).pasar === "global" ? "global" : "id";
       return jsonKeepAlive(res, async () => {
         const usage: UsageEntry[] = [];
-        const laporan = await risetViral(pasar, () => {}, ledger(usage), mode);
+        const laporan = await risetViral(pasar, () => {}, ledger(usage), mode, videoTerakhir(pasar));
         return { laporan, usage };
       });
     }

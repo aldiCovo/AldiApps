@@ -323,10 +323,23 @@ function planSystemFull(cfg: VideoConfig): string {
   return PLAN_SYSTEM;
 }
 
+/**
+ * Prompt sistem dua bagian: `tetap` (aturan panjang yang sama untuk banyak panggilan, mis. aturan storyboard)
+ * dan `tugas` (instruksi pendek yang berbeda per panggilan). Di mode API bagian tetap diberi cache_control,
+ * sehingga panggilan berikutnya dalam 5 menit (mis. Optimalkan beberapa scene berturut-turut) membaca bagian itu
+ * dari cache dengan harga ~5% input biasa. Claude Code (mode langganan) mengatur cache-nya sendiri.
+ */
+type SystemParts = { tetap: string; tugas?: string };
+const systemText = (s: string | SystemParts) => (typeof s === "string" ? s : s.tugas ? `${s.tetap}\n\n${s.tugas}` : s.tetap);
+const systemBlocks = (s: string | SystemParts): Anthropic.TextBlockParam[] =>
+  typeof s === "string"
+    ? [{ type: "text", text: s, cache_control: { type: "ephemeral" } }]
+    : [{ type: "text", text: s.tetap, cache_control: { type: "ephemeral" } }, ...(s.tugas ? [{ type: "text" as const, text: s.tugas }] : [])];
+
 /** Satu panggilan Claude dengan keluaran terstruktur (skema zod), lewat langganan (CLI) atau API. */
 async function structured<T extends z.ZodType>(
   schema: T,
-  system: string,
+  system: string | SystemParts,
   input: string,
   effort: "low" | "medium" | "high",
   langkah: Langkah,
@@ -339,7 +352,7 @@ async function structured<T extends z.ZodType>(
       [
         "--effort", effort,
         "--no-session-persistence",
-        "--system-prompt", system,
+        "--system-prompt", systemText(system),
         "--json-schema", JSON.stringify({ ...z.toJSONSchema(schema), $schema: undefined }),
       ],
       input,
@@ -351,7 +364,7 @@ async function structured<T extends z.ZodType>(
     model: MODEL,
     max_tokens: maxTokens,
     output_config: { effort, format: zodOutputFormat(schema) },
-    system,
+    system: systemBlocks(system),
     messages: [{ role: "user", content: input }],
   });
   onUsage?.(apiEntry(res.usage, res.model, langkah));
@@ -361,7 +374,7 @@ async function structured<T extends z.ZodType>(
 }
 
 export async function makePlan(prompt: string, cfg: VideoConfig = DEFAULT_CONFIG, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<Plan> {
-  return structured(PlanSchema, planSystemFull(cfg), prompt, "medium", "storyboard", onUsage, mode);
+  return structured(PlanSchema, { tetap: planSystemFull(cfg) }, prompt, "medium", "storyboard", onUsage, mode);
 }
 
 // ---------- 1b. Optimalkan: prompt dari AI mana pun, scene, dan storyboard utuh ----------
@@ -390,6 +403,31 @@ const OptimizedPromptSchema = z.object({
   perubahan: z.array(z.string()).describe("3-8 poin singkat: apa yang diubah/disesuaikan dan alasannya"),
 });
 
+/** Hemat token: Claude mengirim daftar suntingan cari/ganti, bukan menulis ulang seluruh prompt. */
+const PromptEditSchema = z.object({
+  edit: z
+    .array(
+      z.object({
+        cari: z.string().describe("Potongan teks yang disalin PERSIS dari prompt asli (huruf, spasi, tanda baca sama), cukup panjang agar hanya muncul sekali, sependek mungkin (biasanya 1 kalimat atau 1 baris)"),
+        ganti: z.string().describe("Teks pengganti. Untuk menambah bagian baru: ulangi teks `cari` lalu tambahkan teks baru. Untuk menghapus: string kosong"),
+      }),
+    )
+    .describe("Suntingan berurutan; bagian prompt yang tidak disebut tetap seperti aslinya"),
+  perubahan: z.array(z.string()).describe("3-8 poin singkat: apa yang diubah/disesuaikan dan alasannya"),
+});
+
+/** Terapkan suntingan cari/ganti. Mengembalikan null bila ada `cari` yang tidak ditemukan tepat sekali. */
+export function terapkanEdit(teks: string, edit: { cari: string; ganti: string }[]): string | null {
+  let t = teks;
+  for (const e of edit) {
+    if (!e.cari) return null;
+    const i = t.indexOf(e.cari);
+    if (i < 0 || t.indexOf(e.cari, i + 1) >= 0) return null;
+    t = t.slice(0, i) + e.ganti + t.slice(i + e.cari.length);
+  }
+  return t;
+}
+
 const OPTIMIZE_PROMPT_SYSTEM = (cfg: VideoConfig) => `Kamu adalah produser video animasi yang sangat paham kemampuan aplikasi "Studio". Pengguna memberi master prompt (sering ditulis AI lain seperti ChatGPT atau Gemini). Optimalkan prompt itu agar hasil video di Studio semaksimal mungkin.
 
 ${capabilities(cfg)}
@@ -399,25 +437,49 @@ ATURAN OPTIMASI
 - Sesuaikan bagian yang TIDAK bisa dibuat Studio menjadi alternatif terdekat yang bisa (mis. "musik berganti genre" -> "musik pelan lalu kuat, hening sebelum klimaks"; SFX yang tidak ada -> efek terdekat dari daftar atau hapus; "tipografi 3D ekstrusi" -> angka besar beranimasi; "12-15 shot" -> jumlah scene dalam rentang Studio; timestamp per shot -> panjang narasi per scene).
 - Pertajam yang lemah: hook 2 detik, jumlah kata sesuai batas, satu ide per scene, arahan kamera & transisi yang konkret, angka kunci yang ditandai, momen SFX yang jelas.
 - Periksa fakta; jika ada yang keliru atau meragukan, perbaiki dan sebutkan di daftar perubahan.
-- Tulis dalam bahasa Indonesia, teks biasa dengan judul bagian bernomor, tanpa tabel. Kembalikan prompt LENGKAP (bukan potongan).`;
+- Tulis dalam bahasa Indonesia, teks biasa dengan judul bagian bernomor, tanpa tabel.`;
 
 export async function optimizePrompt(prompt: string, cfg: VideoConfig, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE) {
-  return structured(OptimizedPromptSchema, OPTIMIZE_PROMPT_SYSTEM(cfg), `MASTER PROMPT PENGGUNA:\n\n${prompt}`, "medium", "prompt", onUsage, mode);
+  const tugas = `CARA MENJAWAB (hemat): jangan menulis ulang prompt. Kembalikan daftar suntingan cari/ganti untuk bagian yang perlu diubah saja; bagian lain otomatis tetap. Teks \`cari\` harus disalin persis dari prompt dan hanya muncul sekali. Hasil akhirnya tetap harus memenuhi semua aturan optimasi di atas.`;
+  const r = await structured(PromptEditSchema, { tetap: OPTIMIZE_PROMPT_SYSTEM(cfg), tugas }, `MASTER PROMPT PENGGUNA:\n\n${prompt}`, "medium", "prompt", onUsage, mode);
+  const hasil = terapkanEdit(prompt, r.edit);
+  if (hasil !== null) return { prompt: hasil, perubahan: r.perubahan };
+  // Ada suntingan yang tidak cocok dengan teks asli: ulangi dengan cara lama (tulis ulang lengkap) agar hasil tetap benar.
+  return structured(OptimizedPromptSchema, { tetap: OPTIMIZE_PROMPT_SYSTEM(cfg), tugas: "Kembalikan prompt LENGKAP (bukan potongan)." }, `MASTER PROMPT PENGGUNA:\n\n${prompt}`, "medium", "prompt", onUsage, mode);
 }
 
 const SceneSchema = PlanSchema.shape.scenes.element;
+
+/** Versi skema di mana setiap field boleh null = "tidak berubah". Claude hanya menulis field yang benar-benar diubah. */
+function sebagian<S extends z.ZodRawShape>(schema: z.ZodObject<S>) {
+  return z.object(Object.fromEntries(Object.entries(schema.shape).map(([k, v]) => [k, (v as z.ZodType).nullable()])) as { [K in keyof S]: z.ZodNullable<S[K]> });
+}
+/** Ambil field yang tidak null saja. */
+const isiSaja = <T extends Record<string, unknown>>(o: T) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined)) as Partial<{ [K in keyof T]: Exclude<T[K], null> }>;
+const NULL_TETAP = "Untuk setiap field: tulis nilai BARU hanya jika field itu diubah; tulis null jika field itu tetap sama (jangan menyalin ulang nilai yang tidak berubah).";
 export type PlanScene = z.infer<typeof SceneSchema>;
 export type AspekScene = "adegan" | "suara" | "narasi" | "semua";
 
 const ASPEK: Record<AspekScene, string> = {
   adegan:
-    "Perkaya field visual saja (KOMPOSISI / ANIMASI / KAMERA / TRANSISI): lebih sinematik, objek lebih detail dan khas, gerakan kamera konkret, transisi menyambung dari scene sebelumnya ke scene berikutnya. Field lain JANGAN diubah.",
+    "Perkaya field visual saja (KOMPOSISI / ANIMASI / KAMERA / TRANSISI): lebih sinematik, objek lebih detail dan khas, gerakan kamera konkret, transisi menyambung dari scene sebelumnya ke scene berikutnya.",
   suara:
-    "Atur musik, jeda, dan sfx saja agar mendukung emosi dan kejadian di scene ini (kata pemicu harus kata yang ada di narasi). Jangan berlebihan. Field lain JANGAN diubah.",
+    "Atur musik, jeda, dan sfx saja agar mendukung emosi dan kejadian di scene ini (kata pemicu harus kata yang ada di narasi). Jangan berlebihan.",
   narasi:
-    "Perkuat narasi saja: lebih hidup, jelas, enak didengar, tetap akurat dan tidak lebih panjang dari aslinya (boleh lebih pendek). Jika kata pemicu sfx/angka berubah, sesuaikan kata pemicunya. Field lain JANGAN diubah.",
+    "Perkuat narasi saja: lebih hidup, jelas, enak didengar, tetap akurat dan tidak lebih panjang dari aslinya (boleh lebih pendek). Jika kata pemicu sfx/angka berubah, sesuaikan kata pemicunya (sfx dan angka dikembalikan lengkap).",
   semua: "Optimalkan semua field scene ini secara seimbang (narasi tidak boleh lebih panjang dari aslinya).",
 };
+
+/**
+ * Hemat token: tiap pilihan hanya mengembalikan field yang boleh diubah (field lain disalin dari scene asli),
+ * jadi Claude tidak menulis ulang field panjang (mis. visual) yang tidak berubah.
+ */
+const ASPEK_SCHEMA = {
+  adegan: SceneSchema.pick({ visual: true }),
+  suara: SceneSchema.pick({ musik: true, jeda: true, sfx: true }),
+  narasi: SceneSchema.pick({ narasi: true, sfx: true, angka: true }),
+  semua: SceneSchema,
+} as const;
 
 export async function optimizeScene(
   plan: Plan,
@@ -428,28 +490,64 @@ export async function optimizeScene(
   onUsage?: OnUsage,
   mode: AiMode = DEFAULT_MODE,
 ): Promise<PlanScene> {
-  const system = `${planSystemFull(cfg)}
-
-TUGAS SEKARANG: kamu tidak membuat storyboard baru. Kamu mengoptimalkan SATU scene dari storyboard yang sudah ada dan mengembalikan scene itu utuh (semua field).
-${ASPEK[aspek]}`;
-  const ctx = plan.scenes.map((s, i) => `${i === index ? ">> " : ""}Scene ${i + 1}: ${s.narasi}\n   Visual: ${s.visual}`).join("\n");
-  const input = `MASTER PROMPT:\n${prompt || "(tidak ada)"}\n\nSTORYBOARD SAAT INI (scene yang dioptimalkan ditandai >>):\n${ctx}\n\nSCENE ${index + 1} (JSON):\n${JSON.stringify(plan.scenes[index], null, 2)}`;
-  return structured(SceneSchema, system, input, aspek === "semua" ? "medium" : "low", "storyboard", onUsage, mode);
+  const tugas = `TUGAS SEKARANG: kamu tidak membuat storyboard baru. Kamu mengoptimalkan SATU scene dari storyboard yang sudah ada dan mengembalikan HANYA field yang diminta skema jawaban.
+${ASPEK[aspek]}
+${NULL_TETAP}`;
+  // Konteks: narasi semua scene (alur cerita) + visual scene tetangga saja (untuk transisi). Visual scene lain tidak perlu.
+  const tetangga = aspek === "adegan" || aspek === "semua";
+  const ctx = plan.scenes
+    .map((s, i) => `${i === index ? ">> " : ""}Scene ${i + 1}: ${s.narasi}${tetangga && Math.abs(i - index) === 1 ? `\n   Visual: ${s.visual}` : ""}`)
+    .join("\n");
+  const input = `MASTER PROMPT:\n${prompt || "(tidak ada)"}\n\nSTORYBOARD SAAT INI (scene yang dioptimalkan ditandai >>):\n${ctx}\n\nSCENE ${index + 1} (JSON):\n${JSON.stringify(plan.scenes[index])}`;
+  const r = await structured(sebagian(ASPEK_SCHEMA[aspek] as z.ZodObject<z.ZodRawShape>), { tetap: planSystemFull(cfg), tugas }, input, aspek === "semua" ? "medium" : "low", "storyboard", onUsage, mode);
+  return SceneSchema.parse({ ...plan.scenes[index], ...isiSaja(r as Record<string, unknown>) });
 }
 
+/**
+ * Hemat token: Claude hanya menulis yang berubah. Scene yang tetap ditulis {dari, ubah: false, isi: null}; scene yang
+ * diubah hanya berisi field yang diubah (field lain null = disalin dari scene asli). Judul/deskripsi/dst. null = tetap.
+ * Claude tetap bisa mengubah, menghapus, menambah, atau mengurutkan ulang scene mana pun.
+ */
+const MetaPlanSchema = PlanSchema.pick({ judul: true, deskripsi: true, caption: true, tags: true, kicker: true, judulPendek: true });
 const OptimizedPlanSchema = z.object({
-  plan: PlanSchema,
+  ...sebagian(MetaPlanSchema).shape,
+  scenes: z
+    .array(
+      z.object({
+        dari: z.number().describe("Nomor scene asli (1..N) yang menjadi dasar scene ini; 0 untuk scene yang benar-benar baru"),
+        ubah: z.boolean().describe("false = scene asli nomor `dari` dipakai PERSIS tanpa perubahan; true = ada field yang diubah"),
+        isi: sebagian(SceneSchema)
+          .nullable()
+          .describe("null bila ubah = false. Bila ubah = true: hanya field yang diubah diisi, field lain null. Scene baru (dari = 0) harus mengisi semua field"),
+      }),
+    )
+    .describe("Urutan scene final, termasuk scene yang tidak berubah"),
   perubahan: z.array(z.string()).describe("3-10 poin singkat: masalah yang ditemukan dan apa yang diperbaiki"),
 });
 
-export async function optimizePlan(plan: Plan, prompt: string, cfg: VideoConfig, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE) {
-  const system = `${planSystemFull(cfg)}
+/** Gabungkan jawaban optimasi (hanya bagian yang berubah) dengan storyboard asli. */
+export function gabungPlan(asli: Plan, r: z.infer<typeof OptimizedPlanSchema>): Plan {
+  const scenes = r.scenes.map((x, i) => {
+    const lama = Number.isInteger(x.dari) && x.dari >= 1 && x.dari <= asli.scenes.length ? asli.scenes[x.dari - 1] : null;
+    const baru = x.ubah && x.isi ? isiSaja(x.isi) : {};
+    if (!lama && !Object.keys(baru).length) throw new Error(`Hasil optimasi tidak lengkap: scene ${i + 1} tidak punya isi.`);
+    const s = SceneSchema.safeParse({ ...lama, ...baru });
+    if (!s.success) throw new Error(`Hasil optimasi tidak lengkap: scene ${i + 1} (scene baru) kurang field.`);
+    return s.data;
+  });
+  if (!scenes.length) throw new Error("Hasil optimasi tidak berisi scene.");
+  const { perubahan: _p, scenes: _s, ...meta } = r;
+  return { ...asli, ...isiSaja(meta), scenes };
+}
 
-TUGAS SEKARANG: kamu tidak membuat storyboard dari nol. Periksa storyboard yang sudah ada (mungkin sudah diedit pengguna) terhadap master prompt dan semua aturan di atas, lalu kembalikan versi yang sudah diperbaiki.
+export async function optimizePlan(plan: Plan, prompt: string, cfg: VideoConfig, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE) {
+  const tugas = `TUGAS SEKARANG: kamu tidak membuat storyboard dari nol. Periksa storyboard yang sudah ada (mungkin sudah diedit pengguna) terhadap master prompt dan semua aturan di atas, lalu kembalikan versi yang sudah diperbaiki.
 Periksa: hook 2 detik pertama; kesesuaian dengan master prompt (fakta, struktur, penutup); total kata narasi <= batas; jumlah scene dalam rentang; kesinambungan KAMERA/TRANSISI antar scene; angka kunci terpasang di scene yang tepat; sfx tidak berlebihan dan kata pemicunya ada di narasi; musik/jeda membangun emosi (hening sebelum klimaks bila cocok); judul, deskripsi, caption, tags.
-Pertahankan keputusan pengguna yang sudah baik; ubah hanya yang perlu. Jangan menambah fakta baru yang tidak diminta.`;
-  const input = `MASTER PROMPT:\n${prompt || "(tidak ada)"}\n\nSTORYBOARD SAAT INI (JSON):\n${JSON.stringify(plan, null, 2)}`;
-  return structured(OptimizedPlanSchema, system, input, "medium", "storyboard", onUsage, mode, 24000);
+Pertahankan keputusan pengguna yang sudah baik; ubah hanya yang perlu. Jangan menambah fakta baru yang tidak diminta.
+Tulis HANYA yang berubah: scene yang tidak perlu diubah tulis {dari: nomornya, ubah: false, isi: null}; scene yang diubah isi hanya field yang diubah (field lain null). Judul, deskripsi, caption, tags, kicker, judulPendek: null bila tidak diubah.`;
+  const input = `MASTER PROMPT:\n${prompt || "(tidak ada)"}\n\nSTORYBOARD SAAT INI (JSON, scene bernomor mulai 1):\n${JSON.stringify({ ...plan, scenes: plan.scenes.map((s, i) => ({ no: i + 1, ...s })) })}`;
+  const r = await structured(OptimizedPlanSchema, { tetap: planSystemFull(cfg), tugas }, input, "medium", "storyboard", onUsage, mode, 24000);
+  return { plan: gabungPlan(plan, r), perubahan: r.perubahan };
 }
 
 // ---------- 1c. Riset viral: tren hari ini -> ide video ----------

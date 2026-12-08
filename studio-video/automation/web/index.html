@@ -617,6 +617,25 @@
               <p class="meter" style="margin:6px 0 0">Thumbnail khusus di YouTube butuh channel yang sudah verifikasi nomor HP. Untuk Shorts, YouTube biasanya memakai frame dari video.</p>
             </div>
           </div>
+          <div class="box hidden" id="ytUpBox">
+            <h3>Upload ke YouTube</h3>
+            <div id="ytUpLink" class="hidden">
+              <p class="meter" style="margin:0">Hubungkan channel YouTube Anda sekali, lalu video bisa diunggah langsung dari Studio.</p>
+              <div class="row"><a class="btn" id="ytConnect" href="/api/youtube/login">Hubungkan YouTube</a></div>
+            </div>
+            <div id="ytUpForm" class="hidden">
+              <div class="tt-who"><img id="ytAvatar" alt="" referrerpolicy="no-referrer"><div><b id="ytChannel"></b><div class="meter"><a href="#" id="ytUnlink">Putuskan</a> · <a href="/api/youtube/login" id="ytRelink">Ganti channel</a></div></div></div>
+              <label class="yt-lbl" for="ytUpJudul">Judul</label>
+              <input type="text" id="ytUpJudul" maxlength="100">
+              <div class="tt-field">
+                <label for="ytPrivasi">Siapa yang bisa menonton</label>
+                <select id="ytPrivasi"><option value="private" selected>Privat (cek dulu di YouTube Studio)</option><option value="unlisted">Tidak publik (hanya yang punya link)</option><option value="public">Publik</option></select>
+              </div>
+              <p class="meter" id="ytUpInfo" style="margin:8px 0 0"></p>
+              <div class="row"><button class="btn primary" id="ytUpload">Upload ke YouTube</button><span class="meter" id="ytUpHasil"></span></div>
+              <p class="meter" style="margin:8px 0 0">Tidak ada yang dikirim sebelum Anda menekan Upload. Deskripsi, tags, dan thumbnail diambil dari Paket YouTube di atas (simpan pilihan dulu bila mengedit).</p>
+            </div>
+          </div>
           <div class="box hidden" id="ttBox">
             <h3>Posting ke TikTok</h3>
             <div id="ttState" class="meter">Memuat akun TikTok…</div>
@@ -969,6 +988,7 @@ async function openJob(id, scroll) {
   $("#uplog").innerHTML = Object.entries(j.uploads || {}).map(([k, v]) => `<div><b>${k}:</b> ${/^https?:/.test(v) ? `<a href="${v}" target="_blank" rel="noopener">${v}</a>` : v.replace(/</g, "&lt;")}</div>`).join("");
   loadTikTok(j);
   renderYt(j);
+  renderYtUp(j);
   if (scroll) $("#s5").scrollIntoView({ behavior: "smooth" });
 }
 
@@ -1089,6 +1109,40 @@ document.querySelectorAll("[data-salin]").forEach(b => b.onclick = async () => {
   const k = b.dataset.salin, v = k === "judul" ? judulDipilih() : $("#" + k).value;
   try { await navigator.clipboard.writeText(v); const o = b.textContent; b.textContent = "Tersalin ✓"; setTimeout(() => b.textContent = o, 1500); } catch { showError("Tidak bisa menyalin otomatis; salin manual dari kotaknya."); }
 });
+
+
+/* ---------- Upload langsung ke channel YouTube pengguna ---------- */
+function renderYtUp(j) {
+  const ok = status && status.youtubeKeys && j.hasVideo;
+  $("#ytUpBox").classList.toggle("hidden", !ok);
+  if (!ok) return;
+  const ch = status.youtube;
+  $("#ytUpLink").classList.toggle("hidden", !!ch);
+  $("#ytUpForm").classList.toggle("hidden", !ch);
+  const back = "/api/youtube/login?jobId=" + encodeURIComponent(j.id);
+  $("#ytConnect").href = back; $("#ytRelink").href = back;
+  if (!ch) return;
+  $("#ytChannel").textContent = ch.channelTitle;
+  $("#ytAvatar").src = ch.avatar || ""; $("#ytAvatar").classList.toggle("hidden", !ch.avatar);
+  const p = j.youtube;
+  $("#ytUpJudul").value = (p && (p.judulDipilih || p.judul[0])) || (j.plan && j.plan.judul) || "";
+  $("#ytUpInfo").textContent = (p ? "Memakai deskripsi" + (p.chapters && p.chapters.length ? " + chapter" : "") + " dan tags dari Paket YouTube" : "Belum ada Paket YouTube: memakai deskripsi dan tags dari storyboard") + (j.hasThumbnail ? " · thumbnail ikut dipasang." : ".");
+  const prev = j.uploads && j.uploads.YouTube;
+  $("#ytUpHasil").innerHTML = prev ? (/^https?:/.test(prev) ? `Sudah diunggah: <a href="${esc(prev)}" target="_blank" rel="noopener">${esc(prev)}</a>` : esc(prev)) : "";
+}
+$("#ytUpload").onclick = (e) => busyBtn(e.currentTarget, "Mengirim…", async () => {
+  if (!currentJob) return;
+  clearBanner(); resetProgress();
+  await api("/api/youtube/post", { jobId: currentJob.id, privasi: $("#ytPrivasi").value, judul: $("#ytUpJudul").value });
+  lockActions(true);
+  $("#s4").classList.remove("locked");
+  info("Video sedang diunggah ke YouTube. Prosesnya tampil di langkah 4.");
+});
+$("#ytUnlink").onclick = async (e) => {
+  e.preventDefault();
+  await api("/api/youtube/unlink", {});
+  status.youtube = null; if (currentJob) renderYtUp(currentJob);
+};
 
 /* ---------- Posting ke TikTok (aturan Direct Post TikTok) ---------- */
 const PRIVACY_LABEL = { PUBLIC_TO_EVERYONE: "Semua orang", MUTUAL_FOLLOW_FRIENDS: "Teman (saling mengikuti)", FOLLOWER_OF_CREATOR: "Pengikut", SELF_ONLY: "Hanya saya" };
@@ -1293,10 +1347,10 @@ $("#newBtn").onclick = () => {
       status.task.logs.forEach(appendLog); setStage(status.task.stage); setBar(status.task.progress);
       if (!status.task.done) { unlock(4); lockActions(true); info(status.queuePosition ? `Menunggu giliran render (antrean ke-${status.queuePosition}).` : "Ada proses yang sedang berjalan. Progresnya tampil di langkah 4."); }
     }
-    const jobQ = new URLSearchParams(location.search).get("job");
-    if (jobQ) { history.replaceState(null, "", "/"); openJob(jobQ, true).catch(e => showError(e.message)); }
-    const pesan = new URLSearchParams(location.search).get("masuk");
-    if (pesan) { history.replaceState(null, "", "/"); showError(pesan); }
+    const q = new URLSearchParams(location.search), jobQ = q.get("job"), pesan = q.get("masuk");
+    if (jobQ || pesan) history.replaceState(null, "", "/");
+    if (jobQ) openJob(jobQ, true).catch(e => showError(e.message));
+    if (pesan) /terhubung\.$/.test(pesan) ? info(pesan) : showError(pesan);
     connect(); updStepper();
     refreshRender(); setInterval(refreshRender, 10000);
   } catch (e) { showError("Tidak bisa terhubung ke server Studio: " + e.message); }

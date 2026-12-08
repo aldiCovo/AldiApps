@@ -10,6 +10,8 @@ const INVITES = path.join(DATA_DIR, "invites.json");
 
 export type Role = "owner" | "creator";
 export type TikTokAuth = { refreshToken: string; refreshExpiresAt: number; scope: string };
+/** Channel YouTube yang dihubungkan pengguna untuk upload dari Studio (OAuth Google, refresh token). */
+export type YouTubeAuth = { refreshToken: string; channelId: string; channelTitle: string; avatar: string; linkedAt: string };
 export type User = {
   openId: string;
   nama: string;
@@ -17,6 +19,7 @@ export type User = {
   role: Role;
   limitUsd: number; // batas biaya AI per bulan (kreator); owner tidak dibatasi
   tiktok: TikTokAuth | null;
+  youtube?: YouTubeAuth | null;
   invite: string | null; // kode undangan yang dipakai saat mendaftar
   createdAt: string;
   lastLoginAt: string;

@@ -1188,7 +1188,7 @@ async function askPatch(session: CodeSession, text: string, langkah: Langkah, on
 
 export async function fixSceneCode(session: CodeSession, error: string, onUsage?: OnUsage, log?: (m: string) => void): Promise<string> {
   if (session.lang === "python" && session.code) {
-    return askPatch(session, `The code failed. Fix the cause. ${PY_PATCH}\n\nError output:\n${error.slice(-6000)}`, "perbaikan", onUsage, log);
+    return askPatch(session, `The code failed. Fix the cause of EVERY error listed. ${PY_PATCH}\n\nError output:\n${error.slice(-12000)}`, "perbaikan", onUsage, log);
   }
   return ask(
     session,

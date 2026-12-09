@@ -80,6 +80,10 @@ def setup(duration):
     return sc
 
 
+class SceneError(Exception):
+    pass
+
+
 def build(i, s):
     dur = s["durationInFrames"]
     sc = setup(dur)
@@ -89,35 +93,47 @@ def build(i, s):
     try:
         SCENES[i](S, ctx)
     except Exception:
-        print(f"STUDIO_ERROR scene {i + 1}:\n{traceback.format_exc()}", flush=True)
-        raise SystemExit(1)
+        raise SceneError(f"STUDIO_ERROR scene {i + 1}:\n{traceback.format_exc()}")
     if sc.camera is None:
-        print(f"STUDIO_ERROR scene {i + 1}: tidak ada kamera (panggil S.camera(...)).", flush=True)
-        raise SystemExit(1)
+        raise SceneError(f"STUDIO_ERROR scene {i + 1}: tidak ada kamera (panggil S.camera(...)).")
     return sc, dur, time.time() - t0
 
 
 # Tahap 1: bangun & cek semua scene dulu (cepat), agar kesalahan ketahuan sebelum render yang lama.
+# Semua scene dicek walau ada yang gagal, lalu semua masalah dilaporkan sekaligus agar Claude memperbaikinya dalam
+# satu putaran (bukan satu scene per percobaan).
 todo = [(i, s) for i, s in enumerate(job["scenes"]) if only is None or i == only]
+errors = []
 for i, s in todo:
-    sc, dur, took = build(i, s)
+    try:
+        sc, dur, took = build(i, s)
+    except SceneError as e:
+        errors.append(str(e))
+        continue
     missing = S.check_host(i)
     if missing:
-        print(f"STUDIO_ERROR {missing}", flush=True)
-        raise SystemExit(1)
+        errors.append(f"STUDIO_ERROR {missing}")
+        continue
     problems = S.check_mascots(sorted({0, dur // 2, max(0, dur - 1)}))
     if problems:
-        print(f"STUDIO_ERROR scene {i + 1}: bagian karakter/benda tidak menempel. Geser bagian itu agar menancap sedikit ke bagian lain (atau attach ke anchor):\n- "
-              + "\n- ".join(problems), flush=True)
-        raise SystemExit(1)
+        errors.append(f"STUDIO_ERROR scene {i + 1}: bagian karakter/benda tidak menempel. Geser bagian itu agar menancap sedikit ke bagian lain (atau attach ke anchor):\n- "
+                      + "\n- ".join(problems))
+        continue
     print(f"STUDIO_BUILT {i + 1} {took:.1f}s objects={len(bpy.data.objects)}", flush=True)
+if errors:
+    print(f"STUDIO_ERRORS {len(errors)} scene bermasalah, perbaiki semuanya:\n" + "\n\n".join(errors), flush=True)
+    raise SystemExit(1)
 if check_only:
     raise SystemExit(0)
 
 gpu_logged = False
 t_all = time.time()
 for i, s in todo:
-    sc, dur, _ = build(i, s)
+    try:
+        sc, dur, _ = build(i, s)
+    except SceneError as e:
+        print(str(e), flush=True)
+        raise SystemExit(1)
     end = dur - 1 if not max_frames else min(dur - 1, max_frames - 1)
     sc.frame_end = end
     folder = os.path.join(out_dir, f"s{i + 1}")

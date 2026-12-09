@@ -91,10 +91,12 @@ export function renderBlender(job: JobData, code: string, outDir: string, onProg
     p.on("close", (code) => {
       if (code === 0) return resolve(null);
       // Kirim bagian yang berguna untuk Claude: traceback scene, atau ekor output.
-      const i = output.lastIndexOf("STUDIO_ERROR");
+      // STUDIO_ERRORS = ringkasan semua scene bermasalah (runner baru); STUDIO_ERROR = satu scene (runner lama).
+      const all = output.lastIndexOf("STUDIO_ERRORS");
+      const i = all >= 0 ? all : output.lastIndexOf("STUDIO_ERROR");
       const tb = output.lastIndexOf("Traceback (most recent call last)");
       const from = i >= 0 ? i : tb >= 0 ? tb : Math.max(0, output.length - 4000);
-      resolve(`Blender gagal (kode ${code}):\n${output.slice(from, from + 6000)}`);
+      resolve(`Blender gagal (kode ${code}):\n${output.slice(from, from + 12000)}`);
     });
   });
 }

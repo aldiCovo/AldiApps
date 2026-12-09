@@ -309,6 +309,9 @@ export async function revise(id: string, feedback: string, r: Reporter, suara?: 
   const sessFile = path.join(jobDir, "session.json");
   if (!fs.existsSync(sessFile)) throw new Error("Sesi Claude untuk video ini tidak tersimpan, jadi tidak bisa direvisi. Buat ulang videonya.");
   const session: CodeSession = JSON.parse(fs.readFileSync(sessFile, "utf8"));
+  // Sesi skrip 3D lama belum menyimpan kode: ambil dari file, agar revisi cukup mengirim fungsi yang berubah.
+  const codeFile = path.join(jobDir, codeFileOf(job));
+  if (session.lang === "python" && !session.code && fs.existsSync(codeFile)) session.code = fs.readFileSync(codeFile, "utf8");
   // Pakai instruksi & kit terbaru (mis. S.human, perbaikan gaya), bukan yang tersimpan saat video pertama dibuat.
   const cfgFile = path.join(jobDir, "config.json");
   if (fs.existsSync(cfgFile)) {

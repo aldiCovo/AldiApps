@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 import type { SceneWord } from "../src/auto/types";
+import { mergePython, missingScenes, withScenesList } from "./pymerge";
 import { BAHASA_LABEL, DEFAULT_CONFIG, engineOf, FONTS, FORMAT, formatOf, GAYA_LABEL, maskotOf, maxWords, SFX, SFX_IDS, sceneRange, size, SUARA, type VideoConfig } from "./config";
 import { env, ROOT } from "./env";
 import { priceUsd, type Langkah, type OnUsage, type UsageEntry } from "./usage";
@@ -961,7 +962,17 @@ CODE RULES
 // `system` disimpan agar revisi memakai prompt sistem yang sama dengan saat kode pertama ditulis.
 // `cliCostUsd` = total_cost_usd terakhir dari Claude Code, untuk menghitung biaya panggilan berikutnya.
 // `mode` dipilih saat kode pertama ditulis, agar perbaikan dan revisi memakai cara yang sama.
-export type CodeSession = { messages: Anthropic.Beta.BetaMessageParam[]; cliSessionId?: string; system?: string; cliCostUsd?: number; mode?: AiMode; lang?: "tsx" | "python"; timeoutMs?: number };
+// `code` (hanya skrip 3D) = scene.py terkini, agar perbaikan/revisi cukup mengirim fungsi yang berubah.
+export type CodeSession = {
+  messages: Anthropic.Beta.BetaMessageParam[];
+  cliSessionId?: string;
+  system?: string;
+  cliCostUsd?: number;
+  mode?: AiMode;
+  lang?: "tsx" | "python";
+  timeoutMs?: number;
+  code?: string;
+};
 
 /** Mode sesi; sesi lama tanpa `mode` ditebak dari isinya. */
 const sessionMode = (s: CodeSession): AiMode => s.mode ?? (s.cliSessionId ? "langganan" : s.messages.length ? "api" : DEFAULT_MODE);
@@ -1111,17 +1122,74 @@ export async function writeSceneCode(
       return `Scene${i + 1} - durationInFrames: ${durations[i]} (${(durations[i] / 30).toFixed(1)} s)\n  Narration: ${s.narasi}${timing}\n  Visual: ${s.visual}${step}${angka}${sfx}${jeda}`;
     })
     .join("\n\n");
-  const code = await ask(
-    session,
-    `Video title: ${plan.judul}\nNumber of scenes: ${plan.scenes.length}\n\n${brief}\n\n${blender ? "Write scene.py." : "Write src/generated/Scenes.tsx."}`,
-    "kode",
-    onUsage,
-    log,
-  );
+  const header = `Video title: ${plan.judul}\nNumber of scenes: ${plan.scenes.length}\n\n${brief}`;
+  if (blender) return { code: await writeBlenderInParts(session, header, durations, onUsage, log), session };
+  const code = await ask(session, `${header}\n\nWrite src/generated/Scenes.tsx.`, "kode", onUsage, log);
   return { code, session };
 }
 
+/** Scene per bagian saat menulis skrip 3D. */
+const PART_SCENES = 4;
+
+/**
+ * Skrip 3D ditulis per bagian (helper + 4 scene, lalu 4 scene berikutnya, ...) di sesi Claude yang sama. Satu jawaban
+ * utuh 600-900 baris butuh lebih dari 6 menit dan gagal terus bila koneksi ke API putus di tengah jalan; jawaban
+ * pendek selesai sebelum itu, dan bila tetap putus hanya bagian itu yang diulang.
+ */
+async function writeBlenderInParts(session: CodeSession, header: string, durations: number[], onUsage?: OnUsage, log?: (m: string) => void): Promise<string> {
+  const count = durations.length;
+  const fullTimeout = session.timeoutMs;
+  const parts: [number, number][] = [];
+  for (let a = 1; a <= count; a += PART_SCENES) parts.push([a, Math.min(count, a + PART_SCENES - 1)]);
+  const range = (a: number, b: number) => (a === b ? `def scene_${a}` : `def scene_${a} ... def scene_${b}`);
+  const NO_LIST = "Do NOT write the SCENES list; it is added automatically after the last part.";
+  let code = "";
+  try {
+    for (const [k, [a, b]] of parts.entries()) {
+      const secs = durations.slice(a - 1, b).reduce((x, y) => x + y, 0) / 30;
+      session.timeoutMs = codeTimeoutMs(secs + (k === 0 ? 20 : 0), true);
+      log?.(`Claude menulis skrip 3D bagian ${k + 1}/${parts.length} (scene ${a}-${b})...`);
+      const text =
+        k === 0
+          ? `${header}\n\nWrite scene.py in ${parts.length} parts, one answer per part, so every answer stays short. ` +
+            `This is part 1 of ${parts.length}: the imports and ALL module-level helpers the video needs (shared world, characters, camera path, constants), then ${range(a, b)}. ` +
+            `Later parts will only add scene functions. ${NO_LIST} Return one python block.`
+          : `Part ${k + 1} of ${parts.length}: write ${range(a, b)}. Reuse the helpers you already wrote (do not repeat them; you may add new module-level helpers), ` +
+            `and keep the world and camera continuous with the previous scenes. ${NO_LIST} Return one python block with only the new code.`;
+      const part = await ask(session, text, "kode", onUsage, log);
+      code = code ? mergePython(code, part) : part;
+    }
+    const missing = missingScenes(code, count);
+    if (missing.length) {
+      log?.(`Scene ${missing.join(", ")} belum ditulis, Claude melengkapinya...`);
+      const part = await ask(session, `These scene functions are still missing: ${missing.map((i) => `scene_${i}`).join(", ")}. Write them now. ${NO_LIST} Return one python block.`, "kode", onUsage, log);
+      code = mergePython(code, part);
+    }
+  } finally {
+    session.timeoutMs = fullTimeout;
+  }
+  session.code = withScenesList(code, count);
+  return session.code;
+}
+
+const PY_PATCH =
+  "Return ONLY the top-level definitions you changed or added (complete functions, helpers or constants) in one python block; " +
+  "everything you leave out stays exactly as it is. Do not return the SCENES list.";
+
+/** Skrip 3D: minta hanya bagian yang berubah lalu gabungkan ke scene.py terkini (jawaban pendek, tahan putus koneksi). */
+async function askPatch(session: CodeSession, text: string, langkah: Langkah, onUsage?: OnUsage, log?: (m: string) => void): Promise<string> {
+  const base = session.code!;
+  const part = await ask(session, text, langkah, onUsage, log);
+  const scenes = /^SCENES\s*=\s*\[([^\]]*)\]/m.exec(base)?.[1].split(",").filter((x) => x.trim()).length ?? 0;
+  const merged = mergePython(base, part);
+  session.code = scenes ? withScenesList(merged, scenes) : merged;
+  return session.code;
+}
+
 export async function fixSceneCode(session: CodeSession, error: string, onUsage?: OnUsage, log?: (m: string) => void): Promise<string> {
+  if (session.lang === "python" && session.code) {
+    return askPatch(session, `The code failed. Fix the cause. ${PY_PATCH}\n\nError output:\n${error.slice(-6000)}`, "perbaikan", onUsage, log);
+  }
   return ask(
     session,
     `The code failed. Fix the cause and return the complete corrected file.\n\nError output:\n${error.slice(-6000)}`,
@@ -1132,6 +1200,17 @@ export async function fixSceneCode(session: CodeSession, error: string, onUsage?
 }
 
 export async function reviseSceneCode(session: CodeSession, feedback: string, onUsage?: OnUsage, timing = "", log?: (m: string) => void): Promise<string> {
+  if (session.lang === "python" && session.code) {
+    return askPatch(
+      session,
+      `The user watched the rendered video and requests these changes (in Indonesian):\n"${feedback}"\n\n${
+        timing ? `${timing}\n\nApply the changes. Keep the same number of scenes.` : "Apply them. Keep the same number of scenes and the same durations."
+      } ${PY_PATCH}`,
+      "revisi",
+      onUsage,
+      log,
+    );
+  }
   return ask(
     session,
     `The user watched the rendered video and requests these changes (in Indonesian):\n"${feedback}"\n\n${

@@ -90,14 +90,29 @@ export const geminiReady = () => Boolean(process.env.GEMINI_API_KEY);
  * Bacakan SELURUH narasi dalam satu tarikan agar intonasi menyambung seperti orang bercerita, lalu tandai setiap kata
  * dengan scene asalnya. outBase tanpa ekstensi; ekstensi (.mp3 / .wav) dipilih sesuai mesin suara.
  */
-export async function narrate(scenes: string[], outBase: string, voice: string, style: string, log?: (m: string) => void): Promise<Narration> {
+export async function narrate(
+  scenes: string[],
+  outBase: string,
+  voice: string,
+  style: string,
+  log?: (m: string) => void,
+  bahasa: "id" | "en" = "id",
+): Promise<Narration> {
   const text = scenes.map((s) => s.trim()).join(" ");
   if (isGemini(voice)) {
-    const file = outBase + ".wav";
-    const { pcm, rate } = await geminiSpeak(text, voice.slice("gemini:".length), style);
-    fs.writeFileSync(file, wav(pcm, rate));
-    const tokens = scenes.flatMap((s, i) => s.trim().split(/\s+/).filter(Boolean).map((t) => ({ text: t, scene: i })));
-    return { file, seconds: pcm.length / rate, words: alignWords(pcm, rate, tokens) };
+    const name = voice.slice("gemini:".length);
+    try {
+      const file = outBase + ".wav";
+      const { pcm, rate } = await geminiSpeak(text, name, style, log);
+      fs.writeFileSync(file, wav(pcm, rate));
+      const tokens = scenes.flatMap((s, i) => s.trim().split(/\s+/).filter(Boolean).map((t) => ({ text: t, scene: i })));
+      return { file, seconds: pcm.length / rate, words: alignWords(pcm, rate, tokens) };
+    } catch (e) {
+      // Jangan gagalkan seluruh video karena Gemini: pakai suara Edge gratis dengan gender & bahasa yang sama.
+      const male = ["Puck", "Charon", "Orus", "Fenrir", "Enceladus", "Iapetus", "Algenib", "Rasalgethi", "Alnilam", "Schedar", "Achird", "Zubenelgenubi", "Sadachbia", "Sadaltager", "Umbriel", "Algieba"].includes(name);
+      voice = bahasa === "en" ? (male ? "en-US-AndrewMultilingualNeural" : "en-US-AvaMultilingualNeural") : male ? "id-ID-ArdiNeural" : "id-ID-GadisNeural";
+      log?.(`${(e as Error).message} -> pakai suara cadangan ${voice}.`);
+    }
   }
   const file = outBase + ".mp3";
   const { seconds, words } = await synthesize(text, file, voice, log);
@@ -121,7 +136,7 @@ function assignScenes(words: TimedWord[], scenes: string[]): SceneTimedWord[] {
 
 // ---------------------------------------------------------------- Gemini TTS (suara natural, bisa diarahkan gayanya)
 
-async function geminiSpeak(text: string, voiceName: string, style: string): Promise<{ pcm: Int16Array; rate: number }> {
+async function geminiSpeak(text: string, voiceName: string, style: string, log?: (m: string) => void): Promise<{ pcm: Int16Array; rate: number }> {
   const key = process.env.GEMINI_API_KEY;
   if (!key) throw new Error("Suara Gemini belum disetel (GEMINI_API_KEY kosong). Pilih suara Ardi/Gadis.");
   const model = env("GEMINI_TTS_MODEL", "gemini-2.5-flash-preview-tts");
@@ -150,9 +165,20 @@ async function geminiSpeak(text: string, voiceName: string, style: string): Prom
       continue;
     }
     if (res.ok) {
-      const j = (await res.json()) as { candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string } }[] } }[] };
-      const part = j.candidates?.[0]?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
-      if (!part?.data) throw new Error("Gemini tidak mengembalikan audio.");
+      const j = (await res.json()) as {
+        candidates?: { finishReason?: string; content?: { parts?: { text?: string; inlineData?: { mimeType?: string; data?: string } }[] } }[];
+        promptFeedback?: { blockReason?: string };
+      };
+      const cand = j.candidates?.[0];
+      const part = cand?.content?.parts?.find((p) => p.inlineData?.data)?.inlineData;
+      if (!part?.data) {
+        // Model TTS preview kadang membalas 200 tanpa audio (finishReason OTHER / malah teks); biasanya berhasil bila dicoba lagi.
+        const why = j.promptFeedback?.blockReason ?? cand?.finishReason ?? (cand?.content?.parts?.some((p) => p.text) ? "membalas teks" : "kosong");
+        last = `tidak mengembalikan audio (${why})`;
+        if (attempt < 3) log?.(`Gemini TTS ${last}, coba lagi ${attempt + 2}/4...`);
+        await new Promise((r) => setTimeout(r, 3000 * (attempt + 1)));
+        continue;
+      }
       const rate = Number(/rate=(\d+)/.exec(part.mimeType ?? "")?.[1] ?? 24000);
       const buf = Buffer.from(part.data, "base64");
       return { pcm: new Int16Array(buf.buffer, buf.byteOffset, Math.floor(buf.length / 2)), rate };

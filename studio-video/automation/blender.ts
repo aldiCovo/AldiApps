@@ -6,6 +6,7 @@
 //   BLENDER_PATH=C:\Program Files\Blender Foundation\Blender 5.0\blender.exe   (kosong = dicari otomatis)
 //   STUDIO_RES_PERCENT=100   (turunkan ke 67 / 50 untuk render lebih cepat; Remotion memperbesar kembali)
 //   STUDIO_SAMPLES=32        (sampel Eevee; lebih kecil = lebih cepat, sedikit lebih kasar)
+//   STUDIO_STALL_MIN=15      (Blender dihentikan bila selama sekian menit tidak ada kemajuan sama sekali)
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
@@ -72,6 +73,22 @@ export function renderBlender(job: JobData, code: string, outDir: string, onProg
     });
     let output = "";
     let buf = "";
+    // Pengaman macet: setiap scene yang dibangun / frame yang dirender memperbarui lastActive. Tanpa kemajuan selama
+    // STUDIO_STALL_MIN menit (mis. bentuk yang terlalu berat dihitung), Blender dihentikan dan error dikirim ke Claude.
+    const stallMs = Math.max(1, Number(env("STUDIO_STALL_MIN") || 15)) * 60_000;
+    let lastActive = Date.now();
+    let stage = "";
+    let stalled: string | null = null;
+    const watchdog = setInterval(() => {
+      if (stalled || Date.now() - lastActive < stallMs) return;
+      const min = Math.round(stallMs / 60_000);
+      stalled =
+        `STUDIO_ERROR ${stage || "Blender"}: tidak ada kemajuan selama ${min} menit, Blender dihentikan. ` +
+        "Kode scene ini terlalu berat untuk dihitung (mis. S.blob/S.lathe/S.scatter raksasa, loop sangat besar, " +
+        "subdivisi tinggi, atau ribuan objek). Sederhanakan scene ini: kurangi ukuran/jumlah bentuk organik dan objek.";
+      log?.(`Blender macet ${min} menit di ${stage || "awal"}, dihentikan.`);
+      p.kill();
+    }, 30_000);
     const onData = (d: Buffer) => {
       const s = d.toString();
       output += s;
@@ -80,6 +97,9 @@ export function renderBlender(job: JobData, code: string, outDir: string, onProg
       const lines = buf.split(/\r?\n/);
       buf = lines.pop() ?? "";
       for (const line of lines) {
+        if (line.startsWith("STUDIO_")) lastActive = Date.now();
+        const st = line.match(/^STUDIO_(?:STAGE|BUILT|PROGRESS) (\d+)/);
+        if (st) stage = `scene ${st[1]}${line.startsWith("STUDIO_PROGRESS") ? " (render)" : ""}`;
         const m = line.match(/^STUDIO_PROGRESS (\d+) (\d+) (\d+)/);
         if (m) onProgress?.(before[Number(m[1]) - 1] + Number(m[2]), total);
         else if (/^STUDIO_(BUILT|RENDERED|DONE|GPU)/.test(line)) log?.(line.replace(/^STUDIO_/, "Blender: "));
@@ -87,8 +107,13 @@ export function renderBlender(job: JobData, code: string, outDir: string, onProg
     };
     p.stdout.on("data", onData);
     p.stderr.on("data", onData);
-    p.on("error", (e) => resolve(`Blender tidak bisa dijalankan (${exe}): ${e.message}. Pasang Blender atau isi BLENDER_PATH di .env.`));
+    p.on("error", (e) => {
+      clearInterval(watchdog);
+      resolve(`Blender tidak bisa dijalankan (${exe}): ${e.message}. Pasang Blender atau isi BLENDER_PATH di .env.`);
+    });
     p.on("close", (code) => {
+      clearInterval(watchdog);
+      if (stalled) return resolve(stalled);
       if (code === 0) return resolve(null);
       // Kirim bagian yang berguna untuk Claude: traceback scene, atau ekor output.
       // STUDIO_ERRORS = ringkasan semua scene bermasalah (runner baru); STUDIO_ERROR = satu scene (runner lama).

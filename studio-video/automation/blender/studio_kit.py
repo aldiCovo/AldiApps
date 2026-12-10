@@ -15,6 +15,8 @@ from mathutils import Vector
 UA = "AldiStudio/1.0 (render worker)"
 CACHE = os.environ.get("STUDIO_ASSET_CACHE", os.path.join(os.path.expanduser("~"), ".studio-assets"))
 _INDEX = {}
+_BLOB_N = 0
+BLOB_MAX_CELLS = 120  # sel metaball maksimum sepanjang sisi terpanjang satu blob (lebih banyak = lebih halus tapi lambat)
 
 
 # ---------------------------------------------------------------- unduhan & pencarian Poly Haven
@@ -561,8 +563,17 @@ def rand(seed):
 
 def blob(parts, mat=None, name="Blob", resolution=0.06, location=(0, 0, 0)):
     """Bentuk organik halus dari gumpalan yang menyatu (metaball): badan + kepala hewan, awan, tetesan madu.
-    parts = [((x,y,z) relatif, radius), ...] atau ((x,y,z), (sx,sy,sz)) untuk elipsoid. Bagian yang berdekatan menyatu mulus."""
-    mb = bpy.data.metaballs.new(name)
+    parts = [((x,y,z) relatif, radius), ...] atau ((x,y,z), (sx,sy,sz)) untuk elipsoid. Bagian yang berdekatan menyatu mulus.
+    Blob besar (bukit, awan raksasa) otomatis memakai detail lebih kasar agar tetap cepat."""
+    global _BLOB_N
+    _BLOB_N += 1
+    # Nama unik tanpa titik: Blender menggabungkan semua metaball bernama "X", "X.001", ... menjadi satu keluarga yang
+    # dihitung bersama dengan resolusi milik "X". Bukit besar + semak kecil lalu dihitung sebagai satu permukaan raksasa.
+    fam = f"{re.sub(r'[^A-Za-z0-9_]', '', name) or 'Blob'}_{_BLOB_N}"
+    lo = [min(p[0][k] - (p[1] if isinstance(p[1], (int, float)) else p[1][k]) for p in parts) for k in range(3)]
+    hi = [max(p[0][k] + (p[1] if isinstance(p[1], (int, float)) else p[1][k]) for p in parts) for k in range(3)]
+    resolution = max(resolution, max(h - l for h, l in zip(hi, lo)) / BLOB_MAX_CELLS)
+    mb = bpy.data.metaballs.new(fam)
     mb.resolution = resolution
     mb.render_resolution = resolution * 0.6
     mb.threshold = 0.6
@@ -573,12 +584,14 @@ def blob(parts, mat=None, name="Blob", resolution=0.06, location=(0, 0, 0)):
             el.radius = size * 1.6
         else:
             el = mb.elements.new(type="ELLIPSOID")
-            el.radius = max(size) * 1.6
             m = max(size)
-            el.size_x, el.size_y, el.size_z = (s / m * el.radius * 0.62 for s in size)
+            el.radius = m * 1.6
+            # size_x/y/z adalah faktor skala elemen (bukan meter): ukuran akhir ~ radius x size. Dulu dikali radius lagi,
+            # sehingga ukuran menjadi kuadrat (16 m -> 233 m, 0.3 m -> 0.07 m) dan bukit besar membuat Blender macet.
+            el.size_x, el.size_y, el.size_z = (s / m for s in size)
         el.co = loc
         el.stiffness = 2.0
-    obj = bpy.data.objects.new(name, mb)
+    obj = bpy.data.objects.new(fam, mb)
     obj.location = location
     bpy.context.collection.objects.link(obj)
     if mat:

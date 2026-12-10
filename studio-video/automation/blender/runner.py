@@ -86,6 +86,7 @@ class SceneError(Exception):
 
 def build(i, s):
     dur = s["durationInFrames"]
+    print(f"STUDIO_STAGE {i + 1}", flush=True)  # worker memakai ini untuk tahu scene mana yang macet
     sc = setup(dur)
     ctx = {"index": i, "duration": dur, "fps": job["fps"], "width": job["width"], "height": job["height"],
            "words": s.get("words") or [], "narasi": s.get("narasi", "")}

@@ -172,8 +172,26 @@ const json = (res: http.ServerResponse, status: number, body: unknown) => {
  * 100 detik (error 524), jadi status 200 dikirim segera, lalu satu spasi tiap 15 detik sampai
  * JSON-nya siap. JSON.parse mengabaikan spasi di depan. Error dikirim sebagai { error } dengan
  * status 200, dan api() di halaman web menganggap `error` sebagai gagal.
+ *
+ * Koneksi bisa putus di tengah jalan (tunnel Cloudflare goyah) sementara Claude tetap bekerja dan
+ * tetap ditagih. Karena itu browser mengirim header X-Studio-Rid (id acak per permintaan) dan hasilnya
+ * disimpan di sini selama HASIL_TTL_MS; browser mengambilnya lewat GET /api/hasil/<rid> tanpa
+ * memanggil Claude lagi.
  */
-async function jsonKeepAlive(res: http.ServerResponse, fn: () => Promise<unknown>) {
+const HASIL_TTL_MS = 60 * 60_000;
+const hasil = new Map<string, { owner: string; done: boolean; out?: unknown; at: number }>();
+setInterval(() => {
+  const batas = Date.now() - HASIL_TTL_MS;
+  for (const [k, v] of hasil) if (v.done && v.at < batas) hasil.delete(k);
+}, 5 * 60_000).unref();
+const ridOf = (req: http.IncomingMessage) => {
+  const r = String(req.headers["x-studio-rid"] ?? "");
+  return /^[A-Za-z0-9-]{8,64}$/.test(r) ? r : null;
+};
+
+async function jsonKeepAlive(req: http.IncomingMessage, res: http.ServerResponse, owner: string, fn: () => Promise<unknown>) {
+  const rid = ridOf(req);
+  if (rid) hasil.set(rid, { owner, done: false, at: Date.now() });
   res.writeHead(200, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Accel-Buffering": "no" });
   res.write(" ");
   const ping = setInterval(() => res.write(" "), 15_000);
@@ -186,6 +204,7 @@ async function jsonKeepAlive(res: http.ServerResponse, fn: () => Promise<unknown
   } finally {
     clearInterval(ping);
   }
+  if (rid) hasil.set(rid, { owner, done: true, out, at: Date.now() });
   res.end(JSON.stringify(out));
 }
 
@@ -473,6 +492,14 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     appendLedger(DATA_DIR, me.openId, u);
   };
 
+  // Ambil hasil langkah AI yang koneksinya sempat putus (lihat jsonKeepAlive).
+  const hm = p.match(/^\/api\/hasil\/([A-Za-z0-9-]{8,64})$/);
+  if (m === "GET" && hm) {
+    const h = hasil.get(hm[1]);
+    if (!h || h.owner !== me.openId) return json(res, 404, { error: "Hasil tidak ditemukan." });
+    return json(res, 200, h.done ? h.out : { pending: true });
+  }
+
   if (m === "GET" && p === "/api/status") {
     const t = tasks.get(me.openId) ?? null;
     const render = workerStatus();
@@ -525,7 +552,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     }
     if (m === "POST" && p === "/api/viral") {
       const pasar: Pasar = (await readBody(req)).pasar === "global" ? "global" : "id";
-      return jsonKeepAlive(res, async () => {
+      return jsonKeepAlive(req, res, me.openId, async () => {
         const usage: UsageEntry[] = [];
         const laporan = await risetViral(pasar, () => {}, ledger(usage), mode, videoTerakhir(pasar));
         return { laporan, usage };
@@ -602,7 +629,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       }
     }
     if (creatorGate()) return;
-    return jsonKeepAlive(res, async () => {
+    return jsonKeepAlive(req, res, me.openId, async () => {
       const usage: UsageEntry[] = [];
       const track = recorder(jobDirOf(id));
       const paket = await buatPaket(id, (u) => (usage.push(u), track(u)), mode);
@@ -628,7 +655,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const cfg = (job.config ?? {}) as { bahasa?: string };
     const paket = job.youtube as { thumbnail?: string[]; judulDipilih?: string } | null;
     const plan = job.plan as { judul?: string } | null;
-    return jsonKeepAlive(res, async () => {
+    return jsonKeepAlive(req, res, me.openId, async () => {
       const usage: UsageEntry[] = [];
       const track = recorder(dir);
       try {
@@ -656,7 +683,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     if (creatorGate()) return;
     const cfg = (loadJob(id).config ?? {}) as { rasio?: string };
     const plan = loadJob(id).plan as { judul?: string } | null;
-    return jsonKeepAlive(res, async () => {
+    return jsonKeepAlive(req, res, me.openId, async () => {
       const usage: UsageEntry[] = [];
       const track = recorder(jobDirOf(id));
       const img = await percantikThumbnail(frame, {
@@ -689,7 +716,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const body = await readBody(req);
     const cfg = normalizeConfig(body as never);
     if (!cfg.topik) return json(res, 400, { error: "Gagasan masih kosong." });
-    return jsonKeepAlive(res, async () => {
+    return jsonKeepAlive(req, res, me.openId, async () => {
       const usage: UsageEntry[] = [];
       const prompt = await makeMasterPrompt(cfg, ledger(usage), mode);
       return { prompt, config: cfg, usage };
@@ -703,7 +730,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const cfg = normalizeConfig((body.config ?? {}) as never);
     const prompt = String(body.prompt ?? "").trim();
     if (!prompt) return json(res, 400, { error: "Prompt masih kosong." });
-    return jsonKeepAlive(res, async () => {
+    return jsonKeepAlive(req, res, me.openId, async () => {
       const usage: UsageEntry[] = [];
       const r = await optimizePrompt(prompt, cfg, ledger(usage), mode);
       return { ...r, usage };
@@ -721,13 +748,13 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       const aspek = String(body.aspek) as AspekScene;
       if (!Number.isInteger(index) || index < 0 || index >= parsed.scenes.length) return json(res, 400, { error: "Scene tidak ditemukan." });
       if (!["adegan", "suara", "narasi", "semua"].includes(aspek)) return json(res, 400, { error: "Pilihan optimasi tidak dikenal." });
-      return jsonKeepAlive(res, async () => {
+      return jsonKeepAlive(req, res, me.openId, async () => {
         const usage: UsageEntry[] = [];
         const scene = await optimizeScene(parsed, index, aspek, prompt, cfg, ledger(usage), mode);
         return { scene, usage };
       });
     }
-    return jsonKeepAlive(res, async () => {
+    return jsonKeepAlive(req, res, me.openId, async () => {
       const usage: UsageEntry[] = [];
       const r = await optimizePlan(parsed, prompt, cfg, ledger(usage), mode);
       return { ...r, usage };
@@ -741,14 +768,14 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const parsed = parsePlan(body.plan);
     if (!parsed) return json(res, 400, { error: "Storyboard tidak valid." });
     if (p === "/api/iklan/cek")
-      return jsonKeepAlive(res, async () => {
+      return jsonKeepAlive(req, res, me.openId, async () => {
         const usage: UsageEntry[] = [];
         return { hasil: await cekIklan(parsed, ledger(usage), mode), usage };
       });
     const hasil = IklanSchema.safeParse(body.hasil);
     if (!hasil.success || !hasil.data.temuan.length) return json(res, 400, { error: "Tidak ada temuan untuk diperbaiki." });
     const cfg = normalizeConfig((body.config ?? {}) as never);
-    return jsonKeepAlive(res, async () => {
+    return jsonKeepAlive(req, res, me.openId, async () => {
       const usage: UsageEntry[] = [];
       const r = await perbaikiIklan(parsed, String(body.prompt ?? ""), cfg, hasil.data, ledger(usage), mode);
       return { ...r, usage };
@@ -761,7 +788,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const cfg = normalizeConfig((body.config ?? {}) as never);
     const prompt = String(body.prompt ?? "").trim();
     if (!prompt) return json(res, 400, { error: "Prompt masih kosong." });
-    return jsonKeepAlive(res, async () => {
+    return jsonKeepAlive(req, res, me.openId, async () => {
       const usage: UsageEntry[] = [];
       const plan = await makePlan(prompt, cfg, ledger(usage), mode);
       return { plan, usage };

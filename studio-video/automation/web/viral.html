@@ -187,12 +187,49 @@ const BAHASA = { id: "id", global: "en" };
 const suaraCocok = (id, b) => id.startsWith("gemini:") || id.startsWith(b === "en" ? "en-" : "id-");
 
 function showErr(m) { const e = $("#err"); e.textContent = m || ""; e.classList.toggle("hidden", !m); if (m) scrollTo({ top: 0, behavior: "smooth" }); }
+/** id acak per permintaan, agar hasil langkah AI bisa diambil lagi bila koneksi putus (GET /api/hasil/<rid>). */
+const newRid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 12));
+const PUTUS = "Koneksi ke server terputus.";
 async function api(path, body) {
-  const r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const rid = body === undefined ? null : newRid();
+  let r;
+  try {
+    r = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-Studio-Rid": rid }, body: JSON.stringify(body) });
+  } catch {
+    if (!rid) throw new Error(PUTUS + " Periksa internet Anda lalu coba lagi.");
+    return ambilHasil(rid);
+  }
   if (r.status === 401) { location.href = "/"; throw new Error("Sesi berakhir, silakan login lagi."); }
-  const j = await r.json().catch(() => ({}));
+  // Langkah AI yang lama menjawab 200 lebih dulu (keepalive), lalu { error } jika gagal.
+  // JSON terpotong = koneksi putus di tengah jalan; hasilnya masih bisa diambil dari server.
+  let j;
+  try { j = await r.json(); } catch { j = null; }
+  if (j === null) {
+    if (rid && (r.ok || r.status >= 520 || r.status === 502 || r.status === 504)) return ambilHasil(rid);
+    throw new Error(PUTUS + " (HTTP " + r.status + "). Coba lagi.");
+  }
   if (!r.ok || j.error) throw new Error(j.error || ("HTTP " + r.status));
   return j;
+}
+/** Koneksi putus: tunggu server selesai lalu ambil hasilnya, tanpa memanggil AI lagi (maks 20 menit). */
+async function ambilHasil(rid) {
+  const mulai = Date.now();
+  while (Date.now() - mulai < 20 * 60_000) {
+    await new Promise((ok) => setTimeout(ok, 5000));
+    let r;
+    try { r = await fetch("/api/hasil/" + encodeURIComponent(rid)); } catch { continue; } // masih putus, coba lagi
+    if (r.status === 401) { location.href = "/"; throw new Error("Sesi berakhir, silakan login lagi."); }
+    if (r.status === 404) {
+      // Permintaan mungkin belum sempat sampai ke server; beri waktu sebentar sebelum menyerah.
+      if (Date.now() - mulai < 30_000) continue;
+      throw new Error(PUTUS + " Muat ulang halaman untuk melihat keadaan terbaru, lalu coba lagi bila perlu.");
+    }
+    const j = await r.json().catch(() => null);
+    if (!j || j.pending) continue;
+    if (j.error) throw new Error(j.error);
+    return j;
+  }
+  throw new Error(PUTUS + " Hasil belum siap setelah 20 menit, silakan coba lagi.");
 }
 async function busy(btn, label, fn) {
   const old = btn.innerHTML; btn.disabled = true; btn.innerHTML = `<span class="spin"></span> ${label}`;

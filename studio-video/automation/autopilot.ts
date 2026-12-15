@@ -3,7 +3,8 @@
 // Video TIDAK diposting otomatis: pemilik memeriksa lalu menekan Posting sendiri (sesuai aturan TikTok Direct Post).
 import fs from "node:fs";
 import path from "node:path";
-import { cekIklan, makeMasterPrompt, makePlan, perbaikiIklan, retensiOtomatis, type AiMode } from "./claude";
+import { rencanaOtomatis } from "./antrean";
+import type { AiMode } from "./claude";
 import { DEFAULT_CONFIG, formatOf, maskotOf, normalizeConfig, SUARA, suaraCocok, type Bahasa, type Rasio } from "./config";
 import { jobDirOf, produce, type Reporter } from "./pipeline";
 import { geminiReady } from "./tts";
@@ -222,35 +223,7 @@ export async function runAutopilot(
         });
         const pre = [...a.pre];
         const track: OnUsage = (u) => (pre.push(u), opts.ledger(u));
-        r.log("Menyusun master prompt...");
-        const prompt = await makeMasterPrompt(cfg, track, opts.mode);
-        r.log("Membuat storyboard...");
-        let plan = await makePlan(prompt, cfg, track, opts.mode);
-        // Cek retensi; bila skor rendah, perbaiki scene yang lemah (sebelum cek iklan agar hasil akhir tetap ramah iklan).
-        try {
-          const ret = await retensiOtomatis(plan, prompt, cfg, track, opts.mode);
-          r.log(`Cek retensi: ${ret.hasil.skor}/100. ${ret.hasil.ringkasan}`);
-          if (ret.perubahan) {
-            plan = ret.plan;
-            r.log(`Diperbaiki untuk retensi: ${ret.perubahan.join("; ")}`);
-          }
-        } catch (e) {
-          r.log(`Cek retensi dilewati: ${(e as Error).message}`);
-        }
-        // Cek ramah iklan; bila berisiko, perbaiki bagian yang ditandai saja (patch, hemat token).
-        try {
-          const iklan = await cekIklan(plan, track, opts.mode);
-          r.log(`Cek ramah iklan: ${iklan.status.toUpperCase()}. ${iklan.ringkasan}`);
-          if (iklan.status !== "hijau" && iklan.temuan.length) {
-            const fix = await perbaikiIklan(plan, prompt, cfg, iklan, track, opts.mode);
-            plan = fix.plan;
-            r.log(`Diperbaiki agar ramah iklan: ${fix.perubahan.join("; ")}`);
-          }
-        } catch (e) {
-          r.log(`Cek ramah iklan dilewati: ${(e as Error).message}`);
-        }
-        plan.scenes = plan.scenes.filter((s) => s.narasi.trim());
-        if (!plan.scenes.length) throw new Error("Storyboard kosong.");
+        const { prompt, plan } = await rencanaOtomatis(cfg, track, opts.mode, r.log);
         const id = await produce(plan, prompt, cfg, r, pre, opts.ownerId, (jobId) => {
           v.jobId = jobId;
           saveRun(run);

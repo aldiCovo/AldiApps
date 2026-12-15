@@ -175,6 +175,9 @@ const formatInfo = (cfg: VideoConfig) => {
   return (
     (f ? `- Format cerita: ${f.label} (${f.ket})\n` : "- Format cerita: pilih yang paling cocok untuk topik (proses bertahap, kenapa bisa begitu, mitos vs fakta, perbandingan, kisah, apa jadinya kalau, daftar hitung mundur, atau kuis)\n") +
     (cfg.sudutPandang ? `- SUDUT PANDANG KREATOR (wajib masuk narasi): ${cfg.sudutPandang}\n` : "") +
+    (cfg.seri
+      ? `- BAGIAN DARI SERI: ${cfg.seri}\n  Video tetap harus bisa dinikmati sendiri (penonton baru tidak bingung), tidak mengulang isi episode lain, dan kalimat penutup menggoda episode berikutnya dengan menyebut topiknya (bukan ajakan umum). Episode terakhir menutup seri dengan kesimpulan singkat.\n`
+      : "") +
     efekInfo(cfg)
   );
 };
@@ -432,6 +435,48 @@ async function structured<T extends z.ZodType>(
 
 export async function makePlan(prompt: string, cfg: VideoConfig = DEFAULT_CONFIG, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<Plan> {
   return structured(PlanSchema, { tetap: planSystemFull(cfg) }, prompt, "medium", "storyboard", onUsage, mode);
+}
+
+// ---------- 1a-2. Mode seri: satu topik besar -> beberapa episode yang saling menyambung ----------
+
+export const SeriSchema = z.object({
+  nama: z.string().describe("nama seri yang singkat dan menarik (maks 40 karakter)"),
+  deskripsi: z.string().describe("1 kalimat: benang merah seri dan janji ke penonton"),
+  episode: z
+    .array(
+      z.object({
+        judul: z.string().describe("judul episode yang memancing klik, jujur (maks 60 karakter)"),
+        gagasan: z.string().describe("2-3 kalimat ide video untuk kolom gagasan: pertanyaan inti, fakta/angka kunci, dan jawaban yang dijanjikan"),
+        hook: z.string().describe("1 kalimat pembuka yang menghentikan scroll"),
+        teaser: z.string().describe("1 kalimat penutup yang menggoda episode berikutnya (sebut topiknya); kosong untuk episode terakhir"),
+      }),
+    )
+    .describe("urutan episode; tiap episode satu pertanyaan yang berdiri sendiri, urut dari yang paling memancing ke yang paling dalam"),
+});
+export type Seri = z.infer<typeof SeriSchema>;
+
+const SERI_SYSTEM = `Kamu adalah perencana konten untuk kanal video pendek edukatif (YouTube Shorts, TikTok, Reels). Ubah satu topik besar menjadi SERI episode yang membuat penonton menonton satu per satu sampai habis.
+Aturan:
+- Tiap episode satu pertanyaan/fakta yang jelas dan bisa ditonton sendiri; jangan ada episode yang hanya "lanjutan" tanpa isi sendiri.
+- Episode 1 adalah yang paling mengejutkan/menarik (pintu masuk seri); urutan berikutnya makin dalam, episode terakhir memberi kesimpulan/payoff seri.
+- Tidak ada dua episode yang membahas hal yang sama.
+- Teaser tiap episode menyebut topik episode berikutnya secara spesifik sehingga penonton penasaran (mis. "Tapi ada hewan yang bisa tidur sambil berenang, itu di video berikutnya."), tanpa janji palsu. Jangan menyebut waktu tayang ("besok", "minggu depan") karena jadwal unggah tidak pasti.
+- Fakta harus benar dan umum diterima; hindari topik sensitif, menakut-nakuti, atau saran medis/keuangan/hukum pribadi.
+- Sesuaikan dengan target penonton dan bahasa video.`;
+
+export async function rencanaSeri(cfg: VideoConfig, jumlah: number, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<Seri> {
+  const n = Math.max(3, Math.min(10, Math.round(jumlah) || 5));
+  const input = `TOPIK BESAR:\n${cfg.topik}\n\nJumlah episode: tepat ${n}.\nDurasi tiap video: ${cfg.durasi} detik.\nTarget penonton: ${cfg.audiens}.\nGaya narasi: ${cfg.gayaNarasi}.\nTulis semua teks dalam bahasa video: ${BAHASA_LABEL[cfg.bahasa]}.${cfg.sudutPandang ? `\nSudut pandang kreator: ${cfg.sudutPandang}` : ""}`;
+  const r = await structured(SeriSchema, SERI_SYSTEM, input, "low", "seri", onUsage, mode, 6000);
+  r.episode = r.episode.slice(0, n);
+  if (r.episode.length) r.episode[r.episode.length - 1].teaser = "";
+  return r;
+}
+
+/** Konteks seri untuk config.seri saat episode ke-k (1-based) dipakai. */
+export function konteksSeri(s: Seri, k: number): string {
+  const ep = s.episode[k - 1], prev = s.episode[k - 2], next = s.episode[k];
+  return `Seri "${s.nama}" (${s.deskripsi}), episode ${k} dari ${s.episode.length}: "${ep.judul}". ${prev ? `Episode sebelumnya: "${prev.judul}".` : "Ini episode pertama."} ${next ? `Episode berikutnya: "${next.judul}"; penutup menggoda dengan semangat: "${ep.teaser}"` : "Ini episode terakhir seri."} Hook yang disarankan: "${ep.hook}"`;
 }
 
 // ---------- 1b. Optimalkan: prompt dari AI mana pun, scene, dan storyboard utuh ----------

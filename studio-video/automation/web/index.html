@@ -295,6 +295,15 @@
   .seg .shape { flex: none; border: 2px solid currentColor; border-radius: 3px; opacity: .8; }
   .seg .shape.v { width: 11px; height: 18px; } .seg .shape.h { width: 20px; height: 12px; }
   #topik { font-size: 16.5px; line-height: 1.5; padding: 16px 18px; border-radius: 16px; min-height: 120px; }
+  .seri-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0 4px; }
+  .seri-bar select { width: auto; }
+  .seri-aktif { margin: 8px 0; padding: 8px 12px; border-radius: 10px; background: var(--panel-solid); border: 1px solid var(--accent); font-size: 13px; }
+  .seri-box { margin: 10px 0; padding: 12px; border-radius: 12px; background: var(--panel-solid); border: 1px solid var(--line); }
+  .seri-box h4 { margin: 0 0 2px; }
+  .seri-ep { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
+  .seri-ep .no { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: var(--line); }
+  .seri-ep.dipakai .no { background: var(--accent); color: #fff; }
+  .seri-ep small { display: block; color: var(--muted); line-height: 1.4; margin-top: 2px; }
   .ideas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 4px; }
   .ideas > span { font-size: 13px; color: var(--muted); margin-right: 2px; }
   .ideas button { border: 0; border-radius: 999px; padding: 7px 13px; font-size: 13px; cursor: pointer; background: rgba(123,77,255,0.08); color: var(--ink); transition: background .25s, transform .25s var(--ease), color .25s; }
@@ -539,6 +548,13 @@
         <button type="button" data-i="Kenapa langit berwarna biru di siang hari dan oranye saat senja?">🌅 Warna langit</button>
         <button type="button" data-i="Bagaimana lebah membuat madu, dijelaskan untuk anak-anak">🐝 Lebah &amp; madu</button>
       </div>
+      <div class="seri-bar">
+        <button type="button" class="btn ghost" id="seriMake" title="Pecah gagasan di atas menjadi beberapa episode yang saling menyambung; tiap penutup menggoda episode berikutnya">📚 Jadikan seri</button>
+        <select id="seriJumlah" aria-label="Jumlah episode"><option value="3">3 episode</option><option value="5" selected>5 episode</option><option value="7">7 episode</option><option value="10">10 episode</option></select>
+        <span class="opt">Tulis topik besar di atas, mis. "fakta luar angkasa"</span>
+      </div>
+      <div id="seriAktif" class="seri-aktif hidden"></div>
+      <div id="seriBox" class="seri-box hidden"></div>
       <div class="grid">
         <div class="wide"><label for="judul">Judul <span class="opt">(opsional, kosongkan agar dibuat AI)</span></label><input type="text" id="judul" /></div>
         <div>
@@ -873,7 +889,7 @@ function getConfig() {
     gaya: $("#gaya").value, bahasa: $("#bahasa").value || "id", audiens: $("#audiens").value, gayaNarasi: $("#gayaNarasi").value, suara: $("#suara").value, catatan: $("#catatan").value,
     format: $("#format").value, sudutPandang: $("#sudutPandang").value,
     maskot: cfgMaskotPakai ? cfgMaskot : "none", font: $("#font").value || "poppins",
-    efek: cfgEfekPakai ? cfgEfek : [], musik: cfgMusik, cekVisual: $("#cekVisual").checked, cekRetensi: $("#cekRetensiAuto").checked };
+    efek: cfgEfekPakai ? cfgEfek : [], musik: cfgMusik, cekVisual: $("#cekVisual").checked, cekRetensi: $("#cekRetensiAuto").checked, seri: seriAktif?.konteks || "" };
 }
 function setConfig(c) {
   if (!c) return;
@@ -1105,6 +1121,43 @@ $("#cekRetensi").onclick = (e) => busyBtn(e.currentTarget, "Claude menganalisis�
   preUsage.push(...(r.usage || [])); saveDraft();
   retensiHasil = r.hasil; renderRetensi();
 });
+
+/* ---------- Mode seri ---------- */
+let seriData = store.get("seri"); // { seri, konteks[], dipakai[] }
+let seriAktif = store.get("seriAktif"); // { k, total, nama, judul, konteks } | null
+function renderSeri() {
+  const box = $("#seriBox"), akt = $("#seriAktif");
+  akt.classList.toggle("hidden", !seriAktif);
+  if (seriAktif) {
+    akt.innerHTML = `📚 Episode <b>${seriAktif.k}/${seriAktif.total}</b> dari seri <b>${esc(seriAktif.nama)}</b>: penutup video akan menggoda episode berikutnya. <button class="link" data-lepas>Lepas dari seri</button>`;
+    akt.querySelector("[data-lepas]").onclick = () => { seriAktif = null; store.set("seriAktif", null); renderSeri(); saveDraft(); };
+  }
+  if (!seriData?.seri) { box.classList.add("hidden"); return; }
+  const s = seriData.seri, dip = seriData.dipakai || [];
+  box.innerHTML = `<h4>📚 ${esc(s.nama)}</h4><small class="opt">${esc(s.deskripsi)}</small>` +
+    s.episode.map((e, i) => `<div class="seri-ep ${dip.includes(i + 1) ? "dipakai" : ""}"><span class="no">${i + 1}</span><div><b>${esc(e.judul)}</b><small>${esc(e.gagasan)}</small><small>🎣 ${esc(e.hook)}${e.teaser ? `<br>➡️ ${esc(e.teaser)}` : ""}</small></div><button class="btn ghost" data-ep="${i + 1}">${dip.includes(i + 1) ? "Buat lagi" : "Buat episode ini"}</button></div>`).join("") +
+    `<button class="link" data-hapus>Hapus rencana seri</button>`;
+  box.classList.remove("hidden");
+  box.querySelectorAll("[data-ep]").forEach(b => b.onclick = () => {
+    const k = Number(b.dataset.ep), e = s.episode[k - 1];
+    $("#topik").value = e.gagasan; $("#judul").value = e.judul;
+    seriAktif = { k, total: s.episode.length, nama: s.nama, judul: e.judul, konteks: seriData.konteks[k - 1] };
+    seriData.dipakai = [...new Set([...(seriData.dipakai || []), k])];
+    store.set("seri", seriData); store.set("seriAktif", seriAktif); renderSeri(); saveDraft();
+    $("#topik").scrollIntoView({ behavior: "smooth", block: "center" });
+  });
+  box.querySelector("[data-hapus]").onclick = () => { seriData = null; seriAktif = null; store.set("seri", null); store.set("seriAktif", null); renderSeri(); saveDraft(); };
+}
+$("#seriMake").onclick = (e) => busyBtn(e.currentTarget, "AI menyusun seri…", async () => {
+  if (!$("#topik").value.trim()) throw new Error("Tulis topik besar seri di kolom gagasan dulu.");
+  clearBanner();
+  const r = await api("/api/seri", { config: { ...getConfig(), seri: "" }, jumlah: Number($("#seriJumlah").value) });
+  preUsage.push(...(r.usage || []));
+  seriData = { seri: r.seri, konteks: r.konteks, dipakai: [] }; seriAktif = null;
+  store.set("seri", seriData); store.set("seriAktif", null); renderSeri(); saveDraft();
+  $("#seriBox").scrollIntoView({ behavior: "smooth", block: "start" });
+});
+renderSeri();
 
 /** "a@b, c" -> [["a","b"],["c",""]] */
 const parsePairs = (v) => v.split(",").map(x => x.trim()).filter(Boolean).map(x => { const i = x.lastIndexOf("@"); return i < 0 ? [x, ""] : [x.slice(0, i).trim(), x.slice(i + 1).trim()]; });
@@ -1756,7 +1809,7 @@ $("#uploadBtn").onclick = (e) => busyBtn(e.currentTarget, "Memulai…", async ()
 /* ---------- biaya AI ---------- */
 const usd = (v) => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: v < 1 ? 3 : 2 });
 const tok = (v) => v.toLocaleString("id-ID");
-const LANGKAH_LABEL = { riset: "riset viral", prompt: "prompt", storyboard: "storyboard", kode: "kode animasi", perbaikan: "perbaikan", revisi: "revisi", paket: "paket YouTube", thumbnail: "thumbnail AI", iklan: "cek iklan", retensi: "cek retensi", cekvisual: "cek visual", hook: "variasi hook" };
+const LANGKAH_LABEL = { riset: "riset viral", prompt: "prompt", storyboard: "storyboard", kode: "kode animasi", perbaikan: "perbaikan", revisi: "revisi", paket: "paket YouTube", thumbnail: "thumbnail AI", iklan: "cek iklan", seri: "rencana seri", retensi: "cek retensi", cekvisual: "cek visual", hook: "variasi hook" };
 function renderBiaya(b) {
   const el = $("#biaya");
   el.classList.toggle("hidden", !b);
@@ -1823,6 +1876,7 @@ $("#deleteBtn").onclick = (e) => { if (currentJob) armDelete(e.currentTarget, cu
 function setHist(open) { const a = document.querySelector("aside"); a.classList.toggle("hist-open", open); $("#histToggle").setAttribute("aria-expanded", String(open)); }
 $("#histToggle").onclick = () => { if (matchMedia("(max-width: 900px)").matches) setHist(!document.querySelector("aside").classList.contains("hist-open")); };
 $("#newBtn").onclick = () => {
+  seriAktif = null; store.set("seriAktif", null); renderSeri();
   currentJob = null; plan = null; $("#prompt").value = ""; $("#scenes").innerHTML = ""; setConfig({ ...status.defaults, topik: "", judul: "", catatan: "", format: "", sudutPandang: "" });
   for (const id of ["pJudul","pCaption","pDesk","pTags"]) $("#"+id).value = "";
   preUsage = []; renderBiaya(null);

@@ -21,6 +21,8 @@ export type VideoConfig = {
   format?: string;
   /** Pendapat, pengalaman, atau sudut pandang kreator sendiri yang wajib masuk ke narasi (kebijakan YouTube: konten harus membawa insight kreator). */
   sudutPandang?: string;
+  /** Gaya 2D: efek sinematik pilihan kreator (id dari EFEK). Kosong = AI memilih sendiri sesuai cerita. */
+  efek?: string[];
 };
 
 export const DEFAULT_CONFIG: VideoConfig = {
@@ -35,6 +37,21 @@ export const DEFAULT_CONFIG: VideoConfig = {
   maskot: "robo",
   font: "poppins",
 };
+
+/** Efek sinematik gaya 2D (komponen kit src/auto/kit.tsx). Gambar contoh: automation/web/efek/<id>.jpg. */
+export const EFEK: { id: string; nama: string; ket: string; kit: string }[] = [
+  { id: "crash-zoom", nama: "Crash zoom", ket: "Kamera menghentak ke angka atau kata kejutan", kit: "CrashZoom" },
+  { id: "jump-cut", nama: "Jump cut", ket: "Gambar sama melompat makin dekat untuk penekanan", kit: "JumpCut" },
+  { id: "blur-slide", nama: "Judul blur-slide", ket: "Judul elegan naik dari blur, cocok untuk dokumenter", kit: "BlurSlide" },
+  { id: "slot-kata", nama: "Slot kata", ket: "Satu kalimat, kata kuncinya berganti seperti mesin slot", kit: "SlotCycle" },
+  { id: "kartu-balik", nama: "Kartu balik", ket: "Pertanyaan di depan, kartu membalik menampilkan jawaban", kit: "FlipCard" },
+  { id: "garis-waktu", nama: "Garis waktu", ket: "Kamera meluncur melewati tahun atau tahap", kit: "Timeline" },
+  { id: "pengukur", nama: "Jarum pengukur", ket: "Tingkat, risiko, atau persentase", kit: "Gauge" },
+  { id: "kilau", nama: "Kilau cahaya", ket: "Cahaya menyapu satu kata atau angka kunci", kit: "Sheen" },
+  { id: "sebelum-sesudah", nama: "Sebelum / sesudah", ket: "Garis pemisah menyapu dari dulu ke sekarang", kit: "BeforeAfter" },
+  { id: "kata-terbang", nama: "Kata terbang", ket: "Kata kunci terbang melewati kamera, untuk hook", kit: "FlyingWords" },
+  { id: "daftar-tumpuk", nama: "Daftar menumpuk", ket: "3-5 poin atau tips muncul bertumpuk", kit: "StackList" },
+];
 
 /** Huruf teks layar (public/fonts, semua lisensi OFL). */
 export const FONTS: { id: string; label: string }[] = [
@@ -160,5 +177,6 @@ export function normalizeConfig(c: Partial<VideoConfig>): VideoConfig {
     catatan: d.catatan?.trim() || undefined,
     format: formatOf(d.format) ? d.format : undefined,
     sudutPandang: String(d.sudutPandang ?? "").trim().slice(0, 1000) || undefined,
+    efek: Array.isArray(d.efek) && d.efek.some((x) => EFEK.some((e) => e.id === x)) ? EFEK.filter((e) => d.efek!.includes(e.id)).map((e) => e.id) : undefined,
   };
 }

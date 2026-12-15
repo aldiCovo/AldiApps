@@ -6,7 +6,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { apiKeyReady, arahanThumbnail, cekIklan, IklanSchema, perbaikiIklan, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
-import { BAHASA_LABEL, DEFAULT_CONFIG, FONTS, FORMAT, GAYA_LABEL, MASKOT, normalizeConfig, SFX, SUARA } from "./config";
+import { BAHASA_LABEL, DEFAULT_CONFIG, EFEK, FONTS, FORMAT, GAYA_LABEL, MASKOT, normalizeConfig, SFX, SUARA } from "./config";
 import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
 import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, trashJob, uploadJob, type Reporter, type Stage } from "./pipeline";
@@ -248,6 +248,7 @@ const MIME: Record<string, string> = {
   ".html": "text/html; charset=utf-8",
   ".jpg": "image/jpeg",
   ".css": "text/css; charset=utf-8",
+  ".svg": "image/svg+xml",
   ".ttf": "font/ttf",
 };
 
@@ -376,6 +377,10 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   if (m === "GET" && (p === "/" || p === "/index.html")) return sendFile(req, res, path.join(WEB, me ? "index.html" : "landing.html"));
   if (m === "GET" && (p === "/terms" || p === "/privacy")) return sendFile(req, res, path.join(WEB, `${p.slice(1)}.html`));
   // Gambar contoh maskot pemandu (galeri di form Studio).
+  // Gambar contoh efek sinematik gaya 2D (galeri di form Studio) dan ikon tab browser.
+  const ef = p.match(/^\/efek\/([a-z0-9-]+\.(?:jpg|mp4))$/);
+  if ((m === "GET" || m === "HEAD") && ef) return sendFile(req, res, path.join(WEB, "efek", ef[1]), false, "public, max-age=86400");
+  if ((m === "GET" || m === "HEAD") && (p === "/favicon.svg" || p === "/favicon.ico")) return sendFile(req, res, path.join(WEB, "favicon.svg"), false, "public, max-age=86400");
   const mk = p.match(/^\/maskot\/([a-z0-9-]+\.jpg)$/);
   if ((m === "GET" || m === "HEAD") && mk) return sendFile(req, res, path.join(WEB, "maskot", mk[1]), false, "public, max-age=3600");
 
@@ -522,6 +527,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       maskot: MASKOT.map(({ id, nama, ket }) => ({ id, nama, ket })),
       fonts: FONTS,
       format: FORMAT,
+      efek: EFEK.map(({ id, nama, ket }) => ({ id, nama, ket })),
       sfx: SFX,
       // Kreator tidak melihat job orang lain di antrean render.
       render: isOwner ? render : { ...render, queue: render.queue.map((q) => ({ ...q, jobId: mine(q.jobId) ? q.jobId : "" })) },

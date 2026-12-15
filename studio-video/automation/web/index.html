@@ -4,6 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>Aldi Studio</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Urbanist:wght@500;600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -243,6 +244,14 @@
   .maskot-card span { display: block; margin: 0 4px 4px; font-size: 12px; line-height: 1.35; color: var(--muted); }
   .maskot-card:hover { border-color: var(--ink); }
   .maskot-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 12px 26px -14px rgba(123,77,255,0.7); }
+  .efek-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-top: 10px; }
+  .efek-card { position: relative; border: 1px solid rgba(28,20,70,0.13); background: rgba(255,255,255,0.9); border-radius: 16px; padding: 7px; cursor: pointer; text-align: left; transition: all .25s var(--ease); font: inherit; color: var(--ink); }
+  .efek-card video { width: 100%; aspect-ratio: 9 / 13; object-fit: cover; object-position: center 40%; border-radius: 11px; display: block; background: #0c0c10; }
+  .efek-card b { display: block; margin: 8px 4px 2px; font-size: 14px; }
+  .efek-card span { display: block; margin: 0 4px 4px; font-size: 12px; line-height: 1.35; color: var(--muted); }
+  .efek-card:hover { border-color: var(--ink); }
+  .efek-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 12px 26px -14px rgba(123,77,255,0.7); }
+  .efek-card.on::after { content: "✓"; position: absolute; top: 14px; right: 14px; width: 26px; height: 26px; border-radius: 13px; background: var(--accent); color: #fff; font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center; }
   .seg button { flex: 1; border: 1px solid rgba(28,20,70,0.13); background: rgba(255,255,255,0.9); border-radius: 12px; padding: 10px; cursor: pointer; font-weight: 500; transition: all .25s var(--ease); }
   .seg button:hover { border-color: var(--ink); }
   .seg button.on { border-color: var(--ink); background: var(--ink); color: #fff; box-shadow: 0 10px 22px -12px rgba(28,20,70,0.6); }
@@ -500,6 +509,13 @@
           <label>Maskot pemandu</label>
           <div class="seg" id="maskotPakai" style="max-width:320px"><button data-v="1" class="on">Pakai maskot</button><button data-v="0">Tanpa maskot</button></div>
           <div class="maskot-grid" id="maskotGrid"></div>
+        </div>
+        <div class="wide" id="efekBox" style="grid-column: 1 / -1">
+          <label>Efek sinematik</label>
+          <div class="seg" id="efekPakai" style="max-width:340px"><button data-v="0" class="on">✨ Pilihan AI</button><button data-v="1">Pilih sendiri</button></div>
+          <small id="efekKet" style="display:block;margin-top:6px;color:var(--muted)">AI memilih efek yang cocok dengan cerita. Pilih sendiri untuk menentukan efek yang wajib muncul.</small>
+          <div class="efek-grid hidden" id="efekGrid"></div>
+          <small style="display:block;margin-top:8px;color:var(--muted)">Contoh di atas memakai teks percobaan. Di video Anda, isi dan warnanya mengikuti cerita.</small>
         </div>
         <div><label for="audiens">Target penonton</label><input type="text" id="audiens" /></div>
         <div class="wide" style="grid-column: span 2"><label for="gayaNarasi">Gaya narasi</label><input type="text" id="gayaNarasi" /></div>
@@ -792,7 +808,8 @@ function getConfig() {
   return { topik: $("#topik").value, judul: $("#judul").value, durasi: Number($("#durasi").value), rasio: cfgRasio,
     gaya: $("#gaya").value, bahasa: $("#bahasa").value || "id", audiens: $("#audiens").value, gayaNarasi: $("#gayaNarasi").value, suara: $("#suara").value, catatan: $("#catatan").value,
     format: $("#format").value, sudutPandang: $("#sudutPandang").value,
-    maskot: cfgMaskotPakai ? cfgMaskot : "none", font: $("#font").value || "poppins" };
+    maskot: cfgMaskotPakai ? cfgMaskot : "none", font: $("#font").value || "poppins",
+    efek: cfgEfekPakai ? cfgEfek : [] };
 }
 function setConfig(c) {
   if (!c) return;
@@ -804,6 +821,7 @@ function setConfig(c) {
   if (c.rasio) setRasio(c.rasio);
   if (c.font) $("#font").value = c.font;
   if (c.maskot) { cfgMaskotPakai = c.maskot !== "none"; if (c.maskot !== "none") cfgMaskot = c.maskot; renderMaskot(); }
+  if (c.efek !== undefined) { cfgEfek = Array.isArray(c.efek) ? c.efek : []; cfgEfekPakai = cfgEfek.length > 0; renderEfek(); }
   sync3d();
 }
 /* ---------- maskot pemandu (gaya 3D & diorama) ---------- */
@@ -817,6 +835,29 @@ function renderMaskot() {
   grid.querySelectorAll(".maskot-card").forEach(b => b.onclick = () => { cfgMaskot = b.dataset.id; renderMaskot(); saveDraft(); });
 }
 document.querySelectorAll("#maskotPakai button").forEach(b => b.onclick = () => { cfgMaskotPakai = b.dataset.v === "1"; renderMaskot(); saveDraft(); });
+/* ---------- efek sinematik (gaya 2D) ---------- */
+let cfgEfek = [], cfgEfekPakai = false, efekList = [];
+function renderEfek() {
+  document.querySelectorAll("#efekPakai button").forEach(b => b.classList.toggle("on", (b.dataset.v === "1") === cfgEfekPakai));
+  const grid = $("#efekGrid");
+  grid.classList.toggle("hidden", !cfgEfekPakai);
+  $("#efekKet").textContent = cfgEfekPakai
+    ? (cfgEfek.length ? `${cfgEfek.length} efek dipilih. Setiap efek wajib muncul minimal sekali; efek lain tidak dipakai.` : "Klik contoh untuk memilih efek (boleh lebih dari satu). Tanpa pilihan = AI memilih sendiri.")
+    : "AI memilih efek yang cocok dengan cerita. Pilih sendiri untuk menentukan efek yang wajib muncul.";
+  // Kartu dibuat sekali saja agar klip contoh tidak mulai ulang setiap kali dipilih.
+  if (grid.dataset.n !== String(efekList.length)) {
+    grid.dataset.n = String(efekList.length);
+    grid.innerHTML = efekList.map(e => `<button type="button" class="efek-card" data-id="${e.id}" title="${e.ket}">
+    <video src="/efek/${e.id}.mp4" poster="/efek/${e.id}.jpg" muted loop playsinline autoplay preload="none" aria-label="${e.nama}"></video><b>${e.nama}</b><span>${e.ket}</span></button>`).join("");
+    grid.querySelectorAll(".efek-card").forEach(b => b.onclick = () => {
+      const id = b.dataset.id;
+      cfgEfek = cfgEfek.includes(id) ? cfgEfek.filter(x => x !== id) : efekList.map(e => e.id).filter(x => x === id || cfgEfek.includes(x));
+      renderEfek(); saveDraft();
+    });
+  }
+  grid.querySelectorAll(".efek-card").forEach(b => b.classList.toggle("on", cfgEfek.includes(b.dataset.id)));
+}
+document.querySelectorAll("#efekPakai button").forEach(b => b.onclick = () => { cfgEfekPakai = b.dataset.v === "1"; renderEfek(); saveDraft(); });
 function setRasio(v) { cfgRasio = v; document.querySelectorAll("#rasio button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); }
 document.querySelectorAll("#rasio button").forEach(b => b.onclick = () => { setRasio(b.dataset.v); saveDraft(); });
 
@@ -982,6 +1023,7 @@ function sync3d() {
   $("#gaya3d").classList.toggle("hidden", !blender);
   $("#maskotBox").classList.toggle("hidden", !blender);
   $("#fontBox").classList.toggle("hidden", !blender);
+  $("#efekBox").classList.toggle("hidden", blender);
 }
 $("#gaya").addEventListener("change", () => { sync3d(); if (plan) renderScenes(); });
 
@@ -1601,6 +1643,7 @@ $("#newBtn").onclick = () => {
     $("#suara").innerHTML = status.suara.map(s => `<option value="${s.id}">${s.label}</option>`).join("");
     $("#revSuara").innerHTML = `<option value="">Tetap suara sekarang</option>` + status.suara.map(s => `<option value="${s.id}">Ganti ke ${s.label}</option>`).join("");
     maskotList = status.maskot || [];
+    efekList = status.efek || []; renderEfek();
     sfxList = status.sfx || [];
     $("#font").innerHTML = (status.fonts || []).map(f => `<option value="${f.id}">${f.label}</option>`).join("");
     $("#format").innerHTML = `<option value="">✨ Pilihan AI sesuai topik</option>` + (status.format || []).map(f => `<option value="${f.id}" title="${f.ket}">${f.label}</option>`).join("");

@@ -450,6 +450,13 @@
     .stage { font-size: 11px; } .stage .n { width: 38px; height: 38px; border-radius: 13px; } .stage::before { top: 18px; }
     .step.locked::after { position: static; display: inline-block; margin: 0 0 10px; }
   }
+.hook-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px;margin-top:12px}
+.hook-card{display:flex;flex-direction:column;gap:6px;background:var(--panel-solid);border:1px solid var(--line);border-radius:12px;padding:8px}
+.hook-card video{width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:8px;background:#000}
+.result.landscape .hook-card video{aspect-ratio:16/9}
+.hook-card small{color:var(--muted);font-size:12px;line-height:1.35}
+.hook-card .btn{margin-top:auto}
+.hook-on{margin-top:auto;font-size:13px;font-weight:600;color:var(--accent)}
 </style>
 </head>
 <body>
@@ -644,6 +651,12 @@
             <textarea id="feedback" rows="3" placeholder="Contoh: scene 2 terlalu ramai, buat teksnya lebih besar dan latarnya oranye"></textarea>
             <div class="row"><label for="revSuara" style="margin:0">Suara</label><select id="revSuara" style="max-width:340px"><option value="">Tetap suara sekarang</option></select></div>
             <div class="row"><button class="btn" id="reviseBtn">Revisi & render ulang</button></div>
+          </div>
+          <div class="box hidden" id="hookBox">
+            <h3>Variasi hook (A/B)</h3>
+            <p class="meter" style="margin:0">3 detik pertama menentukan penonton bertahan atau menggeser. AI membuat 3 versi pembuka lain untuk scene 1 (narasi tetap), dirender sebagai klip pendek untuk dibandingkan dengan aslinya.</p>
+            <div class="row"><button class="btn" id="hookMake">✨ Buat 3 variasi hook</button></div>
+            <div class="hook-grid hidden" id="hookGrid"></div>
           </div>
           <div class="box hidden" id="ytBox">
             <h3>Paket YouTube</h3>
@@ -1234,11 +1247,38 @@ async function openJob(id, scroll) {
   $("#reviseBtn").title = j.canRevise ? "" : "Video lama tanpa sesi AI tersimpan tidak bisa direvisi";
   $("#uplog").innerHTML = Object.entries(j.uploads || {}).map(([k, v]) => `<div><b>${k}:</b> ${/^https?:/.test(v) ? `<a href="${v}" target="_blank" rel="noopener">${v}</a>` : v.replace(/</g, "&lt;")}</div>`).join("");
   loadTikTok(j);
+  renderHook(j);
   renderYt(j);
   renderYtUp(j);
   if (scroll) $("#s5").scrollIntoView({ behavior: "smooth" });
 }
 
+
+/* ---------- Variasi hook A/B ---------- */
+function renderHook(j) {
+  const box = $("#hookBox"), grid = $("#hookGrid");
+  const show = !!j.canHook && (j.config?.gaya || "kinetic") !== "3d" && j.config?.gaya !== "diorama";
+  box.classList.toggle("hidden", !show);
+  if (!show) return;
+  const h = j.hook || { asli: false, varian: [] };
+  const jadi = h.varian.filter(v => v.ok);
+  $("#hookMake").textContent = jadi.length ? "↻ Buat variasi baru" : "✨ Buat 3 variasi hook";
+  grid.classList.toggle("hidden", !jadi.length);
+  if (!jadi.length) { grid.innerHTML = ""; return; }
+  const base = "/media/" + encodeURIComponent(j.id) + "/hook/", t = Date.now();
+  const esc = s => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const kartu = (src, judul, ket, tombol) => `<div class="hook-card"><video src="${src}?t=${t}" controls playsinline preload="metadata"></video><b>${judul}</b><small>${ket}</small>${tombol}</div>`;
+  grid.innerHTML = (h.asli ? kartu(base + "asli.mp4", "Asli", "Pembuka sekarang", "") : "") +
+    jadi.map(v => kartu(base + "v" + v.n + ".mp4", esc(v.nama), esc(v.ide), v.dipakai ? `<span class="hook-on">✓ Dipakai</span>` : `<button class="btn ghost" data-hook="${v.n}">Pakai ini</button>`)).join("");
+  grid.querySelectorAll("[data-hook]").forEach(b => b.onclick = (e) => busyBtn(e.currentTarget, "Memulai…", async () => {
+    clearBanner(); resetProgress(); await api("/api/hook/pakai", { jobId: currentJob.id, n: Number(b.dataset.hook) });
+    $("#s4").classList.remove("locked"); $("#s4").scrollIntoView({ behavior: "smooth" });
+  }));
+}
+$("#hookMake").onclick = (e) => busyBtn(e.currentTarget, "Memulai…", async () => {
+  clearBanner(); resetProgress(); await api("/api/hook/buat", { jobId: currentJob.id });
+  $("#s4").classList.remove("locked"); $("#s4").scrollIntoView({ behavior: "smooth" });
+});
 
 /* ---------- Paket YouTube + thumbnail ---------- */
 let yt = null; // paket untuk job yang terbuka
@@ -1660,7 +1700,7 @@ $("#uploadBtn").onclick = (e) => busyBtn(e.currentTarget, "Memulai…", async ()
 /* ---------- biaya AI ---------- */
 const usd = (v) => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: v < 1 ? 3 : 2 });
 const tok = (v) => v.toLocaleString("id-ID");
-const LANGKAH_LABEL = { riset: "riset viral", prompt: "prompt", storyboard: "storyboard", kode: "kode animasi", perbaikan: "perbaikan", revisi: "revisi", paket: "paket YouTube", thumbnail: "thumbnail AI", iklan: "cek iklan", cekvisual: "cek visual" };
+const LANGKAH_LABEL = { riset: "riset viral", prompt: "prompt", storyboard: "storyboard", kode: "kode animasi", perbaikan: "perbaikan", revisi: "revisi", paket: "paket YouTube", thumbnail: "thumbnail AI", iklan: "cek iklan", cekvisual: "cek visual", hook: "variasi hook" };
 function renderBiaya(b) {
   const el = $("#biaya");
   el.classList.toggle("hidden", !b);

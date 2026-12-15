@@ -306,6 +306,9 @@
   .seri-btn { display: flex; flex-direction: column; gap: 6px; }
   .seri-gabung { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid var(--line); }
   .seri-gabung .btn { align-self: flex-start; }
+  .antre-it { display: grid; grid-template-columns: 24px 1fr auto; gap: 8px; align-items: center; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .antre-it small { display: block; color: var(--muted); }
+  .antre-it.jalan { background: color-mix(in srgb, var(--accent) 8%, transparent); border-radius: 8px; padding: 8px; }
   .seri-ep small { display: block; color: var(--muted); line-height: 1.4; margin-top: 2px; }
   .ideas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 4px; }
   .ideas > span { font-size: 13px; color: var(--muted); margin-right: 2px; }
@@ -601,8 +604,10 @@
       </div>
       <div class="row">
         <button class="btn primary" id="toPrompt">Susun master prompt →</button>
+        <button class="btn ghost" id="antreKini" title="Masukkan gagasan & pengaturan ini ke antrean: Studio membuat prompt, storyboard, cek retensi & iklan, lalu memproduksinya sendiri">⚡ Antrekan (otomatis sampai jadi)</button>
         <button class="link" id="skipPrompt">atau tulis prompt sendiri</button>
       </div>
+      <div id="antreanBox" class="seri-box hidden"></div>
     </section>
 
     <!-- 2. Master prompt -->
@@ -1184,13 +1189,21 @@ function renderSeri(muat = true) {
       <span class="opt">${jadi}/${s.episode.length} bab jadi${jadi ? ` · ±${Math.floor(total / 60)} menit ${total % 60} detik` : ""}. Chapter YouTube dibuat otomatis per bab.</span>
       ${g ? `<div>${buka(g, `video panjang: ${esc(g.judul)} (${Math.floor(g.durasi / 60)}:${String(g.durasi % 60).padStart(2, "0")})`)}${g.youtube ? ` · <a href="${esc(g.youtube)}" target="_blank" rel="noopener">YouTube</a>` : " · belum diunggah (Short dari seri ini mendapat tautannya setelah video panjang diunggah)"}</div>` : ""}</div>`;
   }
-  box.innerHTML = `<h4>${panjang ? "🎬" : "📚"} ${esc(s.nama)} <small class="opt">${panjang ? "video panjang 16:9" : "seri Shorts"}</small></h4><small class="opt">${esc(s.deskripsi)}</small>` + baris + gabung +
+  const nBelum = s.episode.filter((_, i) => !(panjang ? st.bab?.[i + 1] : st.episode?.[i + 1])).length;
+  const antreUi = nBelum ? `<div class="seri-gabung"><button class="btn primary" data-antre>⚡ Antrekan ${nBelum} ${panjang ? "bab" : "episode"} yang belum jadi</button>${panjang ? `<label class="tt-check" style="margin:0"><input type="checkbox" id="antreGabung" checked><span>Gabungkan otomatis jadi video panjang setelah semua bab jadi</span></label><label class="tt-check" style="margin:0"><input type="checkbox" id="antreShort"><span>Buat juga Short 9:16 dari tiap bab</span></label>` : ""}<span class="opt">Studio memproduksi semuanya sendiri, satu per satu.</span></div>` : "";
+  box.innerHTML = `<h4>${panjang ? "🎬" : "📚"} ${esc(s.nama)} <small class="opt">${panjang ? "video panjang 16:9" : "seri Shorts"}</small></h4><small class="opt">${esc(s.deskripsi)}</small>` + baris + antreUi + gabung +
     `<button class="link" data-segar>↻ Perbarui status</button> · <button class="link" data-hapus>Hapus rencana</button>`;
   box.classList.remove("hidden");
   box.querySelectorAll("[data-ep]").forEach(b => b.onclick = () => pakaiSeri(Number(b.dataset.ep), b.dataset.j));
   box.querySelectorAll("[data-buka]").forEach(b => b.onclick = () => openJob(b.dataset.buka));
   box.querySelector("[data-segar]").onclick = () => muatStatusSeri();
   box.querySelector("[data-hapus]").onclick = () => { seriData = null; seriAktif = null; seriStatus = null; store.set("seri", null); store.set("seriAktif", null); renderSeri(); saveDraft(); };
+  const ab = box.querySelector("[data-antre]");
+  if (ab) ab.onclick = (e) => busyBtn(e.currentTarget, "Menambahkan…", async () => {
+    const items = antrekanSeri({ short: !!$("#antreShort")?.checked, gabung: $("#antreGabung") ? $("#antreGabung").checked : false });
+    if (!items.length) throw new Error("Semua sudah jadi.");
+    await antrekan(items);
+  });
   const gb = box.querySelector("[data-gabung]");
   if (gb) gb.onclick = (e) => busyBtn(e.currentTarget, "Memulai…", async () => {
     clearBanner(); resetProgress();
@@ -1199,6 +1212,59 @@ function renderSeri(muat = true) {
   });
   if (muat) muatStatusSeri();
 }
+/* ---------- Antrean video ---------- */
+let antrean = { jeda: false, items: [] };
+async function muatAntrean() { try { antrean = await api("/api/antrean"); } catch { return; } renderAntrean(); }
+const IKON_ANTRE = { menunggu: "⏳", jalan: "⚙️", selesai: "✅", gagal: "⚠️", batal: "✖️" };
+function renderAntrean() {
+  const box = $("#antreanBox"), it = antrean.items || [];
+  const aktif = it.filter(x => x.status === "menunggu" || x.status === "jalan").length;
+  box.classList.toggle("hidden", !it.length);
+  if (!it.length) return;
+  const tombol = x => x.status === "menunggu" ? `<button class="link" data-aksi="naik" data-id="${x.id}">↑</button> <button class="link" data-aksi="batal" data-id="${x.id}">Batal</button>`
+    : x.status === "gagal" || x.status === "batal" ? `<button class="link" data-aksi="ulangi" data-id="${x.id}">Ulangi</button>` : "";
+  box.innerHTML = `<h4>⚡ Antrean video <small class="opt">${aktif ? `${aktif} belum selesai` : "semua selesai"}${antrean.jeda ? " · DIJEDA" : ""}</small></h4>
+    <small class="opt">Diproduksi otomatis satu per satu (prompt → storyboard → cek retensi & iklan → render → cek visual). Halaman ini boleh ditutup.</small>` +
+    it.slice(-25).map(x => `<div class="antre-it ${x.status}"><span>${IKON_ANTRE[x.status] || ""}</span><div><b>${esc(x.judul)}</b><small>${x.status === "jalan" ? "sedang diproduksi…" : x.status}${x.config ? ` · ${esc(x.config.rasio || "")} · ${x.config.durasi || ""} dtk` : ""}${x.error ? ` · ${esc(x.error.slice(0, 140))}` : ""}</small></div><div>${x.jobId && x.status !== "jalan" ? `<button class="link" data-buka="${esc(x.jobId)}">Buka</button> ` : ""}${tombol(x)}</div></div>`).join("") +
+    `<div class="row" style="margin-top:8px">${antrean.jeda ? `<button class="btn ghost" data-aksi="lanjut">▶ Lanjutkan</button>` : aktif ? `<button class="btn ghost" data-aksi="jeda" title="Video yang sedang jalan diselesaikan dulu">⏸ Jeda setelah video ini</button>` : ""}<button class="link" data-aksi="bersihkan">Bersihkan yang selesai</button></div>`;
+  box.querySelectorAll("[data-buka]").forEach(b => b.onclick = () => openJob(b.dataset.buka));
+  box.querySelectorAll("[data-aksi]").forEach(b => b.onclick = async () => {
+    try { antrean = await api("/api/antrean/aksi", { aksi: b.dataset.aksi, itemId: b.dataset.id }); renderAntrean(); } catch (e) { showError(e.message); }
+  });
+}
+async function antrekan(items, pesan) {
+  clearBanner();
+  antrean = await api("/api/antrean/tambah", { items });
+  renderAntrean(); info(pesan || `${items.length} video masuk antrean. Studio memproduksinya satu per satu.`);
+  $("#antreanBox").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+$("#antreKini").onclick = (e) => busyBtn(e.currentTarget, "Menambahkan…", async () => {
+  const c = getConfig();
+  if (!c.topik.trim()) throw new Error("Tulis gagasan Anda dulu.");
+  await antrekan([{ jenis: "video", judul: c.judul || c.topik.slice(0, 80), config: c }], "Masuk antrean. Studio membuat prompt, storyboard, dan videonya sendiri.");
+  if (seriAktif) { seriAktif = null; store.set("seriAktif", null); renderSeri(); }
+});
+/** Semua episode/bab seri yang belum punya video -> antrean (+ Short tiap bab, + gabung otomatis). */
+function antrekanSeri({ short = false, gabung = true } = {}) {
+  const s = seriData.seri, st = seriStatus || {}, panjang = seriData.jenis === "panjang", base = { ...getConfig(), seri: "", seriRef: null };
+  const items = [];
+  s.episode.forEach((e, i) => {
+    const k = i + 1;
+    const cfgOf = (jenis) => {
+      const sh = jenis === "short";
+      const c = { ...base, topik: e.gagasan, judul: sh ? "" : e.judul, seri: sh ? seriData.konteksShort[i] : seriData.konteks[i], seriRef: { id: seriData.id, k, jenis } };
+      if (panjang) { c.rasio = sh ? "9:16" : "16:9"; c.durasi = sh ? 45 : (base.durasi >= 60 && base.durasi <= 180 ? base.durasi : 90); }
+      return c;
+    };
+    if (panjang) {
+      if (!st.bab?.[k]) items.push({ jenis: "video", judul: `Bab ${k}: ${e.judul}`, config: cfgOf("bab") });
+      if (short && !st.short?.[k]) items.push({ jenis: "video", judul: `Short bab ${k}: ${e.judul}`, config: cfgOf("short") });
+    } else if (!st.episode?.[k]) items.push({ jenis: "video", judul: `Ep ${k}: ${e.judul}`, config: cfgOf("episode") });
+  });
+  if (panjang && gabung) items.push({ jenis: "gabung", gabung: { seriId: seriData.id, jumlah: s.episode.length, judul: s.nama, deskripsi: s.deskripsi } });
+  return items;
+}
+
 $("#seriMake").onclick = (e) => busyBtn(e.currentTarget, "AI menyusun rencana…", async () => {
   if (!$("#topik").value.trim()) throw new Error("Tulis topik besar di kolom gagasan dulu.");
   clearBanner();
@@ -1212,6 +1278,7 @@ $("#seriMake").onclick = (e) => busyBtn(e.currentTarget, "AI menyusun rencana…
   $("#seriBox").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 renderSeri();
+muatAntrean();
 
 /** "a@b, c" -> [["a","b"],["c",""]] */
 const parsePairs = (v) => v.split(",").map(x => x.trim()).filter(Boolean).map(x => { const i = x.lastIndexOf("@"); return i < 0 ? [x, ""] : [x.slice(0, i).trim(), x.slice(i + 1).trim()]; });
@@ -1376,8 +1443,10 @@ function connect() {
     if (e.type === "progress") setBar(e);
     if (e.type === "queue") info(e.position ? `Menunggu giliran render (antrean ke-${e.position}). Halaman ini boleh ditutup.` : "Giliran Anda, produksi dimulai.");
     if (e.type === "done" || e.type === "error") ttBusy = false;
-    if (e.type === "done") { confetti(); lockActions(false); loadJobs(); api("/api/status").then(s => showUsage(s.usage)).catch(() => {}); if (e.jobId) openJob(e.jobId, true); }
-    if (e.type === "error") { lockActions(false); showError("Gagal: " + e.message); loadJobs(); }
+    if (e.type === "antrean") muatAntrean();
+    if (e.type === "done") { lockActions(false); loadJobs(); api("/api/status").then(s => showUsage(s.usage)).catch(() => {}); muatAntrean();
+      if (e.antrean) info("Video dari antrean selesai. Buka dari Riwayat atau daftar antrean."); else { confetti(); if (e.jobId) openJob(e.jobId, true); } }
+    if (e.type === "error") { lockActions(false); loadJobs(); muatAntrean(); showError((e.antrean ? "Video antrean gagal (antrean lanjut ke video berikutnya): " : "Gagal: ") + e.message); }
   };
   es.onerror = () => { es.close(); setTimeout(connect, 2000); };
 }

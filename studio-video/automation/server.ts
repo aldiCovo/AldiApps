@@ -11,6 +11,7 @@ import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
 import { cuplikanMusik } from "./musik";
 import { srcHash } from "./srchash";
+import { aksiAntrean, ambilBerikutnya, bacaAntrean, jalankanItem, pemilikAntrean, pulihkanAntrean, tambahItem, tandai } from "./antrean";
 import { denganTautanPanjang, gabungBab, statusSeri } from "./panjang";
 import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, buatHookAB, pakaiHook, produce, rerender, revise, trashJob, uploadJob, type Reporter, type Stage } from "./pipeline";
 import { appendLedger, cleanEntries, PRE_LANGKAH, recorder, thisMonth, type UsageEntry } from "./usage";
@@ -44,6 +45,7 @@ type Task = {
   progress: { stage: string; done: number; total: number } | null;
   error: string | null;
   queued: boolean; // menunggu giliran
+  antrean?: boolean; // dijalankan dari antrean video (UI tidak membuka hasilnya otomatis)
   done: boolean;
   startedAt: number;
 };
@@ -117,17 +119,18 @@ function startTask(user: User, kind: Task["kind"], jobId: string | null, fn: (r:
       .then((id) => {
         if (typeof id === "string") t.jobId = id;
         t.done = true;
-        send(t.owner, { type: "done", kind, jobId: t.jobId });
+        send(t.owner, { type: "done", kind, jobId: t.jobId, antrean: !!t.antrean });
       })
       .catch((e: Error) => {
         t.error = e.message;
         t.done = true;
         r.log(`ERROR: ${e.message}`);
-        send(t.owner, { type: "error", kind, jobId: t.jobId, message: e.message });
+        send(t.owner, { type: "error", kind, jobId: t.jobId, message: e.message, antrean: !!t.antrean });
       })
       .finally(() => {
         running = false;
         runNext();
+        setImmediate(lanjutSemuaAntrean);
       });
   };
   pending.push({ task: t, priority: user.role === "owner", run });
@@ -139,6 +142,58 @@ const busy = (openId: string) => {
   const t = tasks.get(openId);
   return Boolean(t && !t.done);
 };
+
+/* ---------------- Antrean video per pengguna (produksi otomatis satu per satu) ---------------- */
+
+const userOf = (openId: string): User | null => (openId === LOCAL_ID ? LOCAL_USER : getUser(openId));
+const milik = (openId: string, isOwner: boolean) => (id: string) => {
+  const o = jobOwner(id);
+  return o === openId || (o === null && isOwner);
+};
+/** Mulai item antrean berikutnya untuk pengguna ini bila ia sedang tidak memproses apa pun. */
+function lanjutAntrean(u: User) {
+  if (busy(u.openId)) return;
+  const it = ambilBerikutnya(u.openId);
+  if (!it) return;
+  send(u.openId, { type: "antrean" });
+  startTask(u, "produksi", null, async (r, t) => {
+    t.antrean = true;
+    try {
+      const id = await jalankanItem(it, r, {
+        mode: modeFor(u),
+        ownerId: u.openId === LOCAL_ID ? null : u.openId,
+        ledger: (x) => appendLedger(DATA_DIR, u.openId, x),
+        canSee: milik(u.openId, u.role === "owner"),
+        onJob: (id) => {
+          t.jobId = id;
+          tandai(u.openId, it.id, { jobId: id });
+        },
+      });
+      tandai(u.openId, it.id, { status: "selesai", jobId: id, selesai: new Date().toISOString() });
+      const sisa = bacaAntrean(u.openId).items.filter((x) => x.status === "menunggu").length;
+      r.log(sisa ? `Antrean: lanjut ke video berikutnya (${sisa} menunggu).` : "Antrean selesai.");
+      return id;
+    } catch (e) {
+      tandai(u.openId, it.id, { status: "gagal", error: (e as Error).message.slice(0, 500), selesai: new Date().toISOString() });
+      throw e;
+    } finally {
+      send(u.openId, { type: "antrean" });
+    }
+  });
+}
+function lanjutSemuaAntrean() {
+  for (const id of pemilikAntrean()) {
+    try {
+      const u = userOf(id);
+      if (u && !u.disabled) lanjutAntrean(u);
+    } catch (e) {
+      console.error("[antrean]", e);
+    }
+  }
+}
+pulihkanAntrean();
+setInterval(lanjutSemuaAntrean, 30_000).unref();
+setTimeout(lanjutSemuaAntrean, 5_000).unref();
 
 /* ---------------- Autopilot harian (riset viral -> video), hanya untuk pemilik ---------------- */
 
@@ -844,6 +899,45 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
         ? { seri, jenis, konteks: nomor.map((k) => konteksBab(seri, k)), konteksShort: nomor.map((k) => konteksShortBab(seri, k)), usage }
         : { seri, jenis, konteks: nomor.map((k) => konteksSeri(seri, k)), usage };
     });
+  }
+
+  // Antrean video: daftar, tambah, dan aksi (jeda/lanjut/batal/ulangi/naik/bersihkan).
+  if (m === "GET" && p === "/api/antrean") return json(res, 200, bacaAntrean(me.openId));
+  if (m === "POST" && p === "/api/antrean/tambah") {
+    if (creatorGate()) return;
+    const body = await readBody(req);
+    const raw = Array.isArray(body.items) ? (body.items as Record<string, unknown>[]) : [];
+    if (!raw.length || raw.length > 40) return json(res, 400, { error: "Daftar video kosong atau terlalu banyak (maks 40)." });
+    const items: Parameters<typeof tambahItem>[1] = [];
+    for (const x of raw) {
+      if (x.jenis === "gabung") {
+        const g = (x.gabung ?? {}) as Record<string, unknown>;
+        const seriId = String(g.seriId ?? ""), jumlah = Number(g.jumlah), judul = String(g.judul ?? "").trim().slice(0, 100);
+        if (!/^[a-z0-9-]{4,40}$/.test(seriId) || !Number.isInteger(jumlah) || jumlah < 2 || jumlah > 20 || !judul) return json(res, 400, { error: "Data gabung tidak valid." });
+        items.push({ jenis: "gabung", judul: `Gabungkan: ${judul}`, gabung: { seriId, jumlah, judul, deskripsi: String(g.deskripsi ?? "").slice(0, 2000) } });
+      } else {
+        const cfg = normalizeConfig((x.config ?? {}) as never);
+        if (!cfg.topik.trim()) return json(res, 400, { error: "Ada video tanpa gagasan." });
+        items.push({ jenis: "video", judul: String(x.judul ?? cfg.judul ?? cfg.topik).trim().slice(0, 120) || cfg.topik.slice(0, 120), config: cfg });
+      }
+    }
+    try {
+      const a = tambahItem(me.openId, items);
+      setImmediate(() => lanjutAntrean(me));
+      return json(res, 200, a);
+    } catch (e) {
+      return json(res, 400, { error: (e as Error).message });
+    }
+  }
+  if (m === "POST" && p === "/api/antrean/aksi") {
+    const body = await readBody(req);
+    try {
+      const a = aksiAntrean(me.openId, String(body.aksi ?? ""), body.itemId ? String(body.itemId) : undefined);
+      if (body.aksi === "lanjut" || body.aksi === "ulangi") setImmediate(() => lanjutAntrean(me));
+      return json(res, 200, a);
+    } catch (e) {
+      return json(res, 400, { error: (e as Error).message });
+    }
   }
 
   // Status seri: video yang sudah jadi per bab/episode/short + video panjang gabungan.

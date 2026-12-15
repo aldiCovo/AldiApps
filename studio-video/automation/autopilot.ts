@@ -3,7 +3,7 @@
 // Video TIDAK diposting otomatis: pemilik memeriksa lalu menekan Posting sendiri (sesuai aturan TikTok Direct Post).
 import fs from "node:fs";
 import path from "node:path";
-import { cekIklan, makeMasterPrompt, makePlan, perbaikiIklan, type AiMode } from "./claude";
+import { cekIklan, makeMasterPrompt, makePlan, perbaikiIklan, retensiOtomatis, type AiMode } from "./claude";
 import { DEFAULT_CONFIG, formatOf, maskotOf, normalizeConfig, SUARA, suaraCocok, type Bahasa, type Rasio } from "./config";
 import { jobDirOf, produce, type Reporter } from "./pipeline";
 import { geminiReady } from "./tts";
@@ -226,6 +226,17 @@ export async function runAutopilot(
         const prompt = await makeMasterPrompt(cfg, track, opts.mode);
         r.log("Membuat storyboard...");
         let plan = await makePlan(prompt, cfg, track, opts.mode);
+        // Cek retensi; bila skor rendah, perbaiki scene yang lemah (sebelum cek iklan agar hasil akhir tetap ramah iklan).
+        try {
+          const ret = await retensiOtomatis(plan, prompt, cfg, track, opts.mode);
+          r.log(`Cek retensi: ${ret.hasil.skor}/100. ${ret.hasil.ringkasan}`);
+          if (ret.perubahan) {
+            plan = ret.plan;
+            r.log(`Diperbaiki untuk retensi: ${ret.perubahan.join("; ")}`);
+          }
+        } catch (e) {
+          r.log(`Cek retensi dilewati: ${(e as Error).message}`);
+        }
         // Cek ramah iklan; bila berisiko, perbaiki bagian yang ditandai saja (patch, hemat token).
         try {
           const iklan = await cekIklan(plan, track, opts.mode);

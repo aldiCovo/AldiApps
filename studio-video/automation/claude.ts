@@ -748,6 +748,17 @@ Tulis HANYA yang berubah: scene yang tidak perlu diubah tulis {dari: nomornya, u
   return { plan: gabungPlan(plan, r), perubahan: r.perubahan };
 }
 
+/** Skor retensi minimum; di bawah ini storyboard diperbaiki otomatis. */
+export const AMBANG_RETENSI = 65;
+
+/** Cek retensi lalu, bila skor < AMBANG_RETENSI, terapkan perbaikan (sekali). */
+export async function retensiOtomatis(plan: Plan, prompt: string, cfg: VideoConfig, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE) {
+  const hasil = await cekRetensi(plan, cfg, onUsage, mode);
+  if (hasil.skor >= AMBANG_RETENSI) return { plan, hasil, perubahan: null as string[] | null };
+  const fix = await perbaikiRetensi(plan, prompt, cfg, hasil, onUsage, mode);
+  return { plan: fix.plan, hasil, perubahan: fix.perubahan };
+}
+
 // ---------- 1d. Paket YouTube: judul, deskripsi, tags, komentar, teks thumbnail ----------
 
 export const PaketYoutubeSchema = z.object({

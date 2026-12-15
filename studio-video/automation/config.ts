@@ -27,6 +27,8 @@ export type VideoConfig = {
   musik?: string;
   /** Cek visual otomatis setelah render (AI melihat frame, memperbaiki & render ulang bila rusak). false = dilewati; kosong = nyala. */
   cekVisual?: boolean;
+  /** Cek retensi otomatis setelah storyboard dibuat (diperbaiki bila skor di bawah ambang). false = dilewati; kosong = nyala. */
+  cekRetensi?: boolean;
 };
 
 export const DEFAULT_CONFIG: VideoConfig = {
@@ -217,6 +219,7 @@ export function normalizeConfig(c: Partial<VideoConfig>): VideoConfig {
     sudutPandang: String(d.sudutPandang ?? "").trim().slice(0, 1000) || undefined,
     musik: d.musik === "none" || MUSIK.some((m) => m.id === d.musik) ? String(d.musik) : undefined,
     cekVisual: d.cekVisual === false ? false : undefined,
+    cekRetensi: d.cekRetensi === false ? false : undefined,
     efek: Array.isArray(d.efek) && d.efek.some((x) => EFEK.some((e) => e.id === x)) ? EFEK.filter((e) => d.efek!.includes(e.id)).map((e) => e.id) : undefined,
   };
 }

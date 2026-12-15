@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { apiKeyReady, arahanThumbnail, cekIklan, cekRetensi, IklanSchema, perbaikiIklan, perbaikiRetensi, RetensiSchema, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
+import { apiKeyReady, arahanThumbnail, cekIklan, cekRetensi, retensiOtomatis, IklanSchema, perbaikiIklan, perbaikiRetensi, RetensiSchema, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
 import { BAHASA_LABEL, DEFAULT_CONFIG, EFEK, FONTS, FORMAT, GAYA_LABEL, MASKOT, MUSIK, normalizeConfig, SFX, SUARA } from "./config";
 import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
@@ -837,7 +837,14 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     return jsonKeepAlive(req, res, me.openId, async () => {
       const usage: UsageEntry[] = [];
       const plan = await makePlan(prompt, cfg, ledger(usage), mode);
-      return { plan, usage };
+      if (cfg.cekRetensi === false) return { plan, usage };
+      // Cek retensi otomatis; bila skor rendah, storyboard diperbaiki (versi asli ikut dikirim untuk tombol batal).
+      try {
+        const r = await retensiOtomatis(plan, prompt, cfg, ledger(usage), mode);
+        return { plan: r.plan, usage, retensi: { hasil: r.hasil, perubahan: r.perubahan, asli: r.perubahan ? plan : null } };
+      } catch (e) {
+        return { plan, usage, retensi: { error: (e as Error).message } };
+      }
     });
   }
 

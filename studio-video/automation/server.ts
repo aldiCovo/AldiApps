@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { apiKeyReady, arahanThumbnail, cekIklan, cekRetensi, retensiOtomatis, IklanSchema, perbaikiIklan, perbaikiRetensi, RetensiSchema, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
+import { apiKeyReady, arahanThumbnail, cekIklan, cekRetensi, retensiOtomatis, IklanSchema, konteksSeri, rencanaSeri, perbaikiIklan, perbaikiRetensi, RetensiSchema, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
 import { BAHASA_LABEL, DEFAULT_CONFIG, EFEK, FONTS, FORMAT, GAYA_LABEL, MASKOT, MUSIK, normalizeConfig, SFX, SUARA } from "./config";
 import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
@@ -825,6 +825,19 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       const usage: UsageEntry[] = [];
       const r = await perbaikiIklan(parsed, String(body.prompt ?? ""), cfg, hasil.data, ledger(usage), mode);
       return { ...r, usage };
+    });
+  }
+
+  // Mode seri: rencanakan beberapa episode dari satu topik besar.
+  if (m === "POST" && p === "/api/seri") {
+    if (creatorGate()) return;
+    const body = await readBody(req);
+    const cfg = normalizeConfig((body.config ?? {}) as never);
+    if (!cfg.topik.trim()) return json(res, 400, { error: "Tulis topik besar seri di kolom gagasan dulu." });
+    return jsonKeepAlive(req, res, me.openId, async () => {
+      const usage: UsageEntry[] = [];
+      const seri = await rencanaSeri(cfg, Number(body.jumlah) || 5, ledger(usage), mode);
+      return { seri, konteks: seri.episode.map((_, i) => konteksSeri(seri, i + 1)), usage };
     });
   }
 

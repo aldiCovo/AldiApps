@@ -21,6 +21,8 @@ export type VideoConfig = {
   format?: string;
   /** Pendapat, pengalaman, atau sudut pandang kreator sendiri yang wajib masuk ke narasi (kebijakan YouTube: konten harus membawa insight kreator). */
   sudutPandang?: string;
+  /** Konteks seri bila video ini satu episode dari seri (nama seri, episode ke berapa, episode sebelum/berikutnya). */
+  seri?: string;
   /** Gaya 2D: efek sinematik pilihan kreator (id dari EFEK). Kosong = AI memilih sendiri sesuai cerita. */
   efek?: string[];
   /** Musik latar: id dari MUSIK, "none" = tanpa musik, kosong = dipilih AI sesuai suasana storyboard. */
@@ -217,6 +219,7 @@ export function normalizeConfig(c: Partial<VideoConfig>): VideoConfig {
     catatan: d.catatan?.trim() || undefined,
     format: formatOf(d.format) ? d.format : undefined,
     sudutPandang: String(d.sudutPandang ?? "").trim().slice(0, 1000) || undefined,
+    seri: String(d.seri ?? "").trim().slice(0, 1200) || undefined,
     musik: d.musik === "none" || MUSIK.some((m) => m.id === d.musik) ? String(d.musik) : undefined,
     cekVisual: d.cekVisual === false ? false : undefined,
     cekRetensi: d.cekRetensi === false ? false : undefined,

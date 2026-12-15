@@ -8,7 +8,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { SceneWord } from "../src/auto/types";
 import { mergePython, missingScenes, withScenesList } from "./pymerge";
-import { BAHASA_LABEL, DEFAULT_CONFIG, engineOf, FONTS, FORMAT, formatOf, GAYA_LABEL, maskotOf, maxWords, SFX, SFX_IDS, sceneRange, size, SUARA, type VideoConfig } from "./config";
+import { BAHASA_LABEL, DEFAULT_CONFIG, EFEK, engineOf, FONTS, FORMAT, formatOf, GAYA_LABEL, maskotOf, maxWords, SFX, SFX_IDS, sceneRange, size, SUARA, type VideoConfig } from "./config";
 import { env, ROOT } from "./env";
 import { priceUsd, type Langkah, type OnUsage, type UsageEntry } from "./usage";
 
@@ -173,8 +173,16 @@ const formatInfo = (cfg: VideoConfig) => {
   const f = formatOf(cfg.format);
   return (
     (f ? `- Format cerita: ${f.label} (${f.ket})\n` : "- Format cerita: pilih yang paling cocok untuk topik (proses bertahap, kenapa bisa begitu, mitos vs fakta, perbandingan, kisah, apa jadinya kalau, daftar hitung mundur, atau kuis)\n") +
-    (cfg.sudutPandang ? `- SUDUT PANDANG KREATOR (wajib masuk narasi): ${cfg.sudutPandang}\n` : "")
+    (cfg.sudutPandang ? `- SUDUT PANDANG KREATOR (wajib masuk narasi): ${cfg.sudutPandang}\n` : "") +
+    efekInfo(cfg)
   );
+};
+
+/** Efek sinematik pilihan kreator (gaya 2D). Kosong = AI memilih sendiri. */
+const efekPilihan = (cfg: VideoConfig) => (engineOf(cfg.gaya) === "remotion" ? EFEK.filter((e) => cfg.efek?.includes(e.id)) : []);
+const efekInfo = (cfg: VideoConfig) => {
+  const e = efekPilihan(cfg);
+  return e.length ? `- EFEK SINEMATIK PILIHAN KREATOR (wajib dipakai, masing-masing minimal 1 kali di shot yang cocok; resep sinematik lain tidak dipakai): ${e.map((x) => x.nama.toLowerCase()).join(", ")}\n` : "";
 };
 
 // ---------- 0. Gagasan -> Master Prompt ----------
@@ -797,7 +805,11 @@ export function codeSystem(cfg: VideoConfig = DEFAULT_CONFIG): string {
     cfg.gaya === "kartun"
       ? `\n\nCARTOON STYLE (requested)\n- Besides kinetic text, build flat 2D cartoon characters and objects in inline SVG as reusable React components (e.g. const Mascot: React.FC<{ mood: "happy" | "think" }>): simple round shapes, dot eyes, consistent colors across scenes.\n- Animate them: blinking (eye scaleY), bouncing walk cycles (sin-based), waving arms (rotate around shoulder), head tilts, squash & stretch on landing, objects sliding/rotating. Characters must stay on-model in every scene.\n- Friendly faces ARE allowed in this style.`
       : "";
-  return CODE_SYSTEM_BASE.replace("__CANVAS__", canvas) + style + langCode(cfg);
+  const efek = efekPilihan(cfg);
+  const wajib = efek.length
+    ? `\n\nCREATOR-CHOSEN RECIPES (required): use each of these at least once, where the storyboard fits best: ${efek.map((e) => `<${e.kit}>`).join(", ")}. Do not use the other cinematic recipes.`
+    : "";
+  return CODE_SYSTEM_BASE.replace("__CANVAS__", canvas) + style + wajib + langCode(cfg);
 }
 
 /** Prompt sistem penulis skrip Blender (gaya 3D). Kit: automation/blender/studio_kit.py. */

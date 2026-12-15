@@ -782,6 +782,7 @@ export const CrashZoom: React.FC<{
   }
   const blur = f >= at && f < at + 7 ? 6 * Math.sin(push * Math.PI) : 0;
   const flash = mode === "slam" ? ease(f, at + 6, at + 10, 0.55, 0) * (f >= at + 6 ? 1 : 0) : 0;
+  const lines = f >= at ? ease(f, at, at + 3, 0, 0.55) * ease(f, at + 6, at + 14, 1, 0) : 0; // garis kecepatan
   return (
     <AbsoluteFill style={{ overflow: "hidden" }}>
       <AbsoluteFill
@@ -793,6 +794,16 @@ export const CrashZoom: React.FC<{
       >
         {children}
       </AbsoluteFill>
+      {lines > 0.01 ? (
+        <AbsoluteFill
+          style={{
+            opacity: lines,
+            background: `repeating-conic-gradient(from 0deg at ${originX}% ${originY}%, rgba(255,255,255,0.9) 0deg 0.6deg, rgba(255,255,255,0) 0.6deg 7deg)`,
+            WebkitMaskImage: `radial-gradient(circle at ${originX}% ${originY}%, transparent 28%, black 70%)`,
+            maskImage: `radial-gradient(circle at ${originX}% ${originY}%, transparent 28%, black 70%)`,
+          }}
+        />
+      ) : null}
       {flash > 0 ? <AbsoluteFill style={{ background: "#ffffff", opacity: flash }} /> : null}
     </AbsoluteFill>
   );
@@ -884,16 +895,16 @@ export const SlotCycle: React.FC<{ prefix?: string; suffix?: string; items: stri
   const n = Math.max(1, items.length);
   const idx = Math.max(0, Math.min(n - 1, Math.floor(f / every)));
   const local = f - idx * every;
-  const enter = idx === 0 ? ease(f, 0, 10, 0, 1) : ease(local, 0, 9, 0, 1, Easing.out(Easing.back(1.4)));
+  const enter = idx === 0 ? ease(f, 0, 10, 0, 1) : ease(local, 2, 11, 0, 1, Easing.out(Easing.back(1.4)));
   const prev = idx > 0 ? items[idx - 1] : null;
-  const leave = ease(local, 0, 7, 0, 1, Easing.in(Easing.cubic));
+  const leave = ease(local, 0, 5, 0, 1, Easing.out(Easing.cubic));
   const longest = items.reduce((m, s) => Math.max(m, s.length), 1);
   const pill = (
     <span
       style={{
         position: "relative",
         display: "inline-block",
-        minWidth: `${longest * 0.62}em`,
+        minWidth: `calc(${longest * 0.62}em + 1.1em)`,
         height: "1.3em",
         borderRadius: 999,
         background: t.accent,
@@ -903,7 +914,7 @@ export const SlotCycle: React.FC<{ prefix?: string; suffix?: string; items: stri
         boxShadow: t.shadow,
       }}
     >
-      {prev && local < 8 ? (
+      {prev && local < 6 ? (
         <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", transform: `translateY(${-leave * 100}%)`, opacity: 1 - leave, filter: `blur(${leave * 8}px)` }}>
           {prev}
         </span>
@@ -1137,11 +1148,11 @@ export const BeforeAfter: React.FC<{
       <div style={{ position: "relative", width: w, height: h, borderRadius: 44, overflow: "hidden", border: `2px solid ${t.cardBorder}`, boxShadow: t.shadow }}>
         <div style={{ ...panel, background: t.card, filter: "grayscale(0.6)" }}>
           {before}
-          {labels ? tag(labels[0], "l", "#555") : null}
+          {labels ? tag(labels[0], "r", "#555") : null}
         </div>
-        <div style={{ ...panel, background: t.bg2, clipPath: `inset(0 ${(1 - x) * 100}% 0 0)` }}>
+        <div style={{ ...panel, background: `radial-gradient(circle at 50% 40%, ${t.glow} 0%, rgba(0,0,0,0) 70%), ${t.bg2}`, clipPath: `inset(0 ${(1 - x) * 100}% 0 0)` }}>
           {after}
-          {labels ? tag(labels[1], "r", t.accent) : null}
+          {labels ? tag(labels[1], "l", t.accent) : null}
         </div>
         <div style={{ position: "absolute", top: 0, bottom: 0, left: `${x * 100}%`, width: 8, marginLeft: -4, background: "#ffffff", boxShadow: `0 0 30px ${t.accent}` }}>
           <div style={{ position: "absolute", top: "50%", left: "50%", width: 70, height: 70, marginLeft: -35, marginTop: -35, borderRadius: 35, background: "#ffffff", boxShadow: "0 6px 20px rgba(0,0,0,0.35)", display: "flex", alignItems: "center", justifyContent: "center", color: "#222", fontSize: 30, fontWeight: 900 }}>⇆</div>

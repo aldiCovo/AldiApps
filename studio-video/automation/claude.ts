@@ -10,6 +10,7 @@ import type { SceneWord } from "../src/auto/types";
 import { mergePython, missingScenes, withScenesList } from "./pymerge";
 import { BAHASA_LABEL, DEFAULT_CONFIG, EFEK, engineOf, FONTS, FORMAT, formatOf, GAYA_LABEL, maskotOf, maxWords, SFX, SFX_IDS, sceneRange, size, SUARA, type VideoConfig } from "./config";
 import { env, ROOT } from "./env";
+import { PIXELFX_KATALOG } from "./pixelfx-katalog";
 import { priceUsd, type Langkah, type OnUsage, type UsageEntry } from "./usage";
 
 // Dua cara memanggil Claude, dipilih per panggilan:
@@ -315,6 +316,10 @@ function planSystemFull(cfg: VideoConfig): string {
     cfg.gaya === "kartun"
       ? `\n\nGAYA KARTUN 2D\n- Boleh ada karakter/maskot kartun flat sederhana (bentuk SVG: kepala bulat, mata titik, badan sederhana) dan benda yang bergerak (berjalan, melambai, berkedip, memantul).\n- Deskripsikan aksi karakter per shot dengan jelas, tetap disertai teks layar besar.`
       : "";
+  const pixel =
+    cfg.gaya === "pixel"
+      ? `\n\nGAYA PIXEL RETRO\n- Video bernuansa game 8-bit/16-bit: latar game berpita (malam berbintang, senja, siang, gua), huruf piksel tebal, sprite pixel art sederhana (tokoh/benda/ikon dari kotak-kotak piksel), kotak dialog seperti RPG, dan lapisan layar CRT.\n- Efek pixel art siap pakai: api, ledakan kartun & kembang api, air (gelembung, air terjun, ombak, percikan), es, petir, sci-fi (hologram, inti energi, sinar penarik), cuaca layar penuh (hujan, salju, badai, aurora, kunang-kunang, bintang jatuh, kabut, daun gugur, sakura), UI game (koin terkumpul, konfeti, hitung mundur, combo, achievement, quest complete, nyawa berkurang), item (peti harta, koin, permata, hati, kunci, ramuan, bintang), makhluk kecil (kelelawar, burung, kupu-kupu, ikan, katak, hantu, ubur-ubur, slime, ular), dan transisi (iris, pixel dissolve, CRT mati, glitch).\n- Bingkai cerita seperti game: level, misi, skor, nyawa, bos, hadiah. Tetap edukatif dan akurat.\n- Deskripsikan per shot: latar, sprite/efek yang tampil, teks layar, dan kata pemicu potongan.`
+      : "";
   const tiga =
     cfg.gaya === "3d"
       ? `\n\nGAYA 3D (BLENDER) - menggantikan aturan VISUAL di atas\n- Video dirender sebagai dunia 3D sinematik (Blender), bukan kartu UI. Tiap scene = satu shot 3D dengan gerakan kamera yang halus (dolly, orbit, crane, push-in, tracking).\n- Bahan yang tersedia: langit/cahaya HDRI (siang, senja, malam berbintang, hutan, studio), tekstur tanah/batu/kayu/rumput, model alam & benda umum (pohon, batu, semak, pakis, kayu tumbang, peti, kursi, lampu, tong), kabut, cahaya sorot, teks 3D tebal, dan bentuk dasar (bola, kubus, silinder, kerucut, torus).\n- Manusia dibuat proporsional seperti orang dewasa sungguhan (kepala oval, leher, bahu, siku, lutut; pakaian: kasual, formal, jas lab, pekerja dengan helm proyek, atau baju astronot), bukan maskot bulat. Hewan dibuat sebagai maskot kartun 3D lucu yang utuh (badan telur/bulat/tinggi/gemuk, kepala besar, lengan & kaki pendek bersendi). Variasi yang tersedia: telinga bulat/runcing/panjang/tanpa, moncong/paruh/tanpa (manusia), ekor, topi safari/pet/pesta, warna badan-perut-kulit. Aksi: melambai, berjalan, melompat, menunjuk, menoleh, bersorak, berkedip, memegang benda. Jaga warna & bentuknya konsisten antar scene.\n- Tiap scene boleh punya 1 teks 3D besar (1-3 kata) yang muncul di kata penting; angka memakai field angka.\n- Deskripsikan per scene: lokasi/suasana, cahaya & waktu, objek utama, aksi, gerakan kamera, dan kata pemicu potongan.`
@@ -335,7 +340,7 @@ function planSystemFull(cfg: VideoConfig): string {
         : "\n- Tanpa maskot pemandu: jangan menulis karakter pemandu."
       : "";
   const PLAN_SYSTEM =
-    planSystem(cfg) + "\n" + (cfg.gaya === "3d" || cfg.gaya === "diorama" ? PLAN_RULES.split("\n\nVISUAL")[0] : PLAN_RULES) + kartun + tiga + diorama.replace(
+    planSystem(cfg) + "\n" + (cfg.gaya === "3d" || cfg.gaya === "diorama" ? PLAN_RULES.split("\n\nVISUAL")[0] : PLAN_RULES) + kartun + pixel + tiga + diorama.replace(
       "\n- Robo (maskot robot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.",
       mk ? `\n- ${mk.nama} (maskot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.` : "",
     ).replace(", dan aksi Robo.", mk ? `, dan aksi ${mk.nama}.` : ".") + sinematik + pemandu + bahasaRule(cfg);
@@ -427,7 +432,7 @@ ${blender
     ? `- Visual: animasi 3D Blender (Eevee) yang dibuat AI dari kode: objek dirakit dari bentuk dasar (lathe, extrude, tabung, kotak berbevel, panel, lampu), maskot kartun bersendi, pohon low-poly, aset alam Poly Haven (batu, semak, tekstur tanah, langit HDRI), langit gradasi, luar angkasa berbintang, planet (Bumi berawan & beratmosfer, Bulan berkawah, Mars), permukaan berkawah, potongan tanah berlapis (diorama), air, partikel mengalir, api mesin berkedip, kepulan debu/asap. Kamera bergerak halus (dolly, orbit, crane, tracking, push-in, low-angle). Tidak ada simulasi fisika/fluida, rambut, video/foto asli, atau tokoh nyata yang mirip aslinya; manusia/astronaut = orang berproporsi dewasa yang generik (wajah sederhana, pakaian kasual/formal/jas lab/pekerja/baju astronot), hewan = maskot kartun.
 - Teks layar: angka besar beranimasi hitung (maks 1 per scene, mis. "384.000 KM"), subtitle karaoke otomatis${cfg.gaya === "diorama" ? ", label + judul pendek di kiri atas, dan judul tahap + keterangan (TAHAP 01 / 05) di bawah" : " (dan 1 judul 3D pendek per scene)"}. Huruf: ${FONTS.find((f) => f.id === cfg.font)?.label ?? cfg.font}.
 - Maskot pemandu: ${mk ? `${mk.nama} (${mk.ket})` : "tidak dipakai"}.`
-    : `- Visual: motion graphics 2D (Remotion): teks kinetik besar, kartu UI, angka berjalan, ikon, diagram SVG, progress bar${cfg.gaya === "kartun" ? ", karakter kartun flat SVG" : ""}; potongan shot cepat 1,5-3 detik; subtitle karaoke otomatis. Tidak ada foto/video asli.`}`;
+    : `- Visual: motion graphics 2D (Remotion): teks kinetik besar, kartu UI, angka berjalan, ikon, diagram SVG, progress bar${cfg.gaya === "kartun" ? ", karakter kartun flat SVG" : ""}${cfg.gaya === "pixel" ? ", gaya game 8-bit: huruf piksel, sprite pixel art, 117 efek pixel art (api, ledakan, air, cuaca, UI game, item, makhluk kecil, transisi), kotak dialog RPG, layar CRT" : ""}; potongan shot cepat 1,5-3 detik; subtitle karaoke otomatis. Tidak ada foto/video asli.`}`;
 }
 
 const OptimizedPromptSchema = z.object({
@@ -794,6 +799,18 @@ export async function analyzeViral(bahan: string, pasar: Pasar, onUsage?: OnUsag
 
 const FENCE = "```";
 
+const PIXEL_STYLE = `\n\nPIXEL RETRO STYLE (requested): an 8-bit / 16-bit video game look. ALSO import from "../auto/pixel" (allowed in this style):
+- <PixelBackdrop sky="night|dusk|day|cave" ground? stars? /> full-shot banded game sky + checkered ground. Put it FIRST in a shot's content. Use <Shots> shots with grid: false.
+- <Crt strength? /> scanlines + vignette. Put it LAST in EVERY shot's content.
+- <PixelText text={"LEVEL 1:\\n*API PERTAMA*"} size={110} arcade? delay stagger /> chunky pixel font, words pop in 12 fps steps; *accent* is yellow. arcade = wide Press Start 2P font, only for 1-3 short words. Use PixelText instead of Kinetic in this style.
+- <PixelArt rows={["..kk..", ".kyyk.", "kyyyyk"]} colors={{ k: "#1b1b2f", y: "#ffd23f" }} px={14} bob? delay? flip? /> pixel-art sprite from text rows, one character = one pixel, "." = empty. Draw simple recognisable sprites (8-16 px wide: characters, animals, objects, icons) with 3-5 colors and a dark outline; keep each sprite identical across scenes (define the rows once as a const).
+- <PixelBox title="NPC" text="..." delay w={900} size={48} /> RPG dialog box, text types on letter by letter (use for one key sentence, max ~60 characters).
+- <PixelFx id="fire/campfire" x={540} y={1400} scale={6} start={frame} fill? seed? flip? speed? /> a pixel-art effect. Its origin (the ground point or centre) goes at canvas (x, y); scale = screen px per effect pixel (4-9); ids marked "fill" are full-screen layers (weather/*, transitions/*): pass fill and no x/y. "once" effects play from \`start\` (shot-relative frame) and hold their last frame; "loop" effects repeat. Place effects so they don't cover the headline. Use 1-2 effects per shot; time "once" effects to narration words.
+- Kit components (Shots, Safe, At, Counter, Bar, Card, Sfx, wordAt, cinematic recipes) still work; give them a game feel (e.g. a Bar as an HP/XP bar, a Counter as a SCORE).
+- Frame stories like a game where it fits: LEVEL, QUEST, SCORE, HP, BOSS, REWARD.
+PIXELFX EFFECTS (id (size or fill, loop/once): what it is):
+${PIXELFX_KATALOG}`;
+
 /** Prompt sistem penulis kode, disesuaikan dengan rasio & gaya video. */
 export function codeSystem(cfg: VideoConfig = DEFAULT_CONFIG): string {
   const { width: w, height: h } = size(cfg.rasio);
@@ -804,7 +821,9 @@ export function codeSystem(cfg: VideoConfig = DEFAULT_CONFIG): string {
   const style =
     cfg.gaya === "kartun"
       ? `\n\nCARTOON STYLE (requested)\n- Besides kinetic text, build flat 2D cartoon characters and objects in inline SVG as reusable React components (e.g. const Mascot: React.FC<{ mood: "happy" | "think" }>): simple round shapes, dot eyes, consistent colors across scenes.\n- Animate them: blinking (eye scaleY), bouncing walk cycles (sin-based), waving arms (rotate around shoulder), head tilts, squash & stretch on landing, objects sliding/rotating. Characters must stay on-model in every scene.\n- Friendly faces ARE allowed in this style.`
-      : "";
+      : cfg.gaya === "pixel"
+        ? PIXEL_STYLE
+        : "";
   const efek = efekPilihan(cfg);
   const wajib = efek.length
     ? `\n\nCREATOR-CHOSEN RECIPES (required): use each of these at least once, where the storyboard fits best: ${efek.map((e) => `<${e.kit}>`).join(", ")}. Do not use the other cinematic recipes.`

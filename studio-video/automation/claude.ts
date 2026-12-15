@@ -1073,7 +1073,7 @@ export type CodeSession = {
 };
 
 /** Mode sesi; sesi lama tanpa `mode` ditebak dari isinya. */
-const sessionMode = (s: CodeSession): AiMode => s.mode ?? (s.cliSessionId ? "langganan" : s.messages.length ? "api" : DEFAULT_MODE);
+export const sessionMode = (s: CodeSession): AiMode => s.mode ?? (s.cliSessionId ? "langganan" : s.messages.length ? "api" : DEFAULT_MODE);
 
 function extractCode(content: Anthropic.Beta.BetaContentBlock[] | string, lang: "tsx" | "python" = "tsx"): string {
   const text =

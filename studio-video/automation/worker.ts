@@ -13,6 +13,7 @@ import { countFrames, framesSceneCode, renderBlender } from "./blender";
 import { render } from "./build";
 import { env, ROOT } from "./env";
 import { ensureSfx } from "./sfx";
+import { srcHash } from "./srchash";
 
 const URL_BASE = env("STUDIO_URL", "http://127.0.0.1:4321").replace(/\/+$/, "");
 const TOKEN = env("WORKER_TOKEN");
@@ -25,7 +26,7 @@ const WORK = path.join(ROOT, ".worker");
 const WORK_SRC = path.join(WORK, "src");
 const PUBLIC = path.join(ROOT, "public");
 
-type Claim = { renderId: string; jobId: string; job: JobData; code: string; files: string[] };
+type Claim = { renderId: string; jobId: string; job: JobData; code: string; files: string[]; srcHash?: string };
 
 const log = (m: string) => console.log(`${new Date().toLocaleTimeString("id-ID")}  ${m}`);
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -111,6 +112,11 @@ async function handle(c: Claim) {
   const outFile = path.join(WORK, "out", `${c.renderId}.mp4`);
   let blenderDir: string | null = null;
   try {
+    if (c.srcHash && c.srcHash !== srcHash(ROOT)) {
+      const m = "PERINGATAN: kode render di laptop berbeda dengan server (laptop belum diperbarui). Bila render gagal, jalankan `git pull` di folder AldiApps laptop lalu mulai ulang worker.";
+      log(m);
+      await say(m);
+    }
     await say("Mengunduh file narasi...");
     await fetchFiles(c.files);
     ensureSfx(PUBLIC);

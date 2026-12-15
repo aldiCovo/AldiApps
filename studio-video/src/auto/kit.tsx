@@ -398,6 +398,46 @@ export const Marker: React.FC<{ text: string; delay?: number; duration?: number;
   );
 };
 
+/** Ketukan musik: tempo lagu + frame awal scene ini di video (diisi AutoVideo). bpm 0 = tanpa musik. */
+export const BeatCtx = createContext<{ bpm: number; start: number }>({ bpm: 0, start: 0 });
+
+/**
+ * Ketukan musik latar di frame ini. pulse = 1 tepat di ketukan lalu meluruh cepat (0 bila tanpa musik);
+ * downbeat = sama tetapi hanya ketukan pertama tiap birama (lebih jarang, lebih kuat).
+ * snap(f) = frame lokal ketukan pertama >= f (untuk memulai animasi tepat di ketukan; tanpa musik = f).
+ */
+export const useBeat = () => {
+  const { bpm, start } = useContext(BeatCtx);
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  if (!bpm) return { bpm: 0, beat: -1, bar: -1, pulse: 0, downbeat: 0, snap: (f: number) => f };
+  const per = (fps * 60) / bpm;
+  const g = start + frame;
+  const beat = Math.floor(g / per);
+  const ph = (g - beat * per) / per;
+  const pulse = Math.exp(-ph * 7);
+  return {
+    bpm,
+    beat,
+    bar: Math.floor(beat / 4),
+    pulse,
+    downbeat: beat % 4 === 0 ? pulse : 0,
+    snap: (f: number) => Math.round(Math.ceil((start + f - 0.5) / per) * per) - start,
+  };
+};
+
+/** Membesar halus mengikuti ketukan musik (amount 0.03 = 3%). on="bar" hanya di ketukan pertama birama. */
+export const BeatPulse: React.FC<{ amount?: number; on?: "beat" | "bar"; children: React.ReactNode; style?: React.CSSProperties }> = ({
+  amount = 0.03,
+  on = "beat",
+  children,
+  style,
+}) => {
+  const b = useBeat();
+  const p = on === "bar" ? b.downbeat : b.pulse;
+  return <div style={{ display: "inline-block", transform: `scale(${1 + amount * p})`, ...style }}>{children}</div>;
+};
+
 /** Locale angka video ("id-ID" = 2.749, "en-US" = 2,749); diisi AutoVideo dari bahasa job. */
 export const LocaleCtx = createContext<string>("id-ID");
 

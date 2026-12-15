@@ -24,6 +24,7 @@ export type JobData = {
   width: number;
   height: number;
   music: string | null; // path relatif terhadap public/
+  bpm?: number; // tempo musik latar Studio: potongan scene jatuh di ketukan, useBeat() di kit
   sfx?: boolean; // true jika public/sfx/*.wav tersedia (whoosh antar-scene)
   engine?: "remotion" | "blender"; // kosong = remotion; "blender" = scene.py dirender Blender di laptop
   maskot?: string; // gaya Blender: id maskot pemandu, "none" = tanpa maskot; kosong = "robo" (job lama)

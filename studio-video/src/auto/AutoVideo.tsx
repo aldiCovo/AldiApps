@@ -13,7 +13,7 @@ import {
   useCurrentFrame,
   useVideoConfig,
 } from "remotion";
-import { LocaleCtx } from "./kit";
+import { BeatCtx, LocaleCtx } from "./kit";
 import type { JobData, JobScene, SceneComponent, SceneWord } from "./types";
 
 const CAPTION_ACCENT = "#ffd23f";
@@ -188,6 +188,9 @@ const musicVolume = (job: JobData) => {
     return prev + (cur - prev) * p;
   };
 };
+
+/** Frame awal scene i di video (untuk ketukan musik). */
+const startOf = (job: JobData, i: number) => job.scenes.slice(0, i).reduce((t, s) => t + s.durationInFrames, 0);
 
 const Music: React.FC<{ job: JobData }> = ({ job }) =>
   job.music ? <Audio src={staticFile(job.music)} volume={musicVolume(job)} loop /> : null;
@@ -395,7 +398,9 @@ const DioramaVideo: React.FC<{ job: JobData; scenes: SceneComponent[] }> = ({ jo
           const words = s.words?.length ? s.words : estimateWords(s.narasi, s.durationInFrames);
           return (
             <Series.Sequence key={i} durationInFrames={s.durationInFrames}>
-              {Scene ? <Scene durationInFrames={s.durationInFrames} words={words} /> : null}
+              <BeatCtx.Provider value={{ bpm: job.bpm ?? 0, start: startOf(job, i) }}>
+                {Scene ? <Scene durationInFrames={s.durationInFrames} words={words} /> : null}
+              </BeatCtx.Provider>
               <SceneVoice scene={s} />
               <SceneSfx scene={s} />
             </Series.Sequence>
@@ -446,7 +451,9 @@ const StandardVideo: React.FC<{ job: JobData; scenes: SceneComponent[] }> = ({ j
           const words = s.words?.length ? s.words : estimateWords(s.narasi, s.durationInFrames);
           return (
             <Series.Sequence key={i} durationInFrames={s.durationInFrames}>
-              <SceneIn first={i === 0}>{Scene ? <Scene durationInFrames={s.durationInFrames} words={words} /> : null}</SceneIn>
+              <BeatCtx.Provider value={{ bpm: job.bpm ?? 0, start: startOf(job, i) }}>
+                <SceneIn first={i === 0}>{Scene ? <Scene durationInFrames={s.durationInFrames} words={words} /> : null}</SceneIn>
+              </BeatCtx.Provider>
               {i > 0 && job.sfx ? <Audio src={staticFile("sfx/whoosh.wav")} volume={0.35} /> : null}
               <SceneVoice scene={s} />
               <SceneSfx scene={s} />

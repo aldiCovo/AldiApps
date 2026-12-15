@@ -45,6 +45,7 @@ export const jobScene1 = (job: JobData): JobData => ({ ...job, scenes: job.scene
 export const hookDir = (jobDir: string) => path.join(jobDir, "hook");
 export const varianFile = (jobDir: string) => path.join(hookDir(jobDir), "varian.json");
 /** Catatan untuk revisi berikutnya: scene 1 diganti di luar percakapan Claude. */
+export const nilaiFile = (jobDir: string) => path.join(hookDir(jobDir), "nilai.json");
 export const hookTerpilihFile = (jobDir: string) => path.join(jobDir, "hook-terpilih.tsx");
 
 export function bacaVarian(jobDir: string): VarianHook[] {

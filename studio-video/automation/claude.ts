@@ -1458,6 +1458,47 @@ export async function cekVisual(
   return structured(QaSchema, QA_SYSTEM, input, "low", "cekvisual", onUsage, mode, 6000, frames.map((f) => ({ file: f.file, mime: "image/jpeg" as const })));
 }
 
+// ---------- Penilaian variasi hook (A/B) dari frame ----------
+
+export const NilaiHookSchema = z.object({
+  peringkat: z
+    .array(
+      z.object({
+        versi: z.string().describe('"asli", "v1", "v2", atau "v3"'),
+        skor: z.number().int().describe("1-10: seberapa kuat pembuka ini menghentikan scroll dan membuat penonton lanjut"),
+        alasan: z.string().describe("1 kalimat bahasa Indonesia: kekuatan atau kelemahan utamanya"),
+      }),
+    )
+    .describe("satu entri untuk setiap versi yang diberikan"),
+  terbaik: z.string().describe("versi yang paling direkomendasikan"),
+  ringkasan: z.string().describe("1-2 kalimat bahasa Indonesia: kenapa versi terbaik menang dibanding yang lain"),
+});
+export type NilaiHook = z.infer<typeof NilaiHookSchema>;
+
+const NILAI_HOOK_SYSTEM = `Kamu menilai beberapa versi PEMBUKA (scene 1) video pendek vertikal (Shorts/TikTok/Reels). Semua versi memakai narasi suara yang sama; yang berbeda hanya visualnya. Untuk tiap versi kamu melihat beberapa frame diam pada detik-detik awal.
+Nilai dari sudut pandang penonton yang sedang menggulir cepat:
+- Frame paling awal (±0,2 detik) sudah menarik dan terbaca? Layar kosong/gelap/teks belum muncul di awal = lemah.
+- Ada satu titik fokus yang jelas dan kontras tinggi, teks besar dan singkat, bukan tumpukan elemen kecil.
+- Visual menguatkan janji narasi (angka, pertanyaan, kontras) dan berubah/bergerak dalam 2 detik pertama.
+- Terlihat rapi: tidak ada teks terpotong, bertumpuk, atau bagian yang rusak (rusak = skor maksimal 3).
+Animasi yang sedang berjalan di tengah frame itu wajar, bukan kesalahan. Bandingkan antarversi secara jujur; versi asli boleh menang.`;
+
+export async function nilaiHook(
+  frames: { file: string; versi: string; detik: number }[],
+  info: { narasi: string; versi: { versi: string; nama: string; ide: string }[] },
+  onUsage?: OnUsage,
+  mode: AiMode = DEFAULT_MODE,
+): Promise<NilaiHook> {
+  const daftarVersi = info.versi.map((v) => `- ${v.versi}: ${v.nama}${v.ide ? ` (${v.ide})` : ""}`).join("\n");
+  const daftarGambar = frames.map((f, i) => `Gambar ${i + 1}: versi ${f.versi}, detik ${f.detik.toFixed(1)}`).join("\n");
+  const input = `Narasi scene 1 (sama untuk semua versi): "${info.narasi}"\n\nVERSI:\n${daftarVersi}\n\n${daftarGambar}`;
+  const r = await structured(NilaiHookSchema, NILAI_HOOK_SYSTEM, input, "low", "hook", onUsage, mode, 4000, frames.map((f) => ({ file: f.file, mime: "image/jpeg" as const })));
+  const ada = new Set(info.versi.map((v) => v.versi));
+  r.peringkat = r.peringkat.filter((p) => ada.has(p.versi)).map((p) => ({ ...p, skor: Math.max(1, Math.min(10, Math.round(p.skor))) }));
+  if (!ada.has(r.terbaik)) r.terbaik = [...r.peringkat].sort((a, b) => b.skor - a.skor)[0]?.versi ?? "";
+  return r;
+}
+
 /** Kirim temuan cek visual ke sesi penulis kode agar diperbaiki (durasi dan jumlah scene tetap). */
 export async function perbaikiVisual(session: CodeSession, temuan: string, onUsage?: OnUsage, log?: (m: string) => void): Promise<string> {
   const text = `A QA reviewer looked at still frames of the rendered video and found these visible defects:\n${temuan}\n\nFix the cause of each one (e.g. smaller font or shorter text, wrap inside its box, move it away from other elements, make sure the element is visible at that moment). Change nothing else. Keep the same number of scenes and the same durations.`;

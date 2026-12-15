@@ -459,6 +459,11 @@
 .result.landscape .hook-card video{aspect-ratio:16/9}
 .hook-card small{color:var(--muted);font-size:12px;line-height:1.35}
 .hook-card .btn{margin-top:auto}
+.hook-card.terbaik{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.hook-skor{align-self:flex-start;font-size:12px;font-weight:700;padding:2px 8px;border-radius:999px;background:var(--line);color:inherit}
+.hook-skor.top{background:var(--accent);color:#fff}
+.hook-card small.hook-alasan{font-style:italic}
+.hook-ringkas{grid-column:1/-1;font-size:13px;line-height:1.45;padding:8px 12px;border-radius:10px;background:var(--panel-solid);border:1px dashed var(--line)}
 .hook-on{margin-top:auto;font-size:13px;font-weight:600;color:var(--accent)}
 </style>
 </head>
@@ -1312,9 +1317,15 @@ function renderHook(j) {
   if (!jadi.length) { grid.innerHTML = ""; return; }
   const base = "/media/" + encodeURIComponent(j.id) + "/hook/", t = Date.now();
   const esc = s => String(s || "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const kartu = (src, judul, ket, tombol) => `<div class="hook-card"><video src="${src}?t=${t}" controls playsinline preload="metadata"></video><b>${judul}</b><small>${ket}</small>${tombol}</div>`;
-  grid.innerHTML = (h.asli ? kartu(base + "asli.mp4", "Asli", "Pembuka sekarang", "") : "") +
-    jadi.map(v => kartu(base + "v" + v.n + ".mp4", esc(v.nama), esc(v.ide), v.dipakai ? `<span class="hook-on">✓ Dipakai</span>` : `<button class="btn ghost" data-hook="${v.n}">Pakai ini</button>`)).join("");
+  const nilai = h.nilai, skorOf = ver => nilai?.peringkat?.find(p => p.versi === ver);
+  const lencana = ver => {
+    const p = skorOf(ver); if (!p) return "";
+    const top = nilai.terbaik === ver;
+    return `<span class="hook-skor ${top ? "top" : ""}" title="${esc(p.alasan)}">${top ? "⭐ Pilihan AI · " : ""}${p.skor}/10</span><small class="hook-alasan">${esc(p.alasan)}</small>`;
+  };
+  const kartu = (src, judul, ket, tombol, ver) => `<div class="hook-card ${nilai?.terbaik === ver ? "terbaik" : ""}"><video src="${src}?t=${t}" controls playsinline preload="metadata"></video>${lencana(ver)}<b>${judul}</b><small>${ket}</small>${tombol}</div>`;
+  grid.innerHTML = (nilai?.ringkasan ? `<div class="hook-ringkas">🤖 ${esc(nilai.ringkasan)}</div>` : "") + (h.asli ? kartu(base + "asli.mp4", "Asli", "Pembuka sekarang", "", "asli") : "") +
+    jadi.map(v => kartu(base + "v" + v.n + ".mp4", esc(v.nama), esc(v.ide), v.dipakai ? `<span class="hook-on">✓ Dipakai</span>` : `<button class="btn ghost" data-hook="${v.n}">Pakai ini</button>`, "v" + v.n)).join("");
   grid.querySelectorAll("[data-hook]").forEach(b => b.onclick = (e) => busyBtn(e.currentTarget, "Memulai…", async () => {
     clearBanner(); resetProgress(); await api("/api/hook/pakai", { jobId: currentJob.id, n: Number(b.dataset.hook) });
     $("#s4").classList.remove("locked"); $("#s4").scrollIntoView({ behavior: "smooth" });

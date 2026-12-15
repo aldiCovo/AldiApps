@@ -3,11 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 import type { JobData, SceneWord } from "../src/auto/types";
 import { needsGl, render, typecheck, writeGenerated, type RenderProgress } from "./build";
-import { blenderSystem, buatVariasiHook, cekVisual, codeSystem, codeTimeoutMs, fixSceneCode, perbaikiVisual, reviseSceneCode, sessionMode, writeSceneCode, type CodeSession, type Plan } from "./claude";
+import { blenderSystem, buatVariasiHook, cekVisual, nilaiHook, codeSystem, codeTimeoutMs, fixSceneCode, perbaikiVisual, reviseSceneCode, sessionMode, writeSceneCode, type CodeSession, type Plan } from "./claude";
 import { DEFAULT_CONFIG, engineOf, musikUntuk, normalizeConfig, SFX_IDS, size, SUARA, type VideoConfig } from "./config";
 import { env, ROOT } from "./env";
 import { ambilFrame, titikCek } from "./qa";
-import { bacaVarian, fileVarian, hookDir, hookTerpilihFile, jobScene1, varianFile, type VarianHook } from "./hook";
+import { bacaVarian, fileVarian, hookDir, hookTerpilihFile, jobScene1, nilaiFile, varianFile, type VarianHook } from "./hook";
 import { remoteRenderEnabled, renderRemote } from "./queue";
 import { ensureSfx } from "./sfx";
 import { bpmOf, ensureMusik } from "./musik";
@@ -16,7 +16,7 @@ import { facebookReady, instagramReady, uploadFacebook, uploadInstagram } from "
 import { tiktokReady, uploadTikTok } from "./upload/tiktok";
 import type { UploadInput } from "./upload/types";
 import { uploadYouTube, youtubeReady } from "./upload/youtube";
-import type { AiMode } from "./claude";
+import type { AiMode, NilaiHook } from "./claude";
 import { DATA_DIR } from "./users";
 import { monthOf, PRE_LANGKAH, readLedger, readUsage, recorder, renderEntry, summarize, type OnUsage, type UsageEntry, type UsageTotal } from "./usage";
 
@@ -504,8 +504,37 @@ export async function buatHookAB(id: string, r: Reporter): Promise<void> {
   writeGenerated(job, asli); // kembalikan kode video penuh untuk render berikutnya
   const jadi = varian.filter((v) => v.ok).length;
   if (!jadi) throw new Error("Semua variasi gagal dirender. Coba buat ulang.");
+  await nilaiVarian(dir, sc, job.fps, varian, r, track, sessionMode(session));
   r.stage?.("selesai");
   r.log(`${jadi} variasi hook siap. Bandingkan di bawah video, lalu pilih "Pakai ini".`);
+}
+
+/** AI menilai pembuka tiap versi dari frame awal (0,2 / 1 / 2 detik). Gagal = dilewati, variasi tetap bisa dipilih. */
+async function nilaiVarian(dir: string, sc: JobData["scenes"][number], fps: number, varian: VarianHook[], r: Reporter, onUsage: OnUsage, mode: AiMode) {
+  if (process.env.STUDIO_QA === "0") return;
+  const maks = Math.max(0.2, sc.durationInFrames / fps - 0.1);
+  const detik = [...new Set([0.2, 1, 2].map((d) => Math.min(d, maks)))];
+  const versi = [
+    ...(fs.existsSync(path.join(dir, "asli.mp4")) ? [{ versi: "asli", nama: "Pembuka asli", ide: "", file: "asli.mp4" }] : []),
+    ...varian.flatMap((v, i) => (v.ok ? [{ versi: `v${i + 1}`, nama: v.nama, ide: v.ide, file: `v${i + 1}.mp4` }] : [])),
+  ];
+  if (versi.length < 2) return;
+  r.log("AI menilai pembuka tiap versi...");
+  try {
+    const frames: { file: string; versi: string; detik: number }[] = [];
+    for (const v of versi) {
+      const titik = detik.map((d, k) => ({ scene: 1, detik: d, file: path.join(dir, "nilai", `${v.versi}-${k + 1}.jpg`) }));
+      if (!(await ambilFrame(path.join(dir, v.file), titik))) throw new Error(`frame ${v.versi} gagal diambil`);
+      frames.push(...titik.map((t) => ({ file: t.file, versi: v.versi, detik: t.detik })));
+    }
+    const hasil = await nilaiHook(frames, { narasi: sc.narasi, versi }, onUsage, mode);
+    fs.writeFileSync(path.join(dir, "nilai.json"), JSON.stringify(hasil, null, 2));
+    r.log(`Pilihan AI: ${hasil.terbaik}. ${hasil.ringkasan}`);
+  } catch (e) {
+    r.log(`Penilaian AI dilewati: ${(e as Error).message.slice(0, 200)}`);
+  } finally {
+    fs.rmSync(path.join(dir, "nilai"), { recursive: true, force: true });
+  }
 }
 
 /** Pakai variasi ke-n (1-3) sebagai scene 1 lalu render ulang video penuh. Video lama dipertahankan bila gagal. */
@@ -784,6 +813,7 @@ export function loadJob(id: string) {
     hook: {
       asli: fs.existsSync(path.join(hookDir(dir), "asli.mp4")),
       varian: bacaVarian(dir).map(({ nama, ide, ok, dipakai }, i) => ({ n: i + 1, nama, ide, ok: !!ok, dipakai: !!dipakai })),
+      nilai: readJson<NilaiHook | null>(nilaiFile(dir), null),
     },
   };
 }

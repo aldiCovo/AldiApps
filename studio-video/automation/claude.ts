@@ -8,7 +8,7 @@ import path from "node:path";
 import { z } from "zod";
 import type { SceneWord } from "../src/auto/types";
 import { mergePython, missingScenes, withScenesList } from "./pymerge";
-import { BAHASA_LABEL, DEFAULT_CONFIG, EFEK, engineOf, FONTS, FORMAT, formatOf, GAYA_LABEL, maskotOf, maxWords, SFX, SFX_IDS, sceneRange, size, SUARA, type VideoConfig } from "./config";
+import { BAHASA_LABEL, DEFAULT_CONFIG, EFEK, engineOf, FONTS, MUSIK, MUSIK_IDS, FORMAT, formatOf, GAYA_LABEL, maskotOf, maxWords, SFX, SFX_IDS, sceneRange, size, SUARA, type VideoConfig } from "./config";
 import { env, ROOT } from "./env";
 import { PIXELFX_KATALOG } from "./pixelfx-katalog";
 import { priceUsd, type Langkah, type OnUsage, type UsageEntry } from "./usage";
@@ -236,6 +236,7 @@ export const PlanSchema = z.object({
   tags: z.array(z.string()).describe("5-10 tag YouTube"),
   kicker: z.string().describe('Gaya diorama: label kecil di atas judul, 1-3 kata huruf kapital (mis. "PROSES TERBENTUKNYA"). Gaya lain: ""'),
   judulPendek: z.string().describe('Gaya diorama: judul pendek 1-4 kata untuk pojok kiri atas (mis. "Air Pegunungan"). Gaya lain: ""'),
+  musikLatar: z.enum(MUSIK_IDS).describe("Suasana musik latar untuk seluruh video (lihat AUDIO di instruksi)"),
   scenes: z
     .array(
       z.object({
@@ -295,6 +296,9 @@ NASKAH
 - Ikuti struktur, fakta, batas kata, dan penutup yang diminta master prompt dengan tepat.
 ${ORISINAL}
 
+AUDIO
+- musikLatar (satu untuk seluruh video): ${MUSIK.map((m) => `${m.id} = ${m.ket}`).join("; ")}. Pilih yang paling cocok dengan suasana topik.
+
 AUDIO (diisi per scene)
 - musik: biasanya "normal". "kuat" untuk aksi besar/klimaks, "pelan" untuk momen tenang/kagum, "hening" untuk menahan napas tepat sebelum momen puncak (musik berhenti, lalu kembali di scene berikutnya). Perubahan volume dibuat halus otomatis.
 - jeda: biasanya 0. Beri 0,5-2 detik hanya pada momen yang harus dirasakan tanpa kata. Total semua jeda maksimal 15% durasi.
@@ -333,6 +337,15 @@ function planSystemFull(cfg: VideoConfig): string {
       ? `\n\nSHOT SINEMATIK (gaya Blender)\n- Tiap scene = SATU shot sinematik sekitar 2-5 detik (narasi 1-12 kata; untuk momen tanpa kata pakai jeda). Video harus terasa seperti film dokumenter animasi pendek, bukan slide presentasi.\n- Tulis visual tiap scene dengan 4 label berurutan:\n  KOMPOSISI: objek utama, lingkungan, posisi, warna, cahaya.\n  ANIMASI: apa yang bergerak dan urutannya (getaran, api, pemisahan, debu, putaran), dengan kata pemicu.\n  KAMERA: jenis shot (wide, low-angle, close-up, tracking, orbit, dolly-in, crane), dari mana ke mana, cepat/lambat.\n  TRANSISI: cara shot ini menyambung ke shot berikutnya (gerak/objek yang sama, api menjadi cahaya, kamera mengikuti lintasan, debu sebagai penghubung).\n- Suasana mengikuti master prompt (mis. luar angkasa gelap yang sinematik). Bahan tambahan yang tersedia: latar luar angkasa berbintang, planet detail (Bumi dengan awan & atmosfer, Bulan berkawah, Mars), permukaan berkawah, api mesin yang berkedip, kepulan debu/asap, objek berbevel dengan panel & lampu.\n- Objek buatan (roket, kendaraan, bangunan, alat) dideskripsikan dengan ciri khasnya (bentuk, bagian, warna) agar mudah dikenali.\n- angka: angka kunci (maks 1 per scene, kata = kata pemicu) tampil besar di tengah atas layar dengan animasi hitung. Isi untuk setiap fakta angka penting.`
       : "";
   const mk = maskotOf(cfg.maskot);
+  const musikPilihan = MUSIK.find((m) => m.id === cfg.musik);
+  const musikInfo =
+    cfg.musik === "none"
+      ? '\n\nMUSIK: kreator memilih tanpa musik latar. Isi musikLatar dengan "tenang" (diabaikan); field musik per scene tetap "normal".'
+      : musikPilihan
+        ? `\n\nMUSIK: kreator memilih musik latar "${musikPilihan.id}" (${musikPilihan.ket}). Isi musikLatar = "${musikPilihan.id}".`
+        : cfg.gaya === "pixel"
+          ? '\n\nMUSIK: untuk gaya Pixel Retro, utamakan musikLatar "chiptune".'
+          : "";
   const pemandu =
     cfg.gaya === "3d" || cfg.gaya === "diorama"
       ? mk
@@ -343,7 +356,7 @@ function planSystemFull(cfg: VideoConfig): string {
     planSystem(cfg) + "\n" + (cfg.gaya === "3d" || cfg.gaya === "diorama" ? PLAN_RULES.split("\n\nVISUAL")[0] : PLAN_RULES) + kartun + pixel + tiga + diorama.replace(
       "\n- Robo (maskot robot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.",
       mk ? `\n- ${mk.nama} (maskot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.` : "",
-    ).replace(", dan aksi Robo.", mk ? `, dan aksi ${mk.nama}.` : ".") + sinematik + pemandu + bahasaRule(cfg);
+    ).replace(", dan aksi Robo.", mk ? `, dan aksi ${mk.nama}.` : ".") + sinematik + pemandu + musikInfo + bahasaRule(cfg);
   return PLAN_SYSTEM;
 }
 
@@ -545,7 +558,7 @@ ${NULL_TETAP}`;
  * diubah hanya berisi field yang diubah (field lain null = disalin dari scene asli). Judul/deskripsi/dst. null = tetap.
  * Claude tetap bisa mengubah, menghapus, menambah, atau mengurutkan ulang scene mana pun.
  */
-const MetaPlanSchema = PlanSchema.pick({ judul: true, deskripsi: true, caption: true, tags: true, kicker: true, judulPendek: true });
+const MetaPlanSchema = PlanSchema.pick({ judul: true, deskripsi: true, caption: true, tags: true, kicker: true, judulPendek: true, musikLatar: true });
 const OptimizedPlanSchema = z.object({
   ...sebagian(MetaPlanSchema).shape,
   scenes: z
@@ -581,7 +594,7 @@ export async function optimizePlan(plan: Plan, prompt: string, cfg: VideoConfig,
   const tugas = `TUGAS SEKARANG: kamu tidak membuat storyboard dari nol. Periksa storyboard yang sudah ada (mungkin sudah diedit pengguna) terhadap master prompt dan semua aturan di atas, lalu kembalikan versi yang sudah diperbaiki.
 Periksa: hook 2 detik pertama; kesesuaian dengan master prompt (fakta, struktur, penutup); total kata narasi <= batas; jumlah scene dalam rentang; kesinambungan KAMERA/TRANSISI antar scene; angka kunci terpasang di scene yang tepat; sfx tidak berlebihan dan kata pemicunya ada di narasi; musik/jeda membangun emosi (hening sebelum klimaks bila cocok); judul, deskripsi, caption, tags.
 Pertahankan keputusan pengguna yang sudah baik; ubah hanya yang perlu. Jangan menambah fakta baru yang tidak diminta.
-Tulis HANYA yang berubah: scene yang tidak perlu diubah tulis {dari: nomornya, ubah: false, isi: null}; scene yang diubah isi hanya field yang diubah (field lain null). Judul, deskripsi, caption, tags, kicker, judulPendek: null bila tidak diubah.`;
+Tulis HANYA yang berubah: scene yang tidak perlu diubah tulis {dari: nomornya, ubah: false, isi: null}; scene yang diubah isi hanya field yang diubah (field lain null). Judul, deskripsi, caption, tags, kicker, judulPendek, musikLatar: null bila tidak diubah.`;
   const input = `MASTER PROMPT:\n${prompt || "(tidak ada)"}\n\nSTORYBOARD SAAT INI (JSON, scene bernomor mulai 1):\n${JSON.stringify({ ...plan, scenes: plan.scenes.map((s, i) => ({ no: i + 1, ...s })) })}`;
   const r = await structured(OptimizedPlanSchema, { tetap: planSystemFull(cfg), tugas }, input, "medium", "storyboard", onUsage, mode, 24000);
   return { plan: gabungPlan(plan, r), perubahan: r.perubahan };

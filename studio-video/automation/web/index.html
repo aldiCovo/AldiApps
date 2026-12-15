@@ -275,6 +275,16 @@
   .efek-card:hover { border-color: var(--ink); }
   .efek-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 12px 26px -14px rgba(123,77,255,0.7); }
   .efek-card.on::after { content: "✓"; position: absolute; top: 14px; right: 14px; width: 26px; height: 26px; border-radius: 13px; background: var(--accent); color: #fff; font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center; }
+  .musik-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; margin-top: 8px; }
+  .musik-card { position: relative; border: 1px solid rgba(28,20,70,0.13); background: rgba(255,255,255,0.9); border-radius: 14px; padding: 10px 10px 10px 52px; min-height: 64px; cursor: pointer; text-align: left; font: inherit; color: var(--ink); transition: all .25s var(--ease); }
+  .musik-card:hover { border-color: var(--ink); }
+  .musik-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .musik-card b { display: block; font-size: 14px; }
+  .musik-card span { display: block; font-size: 11.5px; line-height: 1.3; color: var(--muted); margin-top: 2px; }
+  .musik-card .ikon, .musik-card .putar { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; border-radius: 17px; display: flex; align-items: center; justify-content: center; font-size: 16px; background: rgba(123,77,255,0.1); border: 0; }
+  .musik-card .putar { cursor: pointer; color: var(--accent); font-size: 13px; }
+  .musik-card .putar:hover { background: var(--accent); color: #fff; }
+  .musik-card.main .putar { background: var(--accent); color: #fff; }
   .seg button { flex: 1; border: 1px solid rgba(28,20,70,0.13); background: rgba(255,255,255,0.9); border-radius: 12px; padding: 10px; cursor: pointer; font-weight: 500; transition: all .25s var(--ease); }
   .seg button:hover { border-color: var(--ink); }
   .seg button.on { border-color: var(--ink); background: var(--ink); color: #fff; box-shadow: 0 10px 22px -12px rgba(28,20,70,0.6); }
@@ -540,6 +550,11 @@
           <div class="efek-grid hidden" id="efekGrid"></div>
           <small style="display:block;margin-top:8px;color:var(--muted)">Contoh di atas memakai teks percobaan. Di video Anda, isi dan warnanya mengikuti cerita.</small>
         </div>
+        <div class="wide" id="musikBox" style="grid-column: 1 / -1">
+          <label>Musik latar</label>
+          <div class="musik-grid" id="musikGrid"></div>
+          <small id="musikKet" style="display:block;margin-top:6px;color:var(--muted)">Semua musik dibuat oleh Studio sendiri: bebas lisensi dan aman dari klaim hak cipta YouTube. Volume otomatis mengecil saat narasi.</small>
+        </div>
         <div><label for="audiens">Target penonton</label><input type="text" id="audiens" /></div>
         <div class="wide" style="grid-column: span 2"><label for="gayaNarasi">Gaya narasi</label><input type="text" id="gayaNarasi" /></div>
         <div class="wide"><label for="catatan">Catatan tambahan <span class="opt">(opsional)</span></label><input type="text" id="catatan" placeholder="Contoh: sebutkan 3 fakta, akhiri dengan pertanyaan ke penonton" /></div>
@@ -574,6 +589,7 @@
       <div class="two">
         <div><label for="pJudul">Judul</label><input type="text" id="pJudul" /></div>
         <div><label for="pTags">Tag <span class="opt">(pisahkan koma)</span></label><input type="text" id="pTags" /></div>
+        <div id="pMusikBox"><label for="pMusik">Musik latar <span class="opt">(pilihan AI)</span></label><select id="pMusik"></select></div>
       </div>
       <div class="two" style="margin-top:12px">
         <div><label for="pCaption">Caption TikTok/IG/FB</label><textarea id="pCaption" rows="3"></textarea></div>
@@ -832,7 +848,7 @@ function getConfig() {
     gaya: $("#gaya").value, bahasa: $("#bahasa").value || "id", audiens: $("#audiens").value, gayaNarasi: $("#gayaNarasi").value, suara: $("#suara").value, catatan: $("#catatan").value,
     format: $("#format").value, sudutPandang: $("#sudutPandang").value,
     maskot: cfgMaskotPakai ? cfgMaskot : "none", font: $("#font").value || "poppins",
-    efek: cfgEfekPakai ? cfgEfek : [] };
+    efek: cfgEfekPakai ? cfgEfek : [], musik: cfgMusik };
 }
 function setConfig(c) {
   if (!c) return;
@@ -844,6 +860,7 @@ function setConfig(c) {
   if (c.rasio) setRasio(c.rasio);
   if (c.font) $("#font").value = c.font;
   if (c.maskot) { cfgMaskotPakai = c.maskot !== "none"; if (c.maskot !== "none") cfgMaskot = c.maskot; renderMaskot(); }
+  if (c.musik !== undefined) { cfgMusik = c.musik || ""; renderMusik(); }
   if (c.efek !== undefined) { cfgEfek = Array.isArray(c.efek) ? c.efek : []; cfgEfekPakai = cfgEfek.length > 0; renderEfek(); }
   sync3d();
 }
@@ -881,6 +898,32 @@ function renderEfek() {
   grid.querySelectorAll(".efek-card").forEach(b => b.classList.toggle("on", cfgEfek.includes(b.dataset.id)));
 }
 document.querySelectorAll("#efekPakai button").forEach(b => b.onclick = () => { cfgEfekPakai = b.dataset.v === "1"; renderEfek(); saveDraft(); });
+/* ---------- musik latar ---------- */
+let cfgMusik = "", musikList = [], musikAudio = null, musikMain = "";
+function renderMusik() {
+  const grid = $("#musikGrid");
+  $("#pMusikBox")?.classList.toggle("hidden", !!cfgMusik);
+  const opsi = [{ id: "", nama: "Pilihan AI", ket: "AI memilih sesuai suasana cerita", ikon: "✨" }, ...musikList, { id: "none", nama: "Tanpa musik", ket: "Hanya narasi & efek suara", ikon: "🔇" }];
+  grid.innerHTML = opsi.map(m => `<div role="button" tabindex="0" class="musik-card${m.id === cfgMusik ? " on" : ""}${m.id && m.id === musikMain ? " main" : ""}" data-id="${m.id}">
+    ${m.ikon ? `<i class="ikon">${m.ikon}</i>` : `<button type="button" class="putar" data-putar="${m.id}" title="Dengarkan contoh" aria-label="Dengarkan ${m.nama}">${m.id === musikMain ? "■" : "▶"}</button>`}
+    <b>${m.nama}</b><span>${m.ket}</span></div>`).join("");
+  grid.querySelectorAll(".musik-card").forEach(c => {
+    const pilih = () => { cfgMusik = c.dataset.id; renderMusik(); saveDraft(); };
+    c.onclick = pilih;
+    c.onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pilih(); } };
+  });
+  grid.querySelectorAll("[data-putar]").forEach(b => b.onclick = (e) => { e.stopPropagation(); putarMusik(b.dataset.putar); });
+}
+function putarMusik(id) {
+  if (musikAudio) { musikAudio.pause(); musikAudio = null; }
+  if (musikMain === id) { musikMain = ""; renderMusik(); return; }
+  musikMain = id;
+  musikAudio = new Audio(`/musik/${id}.wav`);
+  musikAudio.volume = 0.6;
+  musikAudio.onended = () => { musikMain = ""; musikAudio = null; renderMusik(); };
+  musikAudio.play().catch(() => { musikMain = ""; musikAudio = null; renderMusik(); });
+  renderMusik();
+}
 function setRasio(v) { cfgRasio = v; document.querySelectorAll("#rasio button").forEach(b => b.classList.toggle("on", b.dataset.v === v)); }
 document.querySelectorAll("#rasio button").forEach(b => b.onclick = () => { setRasio(b.dataset.v); saveDraft(); });
 
@@ -1017,15 +1060,20 @@ function fillPlan(p) {
   plan = JSON.parse(JSON.stringify(p));
   $("#pJudul").value = plan.judul || ""; $("#pCaption").value = plan.caption || ""; $("#pDesk").value = plan.deskripsi || "";
   $("#pTags").value = (plan.tags || []).join(", ");
+  $("#pMusik").innerHTML = musikList.map(m => `<option value="${m.id}">${m.nama}: ${m.ket}</option>`).join("");
+  $("#pMusik").value = plan.musikLatar || "tenang";
+  // Pilihan kreator di langkah 1 menang atas pilihan AI di storyboard.
+  $("#pMusikBox").classList.toggle("hidden", !!cfgMusik);
   renderScenes();
 }
 function readPlan() {
   return { judul: $("#pJudul").value.trim(), caption: $("#pCaption").value.trim(), deskripsi: $("#pDesk").value.trim(),
     tags: $("#pTags").value.split(",").map(s => s.trim()).filter(Boolean),
-    kicker: plan.kicker || "", judulPendek: plan.judulPendek || "",
+    kicker: plan.kicker || "", judulPendek: plan.judulPendek || "", musikLatar: $("#pMusik").value || plan.musikLatar || "tenang",
     scenes: plan.scenes.map(s => ({ narasi: s.narasi.trim(), visual: s.visual.trim(), tahap: (s.tahap || "").trim(), ket: (s.ket || "").trim(), bernomor: !!s.bernomor,
       musik: s.musik || "normal", jeda: Number(s.jeda) || 0, sfx: s.sfx || [], angka: s.angka || [] })).filter(s => s.narasi) };
 }
+$("#pMusik").onchange = () => { if (plan) { plan.musikLatar = $("#pMusik").value; saveDraft(); } };
 for (const id of ["pJudul","pCaption","pDesk","pTags"]) $("#"+id).oninput = () => { if (plan) { Object.assign(plan, readPlan(), { scenes: plan.scenes }); saveDraft(); } };
 $("#addScene").onclick = () => { plan.scenes.push({ narasi: "", visual: "", tahap: "", ket: "", bernomor: false, musik: "normal", jeda: 0, sfx: [], angka: [] }); renderScenes(); };
 
@@ -1708,6 +1756,7 @@ $("#newBtn").onclick = () => {
     $("#revSuara").innerHTML = `<option value="">Tetap suara sekarang</option>` + status.suara.map(s => `<option value="${s.id}">Ganti ke ${s.label}</option>`).join("");
     maskotList = status.maskot || [];
     efekList = status.efek || []; renderEfek();
+    musikList = status.musik || []; renderMusik();
     sfxList = status.sfx || [];
     $("#font").innerHTML = (status.fonts || []).map(f => `<option value="${f.id}">${f.label}</option>`).join("");
     $("#format").innerHTML = `<option value="">✨ Pilihan AI sesuai topik</option>` + (status.format || []).map(f => `<option value="${f.id}" title="${f.ket}">${f.label}</option>`).join("");

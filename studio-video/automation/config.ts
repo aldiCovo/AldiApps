@@ -23,6 +23,8 @@ export type VideoConfig = {
   sudutPandang?: string;
   /** Gaya 2D: efek sinematik pilihan kreator (id dari EFEK). Kosong = AI memilih sendiri sesuai cerita. */
   efek?: string[];
+  /** Musik latar: id dari MUSIK, "none" = tanpa musik, kosong = dipilih AI sesuai suasana storyboard. */
+  musik?: string;
 };
 
 export const DEFAULT_CONFIG: VideoConfig = {
@@ -52,6 +54,22 @@ export const EFEK: { id: string; nama: string; ket: string; kit: string }[] = [
   { id: "kata-terbang", nama: "Kata terbang", ket: "Kata kunci terbang melewati kamera, untuk hook", kit: "FlyingWords" },
   { id: "daftar-tumpuk", nama: "Daftar menumpuk", ket: "3-5 poin atau tips muncul bertumpuk", kit: "StackList" },
 ];
+
+/** Musik latar sintetis (automation/musik.ts -> public/music/<id>.wav), bebas lisensi & klaim Content ID. */
+export const MUSIK = [
+  { id: "ceria", nama: "Ceria", ket: "Pop ringan 112 BPM: fakta seru, tips, kabar baik" },
+  { id: "tenang", nama: "Tenang", ket: "Lo-fi santai 76 BPM: penjelasan sains, proses, cara kerja" },
+  { id: "epik", nama: "Epik", ket: "Sinematik 88 BPM: sejarah, bencana, penemuan besar" },
+  { id: "misteri", nama: "Misteri", ket: "Gelap 70 BPM: misteri, teka-teki, kenapa bisa begitu" },
+  { id: "chiptune", nama: "Chiptune", ket: "Game 8-bit 140 BPM: gaya Pixel Retro, topik game & teknologi" },
+] as const;
+export const MUSIK_IDS = ["ceria", "tenang", "epik", "misteri", "chiptune"] as const;
+/** Lagu untuk job: pilihan kreator, lalu pilihan AI di storyboard, lalu bawaan gaya. null = tanpa musik. */
+export const musikUntuk = (cfg: { musik?: string; gaya: Gaya }, ai?: string): string | null => {
+  if (cfg.musik === "none") return null;
+  const ok = (x?: string) => (x && MUSIK.some((m) => m.id === x) ? x : undefined);
+  return ok(cfg.musik) ?? ok(ai) ?? (cfg.gaya === "pixel" ? "chiptune" : "tenang");
+};
 
 /** Huruf teks layar (public/fonts, semua lisensi OFL). */
 export const FONTS: { id: string; label: string }[] = [
@@ -178,6 +196,7 @@ export function normalizeConfig(c: Partial<VideoConfig>): VideoConfig {
     catatan: d.catatan?.trim() || undefined,
     format: formatOf(d.format) ? d.format : undefined,
     sudutPandang: String(d.sudutPandang ?? "").trim().slice(0, 1000) || undefined,
+    musik: d.musik === "none" || MUSIK.some((m) => m.id === d.musik) ? String(d.musik) : undefined,
     efek: Array.isArray(d.efek) && d.efek.some((x) => EFEK.some((e) => e.id === x)) ? EFEK.filter((e) => d.efek!.includes(e.id)).map((e) => e.id) : undefined,
   };
 }

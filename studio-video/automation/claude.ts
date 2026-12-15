@@ -717,6 +717,46 @@ export async function arahanThumbnail(
   return { ...r, subjek: k(r.subjek), teksDiFrame: r.teksDiFrame.slice(0, 4).map(k), teks: r.teks.toUpperCase().slice(0, 40) };
 }
 
+const kotakAman = (b: { x: number; y: number; w: number; h: number }) => {
+  const x = Math.min(0.98, Math.max(0, b.x)), y = Math.min(0.98, Math.max(0, b.y));
+  return { x, y, w: Math.min(1 - x, Math.max(0.02, b.w)), h: Math.min(1 - y, Math.max(0.02, b.h)) };
+};
+
+export const KandidatThumbSchema = z.object({
+  pilihan: z
+    .array(
+      ArahanThumbSchema.extend({
+        gambar: z.number().int().describe("nomor gambar sumber (1 = gambar pertama)"),
+        skor: z.number().int().describe("perkiraan daya klik (CTR) thumbnail jadi ini 1-10, dibandingkan pilihan lain; jujur"),
+      }),
+    )
+    .describe("TEPAT 3 thumbnail dari 3 gambar BERBEDA, urut dari skor tertinggi; variasikan teks/template agar benar-benar berbeda"),
+  ringkasan: z.string().describe("1 kalimat bahasa Indonesia: kenapa pilihan pertama paling kuat"),
+});
+export type KandidatThumb = z.infer<typeof KandidatThumbSchema>;
+
+const KANDIDAT_SYSTEM = `${ARAHAN_SYSTEM}
+Sekarang kamu melihat BEBERAPA frame dari video yang sama. Pilih 3 frame terbaik sebagai bahan thumbnail (subjek jelas & menarik, bisa di-zoom, tidak kosong/gelap/penuh teks) dan tentukan tata letak lengkap untuk masing-masing. Untuk video panjang 16:9, utamakan frame dengan satu subjek besar yang langsung terbaca di layar kecil (kotak 168x94 px di beranda YouTube), wajah/maskot/objek dengan emosi, dan kontras. Beri skor perkiraan klik 1-10 secara jujur.`;
+
+/** 3 calon thumbnail dari beberapa frame video (frame + arahan tata letak + skor prediksi klik). */
+export async function kandidatThumbnail(
+  frames: { file: string; detik: number }[],
+  o: { judul: string; bahasa: string; pilihan: string[]; rasio: string },
+  onUsage?: OnUsage,
+  mode: AiMode = DEFAULT_MODE,
+): Promise<KandidatThumb> {
+  const input = `JUDUL VIDEO: ${o.judul}\nFORMAT: ${o.rasio === "16:9" ? "video YouTube 16:9" : "Shorts 9:16"}\nBAHASA VIDEO: ${o.bahasa === "en" ? "Inggris" : "Indonesia"}\nPILIHAN TEKS: ${o.pilihan.length ? o.pilihan.join(" | ") : "(belum ada)"}\n${frames.map((f, i) => `Gambar ${i + 1}: detik ${f.detik.toFixed(1)}`).join("\n")}`;
+  const r = await structured(KandidatThumbSchema, KANDIDAT_SYSTEM, input, "medium", "thumbnail", onUsage, mode, 8000, frames.map((f) => ({ file: f.file, mime: "image/jpeg" as const })));
+  const dipakai = new Set<number>();
+  r.pilihan = r.pilihan
+    .filter((p) => p.gambar >= 1 && p.gambar <= frames.length && !dipakai.has(p.gambar) && dipakai.add(p.gambar))
+    .slice(0, 3)
+    .map((p) => ({ ...p, skor: Math.max(1, Math.min(10, Math.round(p.skor))), subjek: kotakAman(p.subjek), teksDiFrame: p.teksDiFrame.slice(0, 4).map(kotakAman), teks: p.teks.toUpperCase().slice(0, 40) }))
+    .sort((a, b) => b.skor - a.skor);
+  if (!r.pilihan.length) throw new Error("Claude tidak memilih frame.");
+  return r;
+}
+
 // ---------- 1c. Cek ramah iklan (pedoman pengiklan YouTube) ----------
 
 export const IklanSchema = z.object({

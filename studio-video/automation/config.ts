@@ -53,6 +53,16 @@ export const EFEK: { id: string; nama: string; ket: string; kit: string }[] = [
   { id: "sebelum-sesudah", nama: "Sebelum / sesudah", ket: "Garis pemisah menyapu dari dulu ke sekarang", kit: "BeforeAfter" },
   { id: "kata-terbang", nama: "Kata terbang", ket: "Kata kunci terbang melewati kamera, untuk hook", kit: "FlyingWords" },
   { id: "daftar-tumpuk", nama: "Daftar menumpuk", ket: "3-5 poin atau tips muncul bertumpuk", kit: "StackList" },
+  { id: "mesin-ketik", nama: "Mesin ketik", ket: "Kata salah diketik, dihapus, diganti kata yang benar", kit: "Typewriter" },
+  { id: "kata-menyala", nama: "Kata menyala", ket: "Kata kosong dibidik lalu tiba-tiba menyala penuh", kit: "OutlineFill" },
+  { id: "status-glitch", nama: "Status glitch", ket: "Tahapan proses berganti dengan efek glitch", kit: "GlitchCycle" },
+  { id: "grafik-hidup", nama: "Grafik hidup", ket: "Garis data tergambar, bisa melonjak tembus grafik", kit: "LiveChart" },
+  { id: "peta-hubungan", nama: "Peta hubungan", ket: "Semua hal tersambung ke satu inti", kit: "HubMap" },
+  { id: "pemindai", nama: "Pemindai", ket: "Bingkai siku + garis pindai, kesan sedang dianalisis", kit: "ScanFocus" },
+  { id: "lampu-sorot", nama: "Lampu sorot", ket: "Cahaya menyorot dalam gelap, pembuka dramatis", kit: "Spotlight" },
+  { id: "transisi-lingkaran", nama: "Transisi lingkaran", ket: "Adegan baru muncul dari lingkaran yang membesar", kit: "IrisWipe" },
+  { id: "layar-terbagi", nama: "Layar terbagi", ket: "2-4 panel berjalan bersamaan", kit: "SplitScreen" },
+  { id: "busur-angka", nama: "Busur angka", ket: "Angka berputar seperti piringan lalu berhenti", kit: "CountdownArc" },
 ];
 
 /** Musik latar sintetis (automation/musik.ts -> public/music/<id>.wav), bebas lisensi & klaim Content ID. */

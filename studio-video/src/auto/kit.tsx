@@ -1303,3 +1303,550 @@ export const StackList: React.FC<{ items: { text: string; icon?: IconName }[]; d
     </div>
   );
 };
+
+/* ============================== Resep shot sinematik (lanjutan) ==============================
+ * Diadaptasi (ditulis ulang) dari kartu shot video-shotcraft (Apache-2.0): typewriter-moves, outline-word-fill,
+ * glitch-cycle, chart-live-moves, integration-hub-map, scan-bracket-sweep, spotlight-sweep-moves, circle-match-iris,
+ * quad-split-parallel-scenes, countdown-arc-scatter. Semua waktu dalam frame relatif terhadap shot/Sequence.
+ */
+
+const rnd01 = (n: number) => {
+  const x = Math.sin(n * 12.9898 + 78.233) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+/**
+ * Mesin ketik dengan kursor. wrong = kata "salah" yang diketik dulu, ragu, dihapus, lalu `text` diketik lebih cepat
+ * (drama "ralat": "cuma tayangan slide" -> "kru film pribadimu"). Huruf lebar tetap (mono) agar baris tidak bergeser.
+ */
+export const Typewriter: React.FC<{ text: string; wrong?: string; delay?: number; step?: number; size?: number; color?: string; mono?: boolean; prefix?: string }> = ({
+  text,
+  wrong,
+  delay = 0,
+  step = 2,
+  size = 88,
+  color,
+  mono = true,
+  prefix = "",
+}) => {
+  const t = useTheme();
+  const f = useCurrentFrame() - delay;
+  const fast = step * 0.75;
+  // fase: ketik salah -> jeda 16f -> hapus -> ketik benar
+  const wLen = wrong?.length ?? 0;
+  const tTypeW = wLen * step;
+  const tPause = wrong ? 16 : 0;
+  const tDel = wLen * fast;
+  const startRight = tTypeW + tPause + tDel;
+  let shown: string;
+  let phase: "type" | "pause" | "done";
+  if (wrong && f < tTypeW) [shown, phase] = [wrong.slice(0, Math.max(0, Math.floor(f / step))), "type"];
+  else if (wrong && f < tTypeW + tPause) [shown, phase] = [wrong, "pause"];
+  else if (wrong && f < startRight) [shown, phase] = [wrong.slice(0, wLen - Math.floor((f - tTypeW - tPause) / fast)), "type"];
+  else {
+    const s = wrong ? fast : step;
+    const n = Math.floor((f - startRight) / s);
+    [shown, phase] = [text.slice(0, Math.max(0, n)), n >= text.length ? "done" : "type"];
+  }
+  const doneAt = startRight + text.length * (wrong ? fast : step);
+  // kursor: menyala saat mengetik, berkedip saat ragu, berkedip 2x setelah selesai lalu hilang
+  const caretOn = phase === "type" ? f >= 0 : phase === "pause" ? Math.floor((f - tTypeW) / 4) % 2 === 0 : f - doneAt < 24 && Math.floor((f - doneAt) / 6) % 2 === 0;
+  return (
+    <div style={{ fontFamily: mono ? MONO : FONT, fontWeight: mono ? 600 : 800, fontSize: size, color: color ?? t.fg, whiteSpace: "pre", lineHeight: 1.15 }}>
+      {prefix ? <span style={{ color: t.muted }}>{prefix}</span> : null}
+      {shown}
+      <span style={{ display: "inline-block", width: "0.08em", height: "1em", marginLeft: "0.06em", verticalAlign: "-0.12em", background: t.accent, opacity: caretOn ? 1 : 0 }} />
+    </div>
+  );
+};
+
+/**
+ * Kata kosong (garis tepi) menyusut cepat dari 3,2x ke posisinya, lingkaran putus-putus "membidik", lalu kata
+ * mendadak terisi penuh + kilatan cahaya. Untuk SATU kata kunci yang dipaku. sides = label kecil kiri/kanan (mis. ["SEBELUM 1 minggu", "SESUDAH 4 jam"]).
+ */
+export const OutlineFill: React.FC<{ word: string; delay?: number; size?: number; color?: string; ring?: boolean; sides?: [string, string] }> = ({
+  word,
+  delay = 0,
+  size = 220,
+  color,
+  ring = true,
+  sides,
+}) => {
+  const t = useTheme();
+  const f = useCurrentFrame() - delay;
+  const c = color ?? t.fg;
+  const scale = interpolate(f, [2, 11], [3.2, 1], { ...CLAMP, easing: Easing.out(Easing.exp) });
+  const op = interpolate(f, [2, 8], [0, 1], CLAMP);
+  const blur = interpolate(f, [2, 9, 11], [10, 4, 0], CLAMP);
+  const ringS = interpolate(f, [8, 52], [2.8, 1], { ...CLAMP, easing: Easing.out(Easing.cubic) });
+  const ringO = interpolate(f, [8, 18], [0, 1], CLAMP);
+  const LIT = 54;
+  const lit = f >= LIT;
+  const preheat = interpolate(f, [44, 53], [0, 1], CLAMP);
+  const flash = interpolate(f, [LIT, LIT + 2, LIT + 14], [0, 1, 0], CLAMP);
+  const rot = (Math.min(f, LIT) * 0.22) % 360;
+  const lines = interpolate(f, [28, 46], [0, 1], { ...CLAMP, easing: Easing.out(Easing.cubic) });
+  const R = size * 1.7;
+  return (
+    <div style={{ position: "relative", width: R * 2.6, height: R * 2.2, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      {ring ? (
+        <svg width={R * 2.2} height={R * 2.2} style={{ position: "absolute", opacity: ringO, transform: `scale(${ringS}) rotate(${rot}deg)` }} viewBox="-110 -110 220 220">
+          <circle r={100} fill="none" stroke={t.muted} strokeWidth={1.2} strokeDasharray="5.4 4.4" />
+          {Array.from({ length: 12 }, (_, i) => (
+            <line key={i} x1={0} y1={-92} x2={0} y2={i % 3 === 0 ? -84 : -88} stroke={t.muted} strokeWidth={1} transform={`rotate(${i * 30})`} />
+          ))}
+        </svg>
+      ) : null}
+      {sides
+        ? ([-1, 1] as const).map((dir, k) => (
+            <div key={k} style={{ position: "absolute", top: "50%", [dir < 0 ? "right" : "left"]: `calc(50% + ${R + 28}px)`, width: R * 0.5 * lines, borderTop: `2px dashed ${t.muted}`, transform: "translateY(-50%)" }}>
+              <div style={{ position: "absolute", bottom: 10, [dir < 0 ? "left" : "right"]: 0, fontFamily: MONO, fontSize: 26, color: t.muted, whiteSpace: "nowrap", opacity: lines }}>{sides[k]}</div>
+            </div>
+          ))
+        : null}
+      <div style={{ position: "relative", transform: `scale(${scale})`, opacity: op, filter: `blur(${blur}px)` }}>
+        <div
+          style={{
+            fontFamily: FONT,
+            fontWeight: 600,
+            fontSize: size,
+            lineHeight: 1,
+            color: lit ? c : "transparent",
+            WebkitTextStroke: lit ? undefined : `2px ${preheat > 0 ? t.accent2 : t.muted}`,
+            textShadow: flash > 0 ? `0 0 ${40 * flash}px ${t.accent}` : preheat > 0 && !lit ? `0 0 ${16 * preheat}px ${t.glow}` : undefined,
+            whiteSpace: "nowrap",
+          }}
+        >
+          {word}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Satu baris status yang berganti-ganti dengan efek glitch (huruf acak + pemisahan warna RGB) tiap pergantian.
+ * Untuk proses bertahap ("Mengumpulkan data… / Menganalisis… / Selesai"). Frasa terakhir berhenti bersih.
+ */
+export const GlitchCycle: React.FC<{ phrases: string[]; per?: number; delay?: number; size?: number; color?: string; progress?: boolean }> = ({
+  phrases,
+  per = 38,
+  delay = 0,
+  size = 84,
+  color,
+  progress = true,
+}) => {
+  const t = useTheme();
+  const f = Math.max(0, useCurrentFrame() - delay);
+  const n = phrases.length;
+  const slot = Math.min(n - 1, Math.floor(f / per));
+  const last = slot === n - 1;
+  const p = Math.min(1, (f - slot * per) / per);
+  const KF = last ? [1, 0, 0, 0.1, 0, 0, 0] : [1, 0, 0, 0.1, 0, 0, 1];
+  const g = interpolate(p, KF.map((_, i) => i / (KF.length - 1)), KF, CLAMP);
+  const max = Math.max(...phrases.map((s) => s.length));
+  const raw = phrases[slot];
+  const pad = Math.floor((max - raw.length) / 2);
+  const chars = (" ".repeat(pad) + raw).padEnd(max, " ").split("");
+  const POOL = "#%&@$*!?<>/\\=+01ABCDEFXZ";
+  const bucket = Math.floor(f / 2);
+  const jx = (rnd01(bucket * 7.1) - 0.5) * 2 * g * 14;
+  const jy = (rnd01(bucket * 3.3) - 0.5) * 2 * g * 5;
+  return (
+    <div style={{ textAlign: "center" }}>
+      <div style={{ fontFamily: MONO, fontWeight: 700, fontSize: size, color: color ?? t.fg, whiteSpace: "pre", transform: `translate(${jx}px, ${jy}px)`, textShadow: g > 0.05 ? `${-g * 5}px 0 #ff3d81, ${g * 5}px 0 #3dd6ff` : undefined }}>
+        {chars.map((ch, i) => {
+          const hit = ch !== " " && rnd01(i * 31 + bucket * 17 + slot * 97) < g;
+          return (
+            <span key={i} style={{ display: "inline-block", minWidth: "0.62em", color: hit ? (rnd01(i + bucket) > 0.5 ? t.accent : t.muted) : undefined }}>
+              {hit ? POOL[Math.floor(rnd01(i * 13 + bucket) * POOL.length)] : ch}
+            </span>
+          );
+        })}
+      </div>
+      {progress ? (
+        <div style={{ margin: "26px auto 0", width: size * 6, height: 8, borderRadius: 4, background: t.cardBorder, overflow: "hidden" }}>
+          <div style={{ width: `${((slot + (last ? 1 : p)) / n) * 100}%`, height: "100%", background: t.accent, borderRadius: 4 }} />
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Grafik garis yang tergambar kiri ke kanan; titik kepala membawa label nilai yang berjalan. shock = nilai terakhir
+ * menembus "langit-langit" grafik, berhenti sejenak, lalu sumbu Y menskala ulang (cerita "pertumbuhan melonjak").
+ */
+export const LiveChart: React.FC<{
+  values: number[];
+  labels?: string[];
+  delay?: number;
+  dur?: number;
+  unit?: string;
+  decimals?: number;
+  width?: number;
+  height?: number;
+  color?: string;
+  shock?: boolean;
+}> = ({ values, labels, delay = 0, dur = 50, unit = "", decimals = 0, width = 900, height = 560, color, shock = false }) => {
+  const t = useTheme();
+  const f = useCurrentFrame() - delay;
+  const { fps } = useVideoConfig();
+  const c = color ?? t.accent;
+  const n = values.length;
+  const pad = { l: 90, r: 40, t: 40, b: 70 };
+  const W = width - pad.l - pad.r;
+  const Hc = height - pad.t - pad.b;
+  const head = interpolate(f, [0, dur], [0, n - 1], { ...CLAMP, easing: Easing.inOut(Easing.quad) });
+  const ticks = 4;
+  // Batas atas sumbu dibulatkan ke angka "rapi" (1, 2, 2.5, 5 x 10^k per garis) agar label sumbu bulat.
+  const nice = (v: number) => {
+    const raw = (v * 1.08) / ticks;
+    const p10 = Math.pow(10, Math.floor(Math.log10(Math.max(raw, 1e-9))));
+    const m = [1, 2, 2.5, 5, 10].find((k) => k * p10 >= raw) ?? 10;
+    return m * p10 * ticks;
+  };
+  const maxAll = nice(Math.max(...values));
+  const maxBefore = shock && n > 1 ? nice(Math.max(...values.slice(0, -1))) : maxAll;
+  const rescale = shock ? spring({ frame: f - dur - 12, fps, config: { damping: 14, mass: 0.8 } }) : 1;
+  const yMax = shock ? maxBefore + (maxAll - maxBefore) * rescale : maxAll;
+  const fmt = (v: number) => {
+    const r = Math.round(v * 10) / 10;
+    return r >= 1000 ? `${(r / 1000).toFixed(r >= 10000 ? 0 : 1)}k` : Number.isInteger(r) ? String(r) : r.toFixed(1);
+  };
+  const shake = shock ? interpolate(f - dur - 12, [0, 3, 6, 9, 12], [0, 10, -7, 4, 0], CLAMP) : 0;
+  const xy = (i: number, v: number) => [pad.l + (W * i) / Math.max(1, n - 1), pad.t + Hc - (Hc * v) / yMax];
+  const valAt = (x: number) => {
+    const i = Math.min(n - 2, Math.floor(x));
+    if (n < 2) return values[0];
+    return values[i] + (values[i + 1] - values[i]) * (x - i);
+  };
+  const pts: string[] = [];
+  for (let i = 0; i <= Math.floor(head); i++) pts.push(xy(i, values[i]).join(","));
+  const hv = valAt(head);
+  const [hx, hy] = xy(head, hv);
+  pts.push(`${hx},${hy}`);
+  return (
+    <Pop delay={delay} from="up" distance={40}>
+      <svg width={width} height={height} style={{ overflow: "visible", transform: `translateY(${shake}px)` }}>
+        {Array.from({ length: ticks + 1 }, (_, k) => {
+          const v = (yMax * k) / ticks;
+          const y = pad.t + Hc - (Hc * k) / ticks;
+          return (
+            <g key={k}>
+              <line x1={pad.l} x2={pad.l + W} y1={y} y2={y} stroke={t.muted} strokeOpacity={k === 0 ? 0.6 : 0.2} strokeWidth={k === 0 ? 2 : 1} />
+              <text x={pad.l - 16} y={y + 9} textAnchor="end" fontFamily={MONO} fontSize={26} fill={t.muted}>
+                {fmt(v)}
+              </text>
+            </g>
+          );
+        })}
+        {labels?.map((l, i) => (
+          <text key={i} x={xy(i, 0)[0]} y={pad.t + Hc + 44} textAnchor="middle" fontFamily={MONO} fontSize={26} fill={t.muted} opacity={head >= i - 0.3 ? 1 : 0.25}>
+            {l}
+          </text>
+        ))}
+        <polyline points={pts.join(" ")} fill="none" stroke={c} strokeWidth={8} strokeLinejoin="round" strokeLinecap="round" />
+        <circle cx={hx} cy={hy} r={14} fill={c} />
+        <circle cx={hx} cy={hy} r={26} fill={c} opacity={0.25} />
+        <g transform={`translate(${hx}, ${hy - 58})`}>
+          <rect x={-90} y={-34} width={180} height={56} rx={14} fill={t.fg} />
+          <text y={6} textAnchor="middle" fontFamily={FONT} fontWeight={800} fontSize={32} fill={t.bg}>
+            {hv.toFixed(decimals)}
+            {unit}
+          </text>
+        </g>
+      </svg>
+    </Pop>
+  );
+};
+
+/**
+ * Peta hubungan: satu simpul pusat, simpul-simpul di sekelilingnya muncul BERSAMAAN lalu tersambung bersamaan
+ * dengan pipa bercahaya; denyut cahaya terus mengalir dari simpul ke pusat ("semua terhubung ke satu inti").
+ */
+export const HubMap: React.FC<{ center: string; items: { label: string; icon?: IconName }[]; centerIcon?: IconName; delay?: number; radius?: number; color?: string }> = ({
+  center,
+  items,
+  centerIcon,
+  delay = 0,
+  radius = 330,
+  color,
+}) => {
+  const t = useTheme();
+  const f = useCurrentFrame() - delay;
+  const { fps } = useVideoConfig();
+  const c = color ?? t.accent;
+  const S = radius * 2 + 260;
+  const mid = S / 2;
+  const hub = spring({ frame: f, fps, config: { damping: 12 } });
+  const pop = spring({ frame: f - 10, fps, config: { damping: 10, mass: 0.6 } });
+  const pipe = interpolate(f, [20, 29], [0, 1], { ...CLAMP, easing: Easing.out(Easing.cubic) });
+  const pos = items.map((_, i) => {
+    const a = -Math.PI / 2 + (i / items.length) * Math.PI * 2;
+    return [mid + Math.cos(a) * radius, mid + Math.sin(a) * radius];
+  });
+  return (
+    <div style={{ position: "relative", width: S, height: S }}>
+      <svg width={S} height={S} style={{ position: "absolute", inset: 0, overflow: "visible" }}>
+        {pos.map(([x, y], i) => {
+          const len = Math.hypot(x - mid, y - mid);
+          return (
+            <g key={i}>
+              <line x1={x} y1={y} x2={x + (mid - x) * pipe} y2={y + (mid - y) * pipe} stroke={c} strokeOpacity={0.35} strokeWidth={10} strokeLinecap="round" />
+              {pipe >= 1 ? (
+                <line x1={x} y1={y} x2={mid} y2={mid} stroke={c} strokeWidth={6} strokeLinecap="round" strokeDasharray={`18 ${len}`} strokeDashoffset={-((f * 4.6 + i * 37) % (len + 18))} />
+              ) : null}
+            </g>
+          );
+        })}
+      </svg>
+      {items.map((it, i) => (
+        <div key={i} style={{ position: "absolute", left: pos[i][0], top: pos[i][1], transform: `translate(-50%, -50%) scale(${pop})`, textAlign: "center" }}>
+          <div style={{ width: 120, height: 120, borderRadius: 34, background: t.card, border: `2px solid ${t.cardBorder}`, boxShadow: t.shadow, display: "flex", alignItems: "center", justifyContent: "center", margin: "0 auto" }}>
+            {it.icon ? <Icon name={it.icon} size={64} color={c} /> : <span style={{ fontFamily: FONT, fontWeight: 900, fontSize: 52, color: c }}>{it.label.slice(0, 1)}</span>}
+          </div>
+          <div style={{ fontFamily: FONT, fontWeight: 700, fontSize: 32, color: t.fg, marginTop: 10, whiteSpace: "nowrap" }}>{it.label}</div>
+        </div>
+      ))}
+      <div style={{ position: "absolute", left: mid, top: mid, transform: `translate(-50%, -50%) scale(${hub * (1 + (pipe >= 1 ? 0.03 * Math.sin(f / 6) : 0))})`, textAlign: "center" }}>
+        <div style={{ width: 190, height: 190, borderRadius: 95, background: c, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: `0 0 ${60 + 30 * pipe}px ${t.glow}` }}>
+          {centerIcon ? <Icon name={centerIcon} size={96} color="#ffffff" /> : null}
+        </div>
+        <div style={{ fontFamily: FONT, fontWeight: 900, fontSize: 40, color: t.fg, marginTop: 14, whiteSpace: "nowrap" }}>{center}</div>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Bingkai pemindai: empat siku L jatuh ke sudut-sudut isi, lalu garis pindai bercahaya menyapu bolak-balik
+ * ("sedang dianalisis/diperiksa"). Isi tetap diam; hanya cahaya yang "membaca".
+ */
+export const ScanFocus: React.FC<{ children: React.ReactNode; delay?: number; passes?: number; dur?: number; color?: string; pad?: number }> = ({
+  children,
+  delay = 0,
+  passes = 3,
+  dur = 70,
+  color,
+  pad = 26,
+}) => {
+  const t = useTheme();
+  const f = useCurrentFrame() - delay;
+  const c = color ?? t.accent2;
+  const content = interpolate(f, [0, 8], [0.86, 1], { ...CLAMP, easing: Easing.out(Easing.back(1.6)) });
+  const raw = interpolate(f, [12, 12 + dur], [0, passes], CLAMP);
+  const k = Math.min(passes - 1, Math.floor(raw));
+  const local = raw >= passes ? 1 : raw - k;
+  const e = 0.5 - 0.5 * Math.cos(Math.PI * local);
+  const down = k % 2 === 0;
+  const y = (down ? e : 1 - e) * 100;
+  const speed = Math.sin(Math.PI * local);
+  const scanning = f >= 12 && raw < passes;
+  return (
+    <div style={{ position: "relative", padding: pad, transform: `scale(${content})` }}>
+      {children}
+      {[0, 1, 2, 3].map((i) => {
+        const s = interpolate(f, [4 + i * 2, 10 + i * 2], [0, 1], { ...CLAMP, easing: Easing.out(Easing.back(2)) });
+        const top = i < 2;
+        const left = i % 2 === 0;
+        const off = (1 - s) * 16;
+        return (
+          <div
+            key={i}
+            style={{
+              position: "absolute",
+              width: 54,
+              height: 54,
+              opacity: s,
+              [top ? "top" : "bottom"]: -off,
+              [left ? "left" : "right"]: -off,
+              borderColor: c,
+              borderStyle: "solid",
+              borderWidth: 0,
+              [top ? "borderTopWidth" : "borderBottomWidth"]: 7,
+              [left ? "borderLeftWidth" : "borderRightWidth"]: 7,
+              borderRadius: 6,
+            }}
+          />
+        );
+      })}
+      {scanning ? (
+        <div style={{ position: "absolute", left: 0, right: 0, top: `${y}%`, height: 0 }}>
+          <div style={{ position: "absolute", left: 0, right: 0, height: 4, top: -2, background: c, boxShadow: `0 0 18px 4px ${c}` }} />
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              height: 90 * speed,
+              [down ? "bottom" : "top"]: 0,
+              background: `linear-gradient(${down ? "to top" : "to bottom"}, ${c}55, transparent)`,
+            }}
+          />
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Sorot lampu dalam gelap. mode "sweep": lingkaran cahaya menyapu kiri -> kanan, bagian yang dilewati menyala lalu
+ * meredup lagi; "reveal": cahaya dari pojok kiri atas melebar sampai seluruh isi terang (pembuka dramatis).
+ */
+export const Spotlight: React.FC<{ children: React.ReactNode; mode?: "sweep" | "reveal"; delay?: number; dur?: number; size?: number }> = ({
+  children,
+  mode = "reveal",
+  delay = 0,
+  dur = 45,
+  size = 520,
+}) => {
+  const f = useCurrentFrame() - delay;
+  const p = interpolate(f, [0, dur], [0, 1], CLAMP);
+  const mask =
+    mode === "sweep"
+      ? `radial-gradient(circle ${size}px at ${-20 + 140 * p}% 50%, #000 0%, #000 45%, transparent 100%)`
+      : `radial-gradient(circle at 0% 0%, #000 0%, #000 ${p * 150}%, transparent ${p * 150 + 25}%)`;
+  return (
+    <div style={{ position: "relative" }}>
+      <div style={{ WebkitMaskImage: mask, maskImage: mask }}>{children}</div>
+    </div>
+  );
+};
+
+/**
+ * Transisi lingkaran (iris): isi `to` muncul dari dalam lingkaran yang membesar dari titik (x, y) di atas isi `from`.
+ * Taruh titiknya di benda bulat yang sama di kedua isi (ikon, tombol, grafik donat) agar potongannya "nyambung".
+ */
+export const IrisWipe: React.FC<{ from: React.ReactNode; to: React.ReactNode; at: number; x?: number; y?: number; dur?: number; color?: string }> = ({
+  from,
+  to,
+  at,
+  x,
+  y,
+  dur = 22,
+  color,
+}) => {
+  const t = useTheme();
+  const f = useCurrentFrame();
+  const { w, h } = useSize();
+  const cx = x ?? w / 2;
+  const cy = y ?? h / 2;
+  const maxR = Math.hypot(Math.max(cx, w - cx), Math.max(cy, h - cy));
+  const p = interpolate(f, [at, at + dur], [0, 1], { ...CLAMP, easing: Easing.in(Easing.cubic) });
+  const r = p * maxR;
+  const ring = interpolate(f, [at - 10, at], [0, 1], CLAMP);
+  return (
+    <AbsoluteFill>
+      <AbsoluteFill style={{ transform: `scale(${1 + 0.03 * ring})`, transformOrigin: `${cx}px ${cy}px` }}>{from}</AbsoluteFill>
+      {f >= at ? <AbsoluteFill style={{ clipPath: `circle(${r}px at ${cx}px ${cy}px)` }}>{to}</AbsoluteFill> : null}
+      {f >= at - 10 && p < 1 ? (
+        <div style={{ position: "absolute", left: cx - r - 6, top: cy - r - 6, width: (r + 6) * 2, height: (r + 6) * 2, borderRadius: "50%", border: `6px solid ${color ?? t.accent}`, opacity: 1 - p }} />
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+/**
+ * Layar terbagi 2 atau 4 panel yang masing-masing menjalankan isinya sendiri, muncul berselang beberapa frame
+ * ("banyak hal terjadi bersamaan"). 2 panel: atas-bawah di video vertikal, kiri-kanan di horizontal.
+ */
+export const SplitScreen: React.FC<{ panels: React.ReactNode[]; delay?: number; stagger?: number; gap?: number; themes?: ThemeName[] }> = ({
+  panels,
+  delay = 0,
+  stagger = 5,
+  gap = 14,
+  themes,
+}) => {
+  const { w, h } = useSize();
+  const f = useCurrentFrame() - delay;
+  const quad = panels.length > 2;
+  const vertical = h > w;
+  const cols = quad ? 2 : vertical ? 1 : 2;
+  const rows = quad ? 2 : vertical ? 2 : 1;
+  const order: ThemeName[] = themes ?? ["dark", "cream", "accent", "night"];
+  return (
+    <AbsoluteFill style={{ background: "#0c0c10", padding: gap, display: "grid", gridTemplateColumns: `repeat(${cols}, 1fr)`, gridTemplateRows: `repeat(${rows}, 1fr)`, gap }}>
+      {panels.slice(0, 4).map((p, i) => {
+        const th = THEMES[order[i % order.length]];
+        const s = interpolate(f, [i * stagger, i * stagger + 8], [0, 1], { ...CLAMP, easing: Easing.out(Easing.back(1.4)) });
+        return (
+          <div key={i} style={{ position: "relative", borderRadius: 22, overflow: "hidden", background: th.bg, transform: `scale(${0.9 + 0.1 * s})`, opacity: s }}>
+            <ThemeCtx.Provider value={th}>
+              <Sequence from={delay + i * stagger} layout="none">
+                <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: th.fg }}>{p}</div>
+              </Sequence>
+            </ThemeCtx.Provider>
+          </div>
+        );
+      })}
+    </AbsoluteFill>
+  );
+};
+
+/**
+ * Angka-angka berjajar di busur lebar berputar seperti piringan lalu berhenti mantap dengan angka target di puncak;
+ * angka lain buyar, judul muncul kata demi kata (kata terakhir aksen). Untuk "5 menit", "3 langkah", "10 tahun".
+ */
+export const CountdownArc: React.FC<{ value: number; title: string; delay?: number; size?: number; color?: string }> = ({
+  value,
+  title,
+  delay = 0,
+  size = 150,
+  color,
+}) => {
+  const t = useTheme();
+  const f = useCurrentFrame() - delay;
+  const { fps } = useVideoConfig();
+  const R = size * 5;
+  const wind = interpolate(f, [0, 5], [0, 3], CLAMP);
+  const sp = spring({ frame: f - 5, fps, config: { damping: 12, stiffness: 60 } });
+  const rot = f < 5 ? 99 + wind : 99 * (1 - sp);
+  const settled = f > 34;
+  const scatter = interpolate(f, [32, 46], [0, 1], CLAMP);
+  const words = title.split(/\s+/).filter(Boolean);
+  const nums = Array.from({ length: 9 }, (_, i) => value + i - 6);
+  return (
+    <div style={{ position: "relative", width: R * 1.6, height: size * 4.2, overflow: "visible" }}>
+      {nums.map((n, i) => {
+        const pa = (i - 6) * 24 + rot;
+        const op = Math.max(0, Math.min(1, (70 - Math.abs(pa)) / 22));
+        const target = i === 6;
+        const a = (pa * Math.PI) / 180;
+        const x = R * 0.8 + Math.sin(a) * R;
+        const y = size * 1.6 + R - Math.cos(a) * R;
+        const lift = target ? interpolate(f, [32, 52], [0, 1], { ...CLAMP, easing: Easing.inOut(Easing.cubic) }) : 0;
+        return (
+          <div
+            key={i}
+            style={{
+              position: "absolute",
+              left: x,
+              top: y,
+              transform: `translate(-50%, -50%) rotate(${pa * (1 - lift)}deg) scale(${1 + lift * 0.5})`,
+              fontFamily: FONT,
+              fontWeight: 900,
+              fontSize: size,
+              fontVariantNumeric: "tabular-nums",
+              color: target && settled ? color ?? t.accent : t.fg,
+              opacity: target ? op : op * (1 - scatter),
+              filter: !target && scatter > 0 ? `blur(${scatter * 12}px)` : undefined,
+            }}
+          >
+            {n}
+          </div>
+        );
+      })}
+      <div style={{ position: "absolute", left: 0, right: 0, top: size * 2.75, textAlign: "center", fontFamily: FONT, fontWeight: 800, fontSize: size * 0.48 }}>
+        {words.map((wd, i) => {
+          const o = interpolate(f, [44 + i * 5, 54 + i * 5], [0, 1], CLAMP);
+          return (
+            <span key={i} style={{ display: "inline-block", margin: "0 0.14em", opacity: o, filter: `blur(${(1 - o) * 10}px)`, color: i === words.length - 1 ? color ?? t.accent : t.fg }}>
+              {wd}
+            </span>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

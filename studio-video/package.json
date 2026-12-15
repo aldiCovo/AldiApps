@@ -19,18 +19,25 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.9.0",
+    "@dimforge/rapier3d-compat": "0.14.0",
+    "@react-three/fiber": "8.17.10",
+    "@react-three/postprocessing": "2.16.3",
     "@remotion/cli": "4.0.544",
+    "@remotion/three": "4.0.544",
     "dotenv": "^18.0.10",
     "googleapis": "^190.0.0",
     "msedge-tts": "^2.1.1",
+    "postprocessing": "6.36.4",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "remotion": "4.0.544",
+    "three": "0.170.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/node": "^20.19.43",
     "@types/react": "18.3.12",
+    "@types/three": "0.170.0",
     "tsx": "^4.23.15",
     "typescript": "5.6.3"
   }

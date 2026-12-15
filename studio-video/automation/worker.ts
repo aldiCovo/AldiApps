@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import type { JobData } from "../src/auto/types";
 import { countFrames, framesSceneCode, renderBlender } from "./blender";
-import { render } from "./build";
+import { needsGl, render } from "./build";
 import { env, ROOT } from "./env";
 import { ensureSfx } from "./sfx";
 import { srcHash } from "./srchash";
@@ -113,7 +113,7 @@ async function handle(c: Claim) {
   let blenderDir: string | null = null;
   try {
     if (c.srcHash && c.srcHash !== srcHash(ROOT)) {
-      const m = "PERINGATAN: kode render di laptop berbeda dengan server (laptop belum diperbarui). Bila render gagal, jalankan `git pull` di folder AldiApps laptop lalu mulai ulang worker.";
+      const m = "PERINGATAN: kode render di laptop berbeda dengan server (laptop belum diperbarui). Bila render gagal, di folder AldiApps laptop jalankan `git pull` lalu `npm install` (di studio-video), lalu mulai ulang worker.";
       log(m);
       await say(m);
     }
@@ -163,7 +163,7 @@ async function handle(c: Claim) {
       last = now;
       process.stdout.write(`\r  ${stage === "render" ? "Render" : "Encode"} ${done}/${total}   `);
       post(`/api/worker/progress/${c.renderId}`, { stage, done, total }).catch(() => undefined);
-    }, path.relative(ROOT, path.join(WORK_SRC, "index.ts")));
+    }, path.relative(ROOT, path.join(WORK_SRC, "index.ts")), needsGl(sceneCode));
     process.stdout.write("\n");
     if (error) {
       log("Render gagal, error dikirim ke server.");

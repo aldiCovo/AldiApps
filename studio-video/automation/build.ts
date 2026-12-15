@@ -43,11 +43,18 @@ export async function typecheck(): Promise<string | null> {
   return r.code === 0 ? null : r.output;
 }
 
+/**
+ * Kode scene memakai WebGL (gaya 3D Ringan, kit3d)? Chrome headless butuh flag --gl: Windows = "angle" (pakai GPU lewat
+ * Direct3D), Linux/Mac (tanpa GPU di container) = "swangle" (WebGL perangkat lunak). Render 2D tidak diubah.
+ */
+export const needsGl = (sceneCode: string) => sceneCode.includes("../auto/kit3d");
+const glFlag = () => `--gl=${process.platform === "win32" ? "angle" : "swangle"}`;
+
 /** Render komposisi AutoVideo ke file mp4. Mengembalikan pesan error, atau null jika sukses. */
-export async function render(outFile: string, onProgress?: RenderProgress, entry = "src/index.ts"): Promise<string | null> {
+export async function render(outFile: string, onProgress?: RenderProgress, entry = "src/index.ts", gl = false): Promise<string | null> {
   const r = await run(
     "npx",
-    ["remotion", "render", entry, "AutoVideo", `"${outFile}"`, "--codec=h264", "--audio-codec=aac", "--pixel-format=yuv420p"],
+    ["remotion", "render", entry, "AutoVideo", `"${outFile}"`, "--codec=h264", "--audio-codec=aac", "--pixel-format=yuv420p", ...(gl ? [glFlag()] : [])],
     onProgress,
   );
   if (r.code === 0 && fs.existsSync(outFile)) return null;

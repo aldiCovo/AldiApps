@@ -434,6 +434,9 @@ export const LAGU: Record<string, { bpm: number; buat: () => Track }> = {
   chiptune: { bpm: 140, buat: chiptune },
 };
 
+/** Tempo lagu dari path job.music ("music/epik.wav"); undefined = bukan lagu Studio (tempo tidak diketahui). */
+export const bpmOf = (music?: string | null): number | undefined => (music ? LAGU[music.replace(/^.*\//, "").replace(/\.\w+$/, "")]?.bpm : undefined);
+
 /** Pastikan semua lagu ada di public/music (dibuat sekali, beberapa detik per lagu; image Docker sudah membuatnya saat build). */
 export function ensureMusik(publicDir: string): void {
   const dir = path.join(publicDir, "music");

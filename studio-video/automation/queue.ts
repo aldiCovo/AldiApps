@@ -4,7 +4,8 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import type { JobData } from "../src/auto/types";
-import { env } from "./env";
+import { env, ROOT } from "./env";
+import { srcHash } from "./srchash";
 import type { Reporter } from "./pipeline";
 
 type Status = "waiting" | "claimed";
@@ -115,7 +116,7 @@ export function claimNext(worker: string) {
   it.claimedAt = Date.now();
   it.prevWorker = null;
   it.reporter.log(`Laptop render "${worker}" mulai merender.`);
-  return { renderId: it.renderId, jobId: it.jobId, job: it.job, code: it.code, files: neededFiles(it.job) };
+  return { renderId: it.renderId, jobId: it.jobId, job: it.job, code: it.code, files: neededFiles(it.job), srcHash: srcHash(ROOT) };
 }
 
 const get = (renderId: string, worker: string) => {

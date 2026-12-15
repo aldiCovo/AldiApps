@@ -8,7 +8,7 @@ import { DEFAULT_CONFIG, engineOf, musikUntuk, normalizeConfig, SFX_IDS, size, S
 import { ROOT } from "./env";
 import { remoteRenderEnabled, renderRemote } from "./queue";
 import { ensureSfx } from "./sfx";
-import { ensureMusik } from "./musik";
+import { bpmOf, ensureMusik } from "./musik";
 import { narrate, type SceneTimedWord } from "./tts";
 import { facebookReady, instagramReady, uploadFacebook, uploadInstagram } from "./upload/meta";
 import { tiktokReady, uploadTikTok } from "./upload/tiktok";
@@ -195,22 +195,24 @@ export async function produce(
   const track = recorder(jobDir);
   preUsage.forEach(track);
 
-  r.stage?.("suara");
-  r.log("Membuat suara narasi + timing per kata...");
-  const { scenes: timed, durations, sceneWords } = await voiceOver(plan, cfg, id, "narasi", r);
-
   const lagu = musikUntuk(cfg, plan.musikLatar);
   if (lagu) {
     ensureMusik(path.join(ROOT, "public"));
     r.log(`Musik latar: ${lagu}`);
   }
+  const music = lagu ? `music/${lagu}.wav` : null;
+  r.stage?.("suara");
+  r.log("Membuat suara narasi + timing per kata...");
+  const { scenes: timed, durations, sceneWords } = await voiceOver(plan, cfg, id, "narasi", r, bpmOf(music));
+
   const { width, height } = size(cfg.rasio);
   const job: JobData = {
     id,
     fps: FPS,
     width,
     height,
-    music: lagu ? `music/${lagu}.wav` : null,
+    music,
+    ...(bpmOf(music) ? { bpm: bpmOf(music) } : {}),
     sfx: true,
     ...(engine === "blender" ? { engine, maskot: cfg.maskot, font: cfg.font } : {}),
     ...(cfg.bahasa === "en" ? { lang: "en" as const } : {}),
@@ -247,18 +249,38 @@ export function cueFrame(kata: string, words: SceneWord[], duration: number): nu
   return w ? Math.max(0, w.s - 2) : 0;
 }
 
+/**
+ * Beat sync: perpanjang tiap scene (paling banyak setengah ketukan, hening di ujung scene) supaya setiap potongan scene
+ * jatuh tepat di ketukan musik. Lagu Studio mulai di ketukan 1 pada frame 0 dan panjangnya birama utuh, jadi kisi
+ * ketukannya berlanjut mulus saat lagu diulang. Scene terakhir dibulatkan ke ketukan penuh agar video selesai rapi.
+ */
+export function snapToBeat(durations: number[], bpm: number, fps = FPS): number[] {
+  const beat = (fps * 60) / bpm;
+  const out: number[] = [];
+  let start = 0;
+  durations.forEach((d, i) => {
+    const grid = i === durations.length - 1 ? beat : beat / 2;
+    const end = Math.round(Math.ceil((start + d - 0.5) / grid) * grid);
+    out.push(Math.max(d, end - start));
+    start += out[i];
+  });
+  return out;
+}
+
 /** Revisi animasi job yang sudah ada berdasarkan masukan pengguna, lalu render ulang. */
 /**
  * Bacakan seluruh narasi sekali jalan (intonasi menyambung), potong per scene, lalu susun data scene (durasi, potongan
  * audio, timing kata, sfx/angka pada kata pemicunya, teks tahap diorama).
  */
-async function voiceOver(plan: Plan, cfg: VideoConfig, id: string, base: string, r: Reporter) {
+async function voiceOver(plan: Plan, cfg: VideoConfig, id: string, base: string, r: Reporter, bpm?: number) {
   const engine = engineOf(cfg.gaya);
   const audioDir = path.join(ROOT, "public", "jobs", id);
   fs.mkdirSync(audioDir, { recursive: true });
   const voice = await narrate(plan.scenes.map((s) => s.narasi), path.join(audioDir, base), cfg.suara, cfg.gayaNarasi, r.log, cfg.bahasa);
   const cut = splitNarration(voice.words, voice.seconds, plan.scenes.map((s) => Math.min(3, Math.max(0, Number(s.jeda) || 0))));
-  const { durations, sceneWords } = cut;
+  const { sceneWords } = cut;
+  const durations = bpm ? snapToBeat(cut.durations, bpm) : cut.durations;
+  if (bpm) r.log(`Potongan scene diselaraskan dengan ketukan musik (${bpm} BPM).`);
   const audioFile = `jobs/${id}/${path.basename(voice.file)}`;
   durations.forEach((d, i) => r.log(`  Scene ${i + 1}: ${(d / FPS).toFixed(1)} detik`));
   ensureSfx(path.join(ROOT, "public"));
@@ -296,7 +318,7 @@ export async function revise(id: string, feedback: string, r: Reporter, suara?: 
     const cfg = normalizeConfig({ ...(fs.existsSync(cfgFile) ? JSON.parse(fs.readFileSync(cfgFile, "utf8")) : {}), suara });
     r.stage?.("suara");
     r.log(`Membuat ulang suara narasi (${SUARA.find((s) => s.id === cfg.suara)?.label ?? cfg.suara})...`);
-    const v = await voiceOver(plan, cfg, id, `narasi-${Date.now().toString(36)}`, r);
+    const v = await voiceOver(plan, cfg, id, `narasi-${Date.now().toString(36)}`, r, job.bpm);
     // Pertahankan isian scene lain dari job lama (mis. hasil penyesuaian sebelumnya), ganti data suara & timing saja.
     job.scenes = job.scenes.map((old, i) => {
       const { audioFrom: _a, audioLen: _b, ...rest } = old;

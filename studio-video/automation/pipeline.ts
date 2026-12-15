@@ -3,7 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { JobData, SceneWord } from "../src/auto/types";
 import { needsGl, render, typecheck, writeGenerated, type RenderProgress } from "./build";
-import { blenderSystem, cekVisual, codeSystem, codeTimeoutMs, fixSceneCode, perbaikiVisual, reviseSceneCode, writeSceneCode, type CodeSession, type Plan } from "./claude";
+import { blenderSystem, cekVisual, codeSystem, codeTimeoutMs, fixSceneCode, perbaikiVisual, reviseSceneCode, sessionMode, writeSceneCode, type CodeSession, type Plan } from "./claude";
 import { DEFAULT_CONFIG, engineOf, musikUntuk, normalizeConfig, SFX_IDS, size, SUARA, type VideoConfig } from "./config";
 import { env, ROOT } from "./env";
 import { ambilFrame, titikCek } from "./qa";
@@ -163,6 +163,15 @@ async function buildVideo(
   throw new Error("unreachable");
 }
 
+/** Pengaturan cek visual & narasi untuk job yang sudah ada (revisi / render ulang). */
+function qaInfo(jobDir: string): { aktif: boolean; narasi: string[] } {
+  const cfgFile = path.join(jobDir, "config.json");
+  const planFile = path.join(jobDir, "plan.json");
+  const cfg = fs.existsSync(cfgFile) ? normalizeConfig(JSON.parse(fs.readFileSync(cfgFile, "utf8"))) : null;
+  const plan: Plan | null = fs.existsSync(planFile) ? JSON.parse(fs.readFileSync(planFile, "utf8")) : null;
+  return { aktif: cfg?.cekVisual !== false, narasi: plan?.scenes.map((s) => s.narasi) ?? [] };
+}
+
 /**
  * Cek visual setelah render: Claude melihat beberapa frame video jadi. Bila ada kesalahan berat (teks terpotong,
  * layar kosong, sisa kode, 3D tidak tergambar), kode diperbaiki dan dirender ulang SEKALI ke file sementara;
@@ -172,7 +181,7 @@ async function buildVideo(
 async function cekVisualDanPerbaiki(
   job: JobData,
   code: string,
-  session: CodeSession,
+  session: CodeSession | null,
   jobDir: string,
   r: Reporter,
   onUsage: OnUsage,
@@ -207,6 +216,10 @@ async function cekVisualDanPerbaiki(
   const berat = valid.filter((m) => m.berat === "berat");
   if (!berat.length) {
     r.log(`Cek visual lolos. ${hasil.ringkasan}`);
+    return code;
+  }
+  if (!session) {
+    r.log(`Cek visual menemukan ${berat.length} masalah. Sesi Claude video ini tidak tersimpan, jadi tidak diperbaiki otomatis; minta perbaikan lewat Revisi.`);
     return code;
   }
   r.stage?.("perbaikan");
@@ -428,6 +441,14 @@ export async function revise(id: string, feedback: string, r: Reporter, suara?: 
   });
   saveSession(jobDir, session);
   fs.writeFileSync(path.join(jobDir, codeFileOf(job)), code);
+  const qa = qaInfo(jobDir);
+  const onUsage: OnUsage = (u) => {
+    track(u);
+    saveSession(jobDir, session);
+  };
+  const checked = await cekVisualDanPerbaiki(job, code, session, jobDir, r, onUsage, sessionMode(session), qa.narasi, qa.aktif);
+  saveSession(jobDir, session);
+  fs.writeFileSync(path.join(jobDir, codeFileOf(job)), checked);
   fs.appendFileSync(path.join(jobDir, "revisi.txt"), `${new Date().toISOString()}  ${suara ? `[suara: ${suara}] ` : ""}${feedback}\n`);
   r.stage?.("selesai");
   r.log("Revisi selesai.");
@@ -444,7 +465,28 @@ export async function rerender(id: string, r: Reporter): Promise<void> {
   ensureSfx(path.join(ROOT, "public"));
   if (job.music) ensureMusik(path.join(ROOT, "public"));
   r.log("Render ulang dari kode tersimpan...");
-  await buildVideo(job, fs.readFileSync(codeFile, "utf8"), null, path.join(jobDir, "video.mp4"), r, recorder(jobDir));
+  const track = recorder(jobDir);
+  const code = await buildVideo(job, fs.readFileSync(codeFile, "utf8"), null, path.join(jobDir, "video.mp4"), r, track);
+  // Cek visual: perbaikan otomatis hanya bila sesi Claude video ini tersimpan (mode AI mengikuti sesi itu).
+  const sessFile = path.join(jobDir, "session.json");
+  const session: CodeSession | null = fs.existsSync(sessFile) ? JSON.parse(fs.readFileSync(sessFile, "utf8")) : null;
+  if (session) {
+    const cfgFile = path.join(jobDir, "config.json");
+    if (session.lang === "python" && !session.code) session.code = code;
+    if (fs.existsSync(cfgFile)) {
+      const cfg = normalizeConfig(JSON.parse(fs.readFileSync(cfgFile, "utf8")));
+      session.system = session.lang === "python" ? blenderSystem(cfg) : codeSystem(cfg);
+    }
+    session.timeoutMs = codeTimeoutMs(job.scenes.reduce((a, s) => a + s.durationInFrames, 0) / FPS, job.engine === "blender");
+  }
+  const qa = qaInfo(jobDir);
+  const onUsage: OnUsage = (u) => {
+    track(u);
+    if (session) saveSession(jobDir, session);
+  };
+  const checked = await cekVisualDanPerbaiki(job, code, session, jobDir, r, onUsage, session ? sessionMode(session) : undefined, qa.narasi, qa.aktif);
+  if (session) saveSession(jobDir, session);
+  if (checked !== code) fs.writeFileSync(codeFile, checked);
   r.stage?.("selesai");
   r.log("Render ulang selesai.");
 }

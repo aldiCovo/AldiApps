@@ -11,6 +11,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { continueRender, delayRender, Easing, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import * as THREE from "three";
 import { FONT } from "./kit";
+import { isLand } from "./landmask";
 
 type V3 = [number, number, number];
 
@@ -346,8 +347,43 @@ const latLon = (lat: number, lon: number, r: number): V3 => {
   return [-r * Math.sin(phi) * Math.cos(th), r * Math.cos(phi), r * Math.sin(phi) * Math.sin(th)];
 };
 
+/** Titik-titik daratan di permukaan bola (sampel Fibonacci merata, hanya yang jatuh di darat). Dihitung sekali. */
+const landCache = new Map<string, Float32Array>();
+const landDots = (radius: number, count: number) => {
+  const key = `${radius}:${count}`;
+  const hit = landCache.get(key);
+  if (hit) return hit;
+  const out: number[] = [];
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  for (let i = 0; i < count; i++) {
+    const y = 1 - (2 * (i + 0.5)) / count;
+    const lat = (Math.asin(y) * 180) / Math.PI;
+    const lon = ((((i * golden * 180) / Math.PI) % 360) + 360) % 360 - 180;
+    if (isLand(lat, lon)) out.push(...latLon(lat, lon, radius));
+  }
+  const arr = new Float32Array(out);
+  landCache.set(key, arr);
+  return arr;
+};
+
+/** Tekstur titik bulat untuk pointsMaterial (titik bawaan WebGL berbentuk kotak). */
+let dotTex: THREE.Texture | null = null;
+const roundDot = () => {
+  if (dotTex) return dotTex;
+  const c = document.createElement("canvas");
+  c.width = c.height = 64;
+  const ctx = c.getContext("2d")!;
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.arc(32, 32, 28, 0, Math.PI * 2);
+  ctx.fill();
+  dotTex = new THREE.CanvasTexture(c);
+  return dotTex;
+};
+
 /**
- * Bola dunia bergaris lintang-bujur (gaya hologram), berputar pelan. markers: titik + label yang muncul di frame `at`.
+ * Bola dunia dengan benua dari titik-titik bercahaya (Natural Earth) + garis lintang-bujur tipis, berputar pelan.
+ * markers: titik + label yang muncul di frame `at`. land=false: hanya garis (gaya hologram polos).
  * focus = [lat, lon]: bola diputar sehingga titik itu menghadap kamera (yang berada di depan, sumbu +Z).
  */
 export const Globe: React.FC<{
@@ -358,7 +394,9 @@ export const Globe: React.FC<{
   spin?: number;
   focus?: [number, number];
   markers?: { lat: number; lon: number; label?: string; color?: string; at?: number }[];
-}> = ({ pos = [0, 2.2, 0], radius = 2, color = "#16135a", line = "#7b8cff", spin = 0.15, focus, markers = [] }) => {
+  land?: boolean;
+  landColor?: string;
+}> = ({ pos = [0, 2.2, 0], radius = 2, color = "#16135a", line = "#7b8cff", spin = 0.15, focus, markers = [], land = true, landColor = "#9fe7ff" }) => {
   const frame = useCurrentFrame();
   const { fps } = useVideoConfig();
   const grid = useMemo(() => {
@@ -372,6 +410,12 @@ export const Globe: React.FC<{
     g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
     return g;
   }, [radius]);
+  const dots = useMemo(() => {
+    if (!land) return null;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(landDots(radius * 1.004, 42000), 3));
+    return g;
+  }, [radius, land]);
   // Putaran: tanpa focus berputar terus; dengan focus berputar menuju bujur itu lalu berhenti.
   const baseY = focus ? -((focus[1] + 90) * Math.PI) / 180 : 0;
   const toFocus = focus ? spring({ frame, fps, config: { damping: 20, mass: 2 } }) : 0;
@@ -385,8 +429,13 @@ export const Globe: React.FC<{
           <meshStandardMaterial color={color} roughness={0.6} metalness={0.2} />
         </mesh>
         <lineSegments geometry={grid}>
-          <lineBasicMaterial color={line} transparent opacity={0.55} />
+          <lineBasicMaterial color={line} transparent opacity={land ? 0.18 : 0.55} />
         </lineSegments>
+        {dots ? (
+          <points geometry={dots}>
+            <pointsMaterial color={landColor} size={radius * 0.026} sizeAttenuation map={roundDot()} alphaTest={0.5} toneMapped={false} />
+          </points>
+        ) : null}
         {markers.map((m, i) => {
           const p = latLon(m.lat, m.lon, radius * 1.01);
           const pop = spring({ frame: frame - (m.at ?? 0), fps, config: { damping: 10 } });
@@ -397,7 +446,7 @@ export const Globe: React.FC<{
                 <sphereGeometry args={[radius * 0.045, 16, 12]} />
                 <meshStandardMaterial color={m.color ?? "#ffd23f"} emissive={m.color ?? "#ffd23f"} emissiveIntensity={2.5} toneMapped={false} />
               </mesh>
-              {m.label ? <Label3D text={m.label} pos={lp} size={radius * 0.13} pill="rgba(0,0,0,0.55)" at={(m.at ?? 0) + 4} /> : null}
+              {m.label ? <Label3D text={m.label} pos={lp} size={radius * 0.095} pill="rgba(0,0,0,0.55)" at={(m.at ?? 0) + 4} /> : null}
             </group>
           );
         })}

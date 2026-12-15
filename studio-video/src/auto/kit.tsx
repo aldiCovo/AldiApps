@@ -692,6 +692,7 @@ export const Draw: React.FC<{
 type IconDef = { d?: string[]; c?: [number, number, number][]; r?: [number, number, number, number, number][]; solid?: boolean };
 const ICONS = {
   check: { d: ["M5 12.5l4.5 4.5L19 7.5"] },
+  bell: { d: ["M6 16V11a6 6 0 0 1 12 0v5l1.5 2h-15z", "M10 20.5a2 2 0 0 0 4 0"] },
   x: { d: ["M6 6l12 12", "M18 6L6 18"] },
   clock: { c: [[12, 12, 9]], d: ["M12 7v5l3.5 2"] },
   bolt: { d: ["M13 2L4 14h7l-1 8 9-12h-7l1-8z"] },
@@ -1848,5 +1849,417 @@ export const CountdownArc: React.FC<{ value: number; title: string; delay?: numb
         })}
       </div>
     </div>
+  );
+};
+
+/* ======================= Resep pembuka (hook) & penutup =======================
+ * Teknik diadaptasi dari kartu shot video-shotcraft (opening/text-as-mask, opening/fracture,
+ * opening/stroke-segment-build, outro/grain-dissolve, outro/logo-shrink-wordmark-lockup,
+ * outro/neon-triple-marquee); ditulis ulang untuk video edukasi pendek: hook terbaca dalam < 0,5 detik.
+ */
+
+/** Lebar teks satu baris pada ukuran tertentu (kanvas; perkiraan bila tanpa DOM). */
+const textWidth = (text: string, size: number, weight = 800): number => {
+  if (typeof document === "undefined") return text.length * size * 0.62;
+  const ctx = document.createElement("canvas").getContext("2d");
+  if (!ctx) return text.length * size * 0.62;
+  ctx.font = `${weight} ${size}px ${FONT}`;
+  return ctx.measureText(text).width;
+};
+
+/** Ukuran huruf terbesar (<= size) agar baris terpanjang `text` muat di lebar maxW; diukur dengan kanvas. */
+const fitCache = new Map<string, number>();
+export const fitSize = (text: string, size: number, maxW: number, weight = 800): number => {
+  const key = `${text}|${size}|${maxW}|${weight}`;
+  const hit = fitCache.get(key);
+  if (hit) return hit;
+  let out = size;
+  const lines = text.split("\n");
+  if (typeof document !== "undefined") {
+    const ctx = document.createElement("canvas").getContext("2d");
+    if (ctx) {
+      ctx.font = `${weight} ${size}px ${FONT}`;
+      const wide = Math.max(...lines.map((l) => ctx.measureText(l).width));
+      if (wide > maxW) out = Math.floor((size * maxW) / wide);
+    }
+  } else {
+    const longest = Math.max(...lines.map((l) => l.length));
+    out = Math.min(size, maxW / Math.max(1, longest * 0.72));
+  }
+  fitCache.set(key, out);
+  return out;
+};
+
+const isLight = (hex: string) => {
+  const m = /^#([0-9a-f]{6})$/i.exec(hex);
+  if (!m) return false;
+  const n = parseInt(m[1], 16);
+  return ((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114 > 150;
+};
+
+/**
+ * Kata hook raksasa sebagai jendela: isi kata = `inner` (komposisi layar penuh yang bergerak pelan).
+ * Pada frame `at` kata melesat membesar dan `inner` mengambil alih seluruh layar.
+ */
+export const HookMask: React.FC<{ text: string; size?: number; fill?: React.ReactNode; inner?: React.ReactNode; at?: number; sub?: string }> = ({ text, size = 300, fill, inner, at = 45, sub }) => {
+  const t = useTheme();
+  const { w, h } = useSize();
+  const f = useCurrentFrame();
+  const light = isLight(t.bg);
+  const enter = interpolate(f, [0, 8], [1.25, 1], { ...CLAMP, easing: Easing.out(Easing.exp) });
+  const zoom = f < at ? enter * interpolate(f, [8, at], [1, 1.06], CLAMP) : interpolate(f, [at, at + 14], [1.06, 14], { ...CLAMP, easing: Easing.in(Easing.exp) });
+  const cover = interpolate(f, [at + 7, at + 14], [1, 0], CLAMP);
+  const drift = interpolate(f, [0, at + 30], [0, -160], CLAMP);
+  const subO = interpolate(f, [10, 18, at, at + 4], [0, 1, 1, 0], CLAMP);
+  const fs = fitSize(text, size, w * 0.9, 900);
+  const innerO = interpolate(f, [at + 6, at + 14], [0, 1], CLAMP);
+  const defaultFill = (
+    <AbsoluteFill style={{ background: `linear-gradient(120deg, ${t.accent} 0%, ${t.accent2} 45%, ${t.accent} 90%)`, backgroundSize: "200% 200%", backgroundPosition: `${(f * 1.4) % 200}% 50%` }}>
+      <AbsoluteFill style={{ backgroundImage: `repeating-linear-gradient(135deg, rgba(255,255,255,0.18) 0 18px, transparent 18px 60px)`, transform: `translateX(${drift}px)` }} />
+    </AbsoluteFill>
+  );
+  return (
+    <AbsoluteFill style={{ isolation: "isolate" }}>
+      <AbsoluteFill style={{ transform: `translateY(${f < at ? drift * 0.25 : 0}px)` }}>{fill ?? defaultFill}</AbsoluteFill>
+      {inner && f >= at + 6 ? (
+        <AbsoluteFill style={{ opacity: innerO }}>
+          <Sequence from={at + 6} layout="none">
+            {inner}
+          </Sequence>
+        </AbsoluteFill>
+      ) : null}
+      {cover > 0 ? (
+        <AbsoluteFill
+          style={{
+            background: light ? "#ffffff" : "#000000",
+            mixBlendMode: light ? "screen" : "multiply",
+            opacity: cover,
+            alignItems: "center",
+            justifyContent: "center",
+          }}
+        >
+          <div
+            style={{
+              fontFamily: FONT,
+              fontWeight: 900,
+              fontSize: fs,
+              lineHeight: 0.9,
+              letterSpacing: "-0.03em",
+              color: light ? "#000000" : "#ffffff",
+              textAlign: "center",
+              whiteSpace: "pre-line",
+              transform: `scale(${zoom})`,
+            }}
+          >
+            {text}
+          </div>
+        </AbsoluteFill>
+      ) : null}
+      {cover > 0 && light ? <AbsoluteFill style={{ background: t.bg, mixBlendMode: "multiply", opacity: cover, pointerEvents: "none" }} /> : null}
+      {sub ? (
+        <div style={{ position: "absolute", left: 0, right: 0, top: h / 2 + fs * 0.45 * text.split("\n").length + 40, textAlign: "center", fontFamily: FONT, fontWeight: 600, fontSize: 52, color: t.fg, opacity: subO }}>{sub}</div>
+      ) : null}
+    </AbsoluteFill>
+  );
+};
+
+/**
+ * Komposisi judul (children) tersusun dari 5x5 kepingan 3D yang merapat dari tengah ke luar dalam ~16 frame
+ * (sudah terbaca sejak awal), diam, lalu (opsional) pecah terbang keluar pada frame `out`.
+ */
+export const HookFracture: React.FC<{ children?: React.ReactNode; grid?: number; out?: number; seed?: number }> = ({ children, grid = 5, out, seed = 3 }) => {
+  const { w, h } = useSize();
+  const f = useCurrentFrame();
+  const cw = w / grid;
+  const ch = h / grid;
+  const tiles = [];
+  for (let r = 0; r < grid; r++) {
+    for (let c = 0; c < grid; c++) {
+      const k = r * grid + c;
+      const dx = c - (grid - 1) / 2;
+      const dy = r - (grid - 1) / 2;
+      const dist = Math.hypot(dx, dy);
+      const lag = dist * 2.2;
+      const p = interpolate(f, [lag, lag + 14], [0, 1], { ...CLAMP, easing: Easing.out(Easing.cubic) });
+      const rx = (random(`fx${seed}${k}`) - 0.5) * 70;
+      const ry = (random(`fy${seed}${k}`) - 0.5) * 70;
+      const z = -260 - random(`fz${seed}${k}`) * 380;
+      let tx = dx * 70 * (1 - p);
+      let ty = dy * 70 * (1 - p);
+      let tz = z * (1 - p);
+      let rotX = rx * (1 - p);
+      let rotY = ry * (1 - p);
+      let op = interpolate(p, [0, 0.25], [0.55, 1], CLAMP);
+      if (out !== undefined && f >= out) {
+        const q = interpolate(f, [out + dist * 1.2, out + dist * 1.2 + 16], [0, 1], { ...CLAMP, easing: Easing.in(Easing.cubic) });
+        const ang = Math.atan2(dy || 0.01, dx || 0.01);
+        tx += Math.cos(ang) * w * 0.9 * q;
+        ty += Math.sin(ang) * h * 0.6 * q;
+        tz += 500 * q;
+        rotX += rx * 3 * q;
+        rotY += ry * 3 * q;
+        op *= 1 - q;
+      }
+      tiles.push(
+        <div
+          key={k}
+          style={{
+            position: "absolute",
+            inset: 0,
+            clipPath: `inset(${r * ch - 0.5}px ${w - (c + 1) * cw - 0.5}px ${h - (r + 1) * ch - 0.5}px ${c * cw - 0.5}px)`,
+            transformOrigin: `${(c + 0.5) * cw}px ${(r + 0.5) * ch}px`,
+            transform: `translate3d(${tx}px, ${ty}px, ${tz}px) rotateX(${rotX}deg) rotateY(${rotY}deg)`,
+            opacity: op,
+          }}
+        >
+          <AbsoluteFill style={{ alignItems: "center", justifyContent: "center" }}>{children}</AbsoluteFill>
+        </div>,
+      );
+    }
+  }
+  return <AbsoluteFill style={{ perspective: 1400, transformStyle: "preserve-3d" }}>{tiles}</AbsoluteFill>;
+};
+
+/**
+ * Makna yang tertunda: tiap huruf dipotong jadi beberapa pita yang berserakan dan menyala acak;
+ * pada frame `at` semua pita jatuh ke tempatnya sekaligus (kilat aksen) dan kata baru terbaca.
+ */
+export const HookReveal: React.FC<{ text: string; size?: number; at?: number; bands?: number; color?: string; seed?: number }> = ({ text, size = 230, at = 36, bands = 4, color, seed = 7 }) => {
+  const t = useTheme();
+  const { w } = useSize();
+  const f = useCurrentFrame();
+  const fs = fitSize(text, size, w * 0.88, 900);
+  const chars = [...text];
+  const flash = interpolate(f, [at, at + 2, at + 16], [0, 1, 0], CLAMP);
+  const settle = interpolate(f, [at - 4, at], [0, 1], { ...CLAMP, easing: Easing.in(Easing.cubic) });
+  return (
+    <div style={{ display: "flex", justifyContent: "center", alignItems: "center", fontFamily: FONT, fontWeight: 900, fontSize: fs, lineHeight: 1, letterSpacing: "-0.02em", whiteSpace: "pre" }}>
+      {chars.map((ch, i) => (
+        <span key={i} style={{ position: "relative", display: "inline-block" }}>
+          <span style={{ visibility: "hidden" }}>{ch}</span>
+          {Array.from({ length: bands }, (_, b) => {
+            const id = `${seed}-${i}-${b}`;
+            const on = random(`on${id}`) * (at - 10);
+            const lit = interpolate(f, [on, on + 4], [0, 1], CLAMP);
+            const ox = (random(`x${id}`) - 0.5) * fs * 0.9;
+            const oy = (random(`y${id}`) - 0.5) * fs * 0.7;
+            const rot = (random(`r${id}`) - 0.5) * 50;
+            const top = (b / bands) * 100;
+            const bot = 100 - ((b + 1) / bands) * 100;
+            return (
+              <span
+                key={b}
+                style={{
+                  position: "absolute",
+                  left: 0,
+                  top: 0,
+                  clipPath: `inset(${top}% -5% ${bot}% -5%)`,
+                  transform: `translate(${ox * (1 - settle)}px, ${oy * (1 - settle)}px) rotate(${rot * (1 - settle)}deg)`,
+                  color: f >= at ? color ?? t.fg : lit > 0 ? (b % 2 ? t.accent : t.fg) : "transparent",
+                  opacity: f >= at ? 1 : lit * 0.85,
+                  textShadow: flash > 0 ? `0 0 ${36 * flash}px ${t.accent}` : undefined,
+                }}
+              >
+                {ch}
+              </span>
+            );
+          })}
+        </span>
+      ))}
+    </div>
+  );
+};
+
+/* Titik-titik dari teks yang dirasterisasi di kanvas (sekali per teks/ukuran), untuk OutroGrain. */
+const grainCache = new Map<string, [number, number][]>();
+const textPoints = (text: string, fontSize: number, maxW: number, step: number): [number, number][] => {
+  const key = `${text}|${fontSize}|${maxW}|${step}`;
+  const hit = grainCache.get(key);
+  if (hit) return hit;
+  const pts: [number, number][] = [];
+  if (typeof document !== "undefined") {
+    const lines = text.split("\n");
+    const cv = document.createElement("canvas");
+    cv.width = Math.ceil(maxW);
+    cv.height = Math.ceil(fontSize * 1.15 * lines.length + fontSize * 0.3);
+    const ctx = cv.getContext("2d")!;
+    ctx.fillStyle = "#fff";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.font = `800 ${fontSize}px ${FONT}`;
+    lines.forEach((ln, i) => ctx.fillText(ln, cv.width / 2, fontSize * 0.65 + i * fontSize * 1.15, maxW));
+    const data = ctx.getImageData(0, 0, cv.width, cv.height).data;
+    for (let y = 0; y < cv.height; y += step) for (let x = 0; x < cv.width; x += step) if (data[(y * cv.width + x) * 4 + 3] > 128) pts.push([x - cv.width / 2, y - cv.height / 2]);
+  }
+  grainCache.set(key, pts);
+  return pts;
+};
+
+/**
+ * Penutup: kalimat `from` buyar jadi butiran yang mendidih di dalam kotak seleksi bergaris,
+ * lalu memadat jadi kata pendek `to` yang lebih besar dan menyala (ajakan / kesimpulan).
+ */
+export const OutroGrain: React.FC<{ from: string; to: string; size?: number; toSize?: number; delay?: number; color?: string }> = ({ from, to, size = 78, toSize = 190, delay = 0, color }) => {
+  const t = useTheme();
+  const { w } = useSize();
+  const f = useCurrentFrame() - delay;
+  const c = color ?? t.accent;
+  const maxW = w * 0.9;
+  const A = textPoints(from, fitSize(from, size, maxW, 800), maxW, 6);
+  const fsA = fitSize(from, size, maxW, 800);
+  const fsB = fitSize(to, toSize, maxW, 800);
+  const B = textPoints(to, fsB, maxW, 7);
+  const N = Math.min(1600, Math.max(A.length, B.length));
+  const crumble = interpolate(f, [8, 17], [0, 1], { ...CLAMP, easing: Easing.out(Easing.cubic) });
+  const gather = interpolate(f, [30, 44], [0, 1], { ...CLAMP, easing: Easing.inOut(Easing.cubic) });
+  const crisp = interpolate(f, [44, 52], [0, 1], CLAMP);
+  const box = interpolate(f, [10, 16, 40, 46], [0, 1, 1, 0], CLAMP);
+  const dots = [];
+  if (A.length && B.length && f >= 8 && crisp < 1) {
+    for (let i = 0; i < N; i++) {
+      const a = A[Math.floor((i * A.length) / N)];
+      const b = B[Math.floor((i * B.length) / N)];
+      const sx = (random(`gx${i}`) - 0.5) * 90 * crumble;
+      const sy = (random(`gy${i}`) - 0.5) * 60 * crumble;
+      const boil = Math.sin(f * 0.6 + i) * 6 * crumble * (1 - gather);
+      const x = interpolate(gather, [0, 1], [a[0] + sx + boil, b[0]]);
+      const y = interpolate(gather, [0, 1], [a[1] + sy - boil, b[1]]);
+      dots.push(<circle key={i} cx={x} cy={y} r={gather > 0.5 ? 3.2 : 2.6} fill={gather > 0.3 ? c : t.fg} opacity={(1 - crisp) * (0.55 + 0.45 * random(`go${i}`))} />);
+    }
+  }
+  return (
+    <div style={{ position: "relative", width: maxW, height: Math.max(size * 3, toSize * 1.6), display: "flex", alignItems: "center", justifyContent: "center" }}>
+      {f < 10 ? <div style={{ fontFamily: FONT, fontWeight: 800, fontSize: fsA, color: t.fg, textAlign: "center", whiteSpace: "pre-line", lineHeight: 1.15 }}>{from}</div> : null}
+      {box > 0 ? (
+        <div
+          style={{
+            position: "absolute",
+            inset: "8% 2%",
+            border: `2px dashed ${t.muted}`,
+            borderRadius: 18,
+            opacity: box * 0.8,
+            backgroundImage: `repeating-linear-gradient(45deg, ${t.glow} 0 6px, transparent 6px 22px)`,
+          }}
+        />
+      ) : null}
+      <svg style={{ position: "absolute", left: "50%", top: "50%", overflow: "visible" }} width={1} height={1}>
+        {dots}
+      </svg>
+      {crisp > 0 ? (
+        <div
+          style={{
+            position: "absolute",
+            fontFamily: FONT,
+            fontWeight: 800,
+            fontSize: fsB,
+            lineHeight: 1.15,
+            color: c,
+            textAlign: "center",
+            whiteSpace: "pre-line",
+            opacity: crisp,
+            transform: `scale(${interpolate(crisp, [0, 1], [1.04, 1])})`,
+            textShadow: `0 0 ${30 * crisp}px ${t.glow}`,
+          }}
+        >
+          {to}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Penutup lockup: cincin neon besar menyusut cepat jadi lencana bulat berisi ikon (dengan pantulan),
+ * lencana bergeser ke kiri, huruf `title` meluncur masuk satu per satu, lalu `tagline` beraksen muncul.
+ */
+export const OutroLockup: React.FC<{ title: string; tagline?: string; icon?: IconName; delay?: number }> = ({ title, tagline, icon = "bell", delay = 0 }) => {
+  const t = useTheme();
+  const { w } = useSize();
+  const f = useCurrentFrame() - delay;
+  const ts = fitSize(title, 150, w * 0.58, 800);
+  const badge = ts * 1.25;
+  const ringR = interpolate(f, [2, 22], [w * 0.55, badge / 2], { ...CLAMP, easing: Easing.in(Easing.cubic) });
+  const over = f < 22 ? 1 : 1 + 0.18 * Math.exp(-(f - 22) / 4) * Math.cos((f - 22) * 0.9);
+  const solid = f >= 22;
+  const iconIn = interpolate(f, [22, 28], [0, 1], CLAMP);
+  const slide = interpolate(f, [34, 50], [0, 1], { ...CLAMP, easing: Easing.inOut(Easing.cubic) });
+  const titleW = textWidth(title, ts, 800);
+  const gap = 34;
+  // Lockup akhir (lencana + celah + judul) berada di tengah: lencana bergeser ke kiri sebesar setengah (celah + judul).
+  const shift = (-(titleW + gap) / 2) * slide;
+  const titleLeft = (badge + gap - titleW) / 2; // tepi kiri judul relatif ke tengah
+  const tagO = interpolate(f, [76, 88], [0, 1], CLAMP);
+  return (
+    <div style={{ position: "relative", width: w, height: badge * 3, display: "flex", alignItems: "center", justifyContent: "center" }}>
+      <div style={{ position: "absolute", left: "50%", top: "50%", transform: `translate(calc(-50% + ${shift}px), -50%) scale(${over})` }}>
+        {solid ? (
+          <div style={{ width: badge, height: badge, borderRadius: "50%", background: t.accent, display: "flex", alignItems: "center", justifyContent: "center", boxShadow: `0 0 40px ${t.glow}` }}>
+            <div style={{ opacity: iconIn, transform: `scale(${0.6 + 0.4 * iconIn})` }}>
+              <Icon name={icon} size={badge * 0.55} color={t.bg} />
+            </div>
+          </div>
+        ) : (
+          <svg width={ringR * 2 + 40} height={ringR * 2 + 40} viewBox={`${-ringR - 20} ${-ringR - 20} ${ringR * 2 + 40} ${ringR * 2 + 40}`} style={{ overflow: "visible" }}>
+            <circle r={ringR} fill="none" stroke={t.accent} strokeWidth={Math.max(10, ringR * 0.09)} strokeDasharray={`${ringR * 5.6} ${ringR * 0.7}`} transform={`rotate(${f * 9})`} style={{ filter: `drop-shadow(0 0 18px ${t.accent})` }} />
+          </svg>
+        )}
+      </div>
+      <div style={{ position: "absolute", left: "50%", top: "50%", transform: `translate(${titleLeft}px, -50%)`, display: "flex", fontFamily: FONT, fontWeight: 800, fontSize: ts, color: t.fg, whiteSpace: "pre" }}>
+        {[...title].map((ch, i) => {
+          const s = 50 + i * 2.5;
+          const p = interpolate(f, [s, s + 8], [0, 1], { ...CLAMP, easing: Easing.out(Easing.cubic) });
+          return (
+            <span key={i} style={{ display: "inline-block", opacity: p, transform: `translateX(${(1 - p) * -40}px)`, clipPath: "inset(-10% -10% -10% -10%)" }}>
+              {ch}
+            </span>
+          );
+        })}
+      </div>
+      {tagline ? (
+        <div style={{ position: "absolute", left: 0, right: 0, top: `calc(50% + ${badge * 0.75}px)`, textAlign: "center", fontFamily: FONT, fontWeight: 600, fontSize: 50, color: t.accent, opacity: tagO, transform: `translateY(${(1 - tagO) * 20}px)`, padding: "0 60px" }}>
+          {tagline}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
+/**
+ * Rekap 3 kata: tiga baris tulisan neon berongga di dinding gelap miring, baris ganjil/genap bergulir berlawanan,
+ * menyala bergiliran; pada frame `off` (opsional) padam baris demi baris.
+ */
+export const OutroMarquee: React.FC<{ words: [string, string, string] | string[]; size?: number; off?: number; speed?: number }> = ({ words, size = 190, off, speed = 6 }) => {
+  const t = useTheme();
+  const { w, h } = useSize();
+  const f = useCurrentFrame();
+  const rows = words.slice(0, 3);
+  return (
+    <AbsoluteFill style={{ background: "#0b0a0f", overflow: "hidden" }}>
+      <AbsoluteFill
+        style={{
+          backgroundImage:
+            "repeating-linear-gradient(0deg, rgba(255,255,255,0.05) 0 2px, transparent 2px 64px), repeating-linear-gradient(90deg, rgba(255,255,255,0.035) 0 2px, transparent 2px 128px)",
+        }}
+      />
+      <AbsoluteFill style={{ transform: "rotate(-8deg) scale(1.25)", justifyContent: "center", gap: size * 0.35 }}>
+        {rows.map((word, r) => {
+          const ign = interpolate(f, [r * 6, r * 6 + 6], [0, 1], CLAMP);
+          const down = off === undefined ? 1 : interpolate(f, [off + r * 6, off + r * 6 + 4], [1, 0], CLAMP);
+          const phase = (Math.floor(f / 10) + r) % 3 === 0 ? 1 : 0.45;
+          const lit = ign * down * phase;
+          const dir = r % 2 ? 1 : -1;
+          const unit = `${word.toUpperCase()}   ·   `;
+          const unitW = textWidth(unit, size, 900);
+          const x = ((f * speed * dir) % unitW) - unitW;
+          const col = r === 1 ? t.accent2 : t.accent;
+          return (
+            <div key={r} style={{ whiteSpace: "pre", transform: `translateX(${x}px)`, fontFamily: FONT, fontWeight: 900, fontSize: size, lineHeight: 1, color: "transparent", WebkitTextStroke: `4px ${lit > 0.5 ? col : "rgba(255,255,255,0.22)"}`, textShadow: lit > 0.5 ? `0 0 18px ${col}, 0 0 50px ${col}` : "none", opacity: 0.35 + 0.65 * ign * down }}>
+              {unit.repeat(Math.ceil((w * 2.4) / unitW) + 1)}
+            </div>
+          );
+        })}
+      </AbsoluteFill>
+      <AbsoluteFill style={{ background: `radial-gradient(ellipse at 50% 50%, transparent 40%, rgba(0,0,0,${h > w ? 0.55 : 0.45}) 100%)` }} />
+    </AbsoluteFill>
   );
 };

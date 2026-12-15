@@ -65,6 +65,12 @@ export const EFEK: { id: string; nama: string; ket: string; kit: string }[] = [
   { id: "transisi-lingkaran", nama: "Transisi lingkaran", ket: "Adegan baru muncul dari lingkaran yang membesar", kit: "IrisWipe" },
   { id: "layar-terbagi", nama: "Layar terbagi", ket: "2-4 panel berjalan bersamaan", kit: "SplitScreen" },
   { id: "busur-angka", nama: "Busur angka", ket: "Angka berputar seperti piringan lalu berhenti", kit: "CountdownArc" },
+  { id: "kata-jendela", nama: "Kata jendela", ket: "Pembuka: kata raksasa berisi visual, lalu melesat menelan layar", kit: "HookMask" },
+  { id: "kepingan-judul", nama: "Kepingan judul", ket: "Pembuka: judul tersusun dari kepingan 3D, bisa pecah keluar", kit: "HookFracture" },
+  { id: "makna-tertunda", nama: "Makna tertunda", ket: "Pembuka: potongan huruf berserakan, lalu terbaca serentak", kit: "HookReveal" },
+  { id: "butiran-memadat", nama: "Butiran memadat", ket: "Penutup: kalimat buyar jadi butiran, memadat jadi satu kata", kit: "OutroGrain" },
+  { id: "lockup-ajakan", nama: "Lockup ajakan", ket: "Penutup: cincin menyusut jadi lencana + ajakan", kit: "OutroLockup" },
+  { id: "rekap-neon", nama: "Rekap neon", ket: "Penutup: tiga kata kunci neon bergulir", kit: "OutroMarquee" },
 ];
 
 /** Musik latar sintetis (automation/musik.ts -> public/music/<id>.wav), bebas lisensi & klaim Content ID. */

@@ -5,7 +5,9 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { apiKeyReady, arahanThumbnail, cekIklan, cekRetensi, retensiOtomatis, IklanSchema, konteksBab, konteksSeri, konteksShortBab, rencanaSeri, perbaikiIklan, perbaikiRetensi, RetensiSchema, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
+import { ambilFrame, titikCek } from "./qa";
+import type { JobData } from "../src/auto/types";
+import { apiKeyReady, arahanThumbnail, kandidatThumbnail, cekIklan, cekRetensi, retensiOtomatis, IklanSchema, konteksBab, konteksSeri, konteksShortBab, rencanaSeri, perbaikiIklan, perbaikiRetensi, RetensiSchema, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
 import { BAHASA_LABEL, DEFAULT_CONFIG, EFEK, FONTS, FORMAT, GAYA_LABEL, MASKOT, MUSIK, normalizeConfig, SFX, SUARA } from "./config";
 import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
@@ -712,6 +714,45 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   }
 
   // Thumbnail otomatis: Claude (langganan / API) melihat frame dan memberi arahan tata letak; efek dibuat di browser.
+  // 3 calon thumbnail terbaik: server mengambil beberapa frame dari video, Claude memilih 3 + tata letak + skor klik.
+  mm = p.match(/^\/api\/jobs\/([^/]+)\/thumbnail-kandidat$/);
+  if (m === "POST" && mm) {
+    const id = safeId(decodeURIComponent(mm[1]));
+    if (!id || !mine(id)) return json(res, 404, { error: "Video tidak ditemukan" });
+    if (creatorGate()) return;
+    const dir = jobDirOf(id);
+    const video = path.join(dir, "video.mp4");
+    let jobData: JobData | null = null;
+    try {
+      jobData = JSON.parse(fs.readFileSync(path.join(dir, "job.json"), "utf8")) as JobData;
+    } catch {
+      jobData = null;
+    }
+    if (!fs.existsSync(video) || !jobData) return json(res, 400, { error: "Video belum ada." });
+    const job = loadJob(id)!;
+    const cfg = (job.config ?? {}) as { bahasa?: string; rasio?: string };
+    const paket = job.youtube as { thumbnail?: string[]; judulDipilih?: string } | null;
+    const plan = job.plan as { judul?: string } | null;
+    return jsonKeepAlive(req, res, me.openId, async () => {
+      const usage: UsageEntry[] = [];
+      const track = recorder(dir);
+      const tdir = path.join(dir, "thumbkand");
+      try {
+        const titik = titikCek(jobData, tdir);
+        if (!(await ambilFrame(video, titik))) throw new Error("Frame video gagal diambil.");
+        const hasil = await kandidatThumbnail(
+          titik.map((t) => ({ file: t.file, detik: t.detik })),
+          { judul: paket?.judulDipilih || plan?.judul || "", bahasa: cfg.bahasa ?? "id", rasio: cfg.rasio ?? "9:16", pilihan: (paket?.thumbnail ?? []).slice(0, 5) },
+          (u) => (usage.push(u), track(u)),
+          mode,
+        );
+        return { pilihan: hasil.pilihan.map((x) => ({ ...x, detik: titik[x.gambar - 1].detik })), ringkasan: hasil.ringkasan, usage };
+      } finally {
+        fs.rmSync(tdir, { recursive: true, force: true });
+      }
+    });
+  }
+
   mm = p.match(/^\/api\/jobs\/([^/]+)\/thumbnail-claude$/);
   if (m === "POST" && mm) {
     const id = safeId(decodeURIComponent(mm[1]));

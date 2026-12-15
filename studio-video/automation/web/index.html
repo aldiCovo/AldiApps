@@ -404,6 +404,13 @@
   .th-ctl input[type=range] { width: 100%; }
   .th-ai { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 4px; }
   .th-ai select { width: auto; }
+  #thKandList { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  #thKandList .ringkas { grid-column: 1 / -1; font-size: 13px; color: var(--muted); }
+  .th-kand { position: relative; cursor: pointer; border-radius: 10px; overflow: hidden; border: 2px solid var(--line); background: #000; }
+  .th-kand.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); }
+  .th-kand img { width: 100%; display: block; }
+  .th-kand b { position: absolute; top: 6px; left: 6px; background: rgba(0,0,0,.72); color: #fff; font-size: 12px; padding: 2px 8px; border-radius: 999px; }
+  .th-kand small { display: block; padding: 6px 8px; font-size: 11px; line-height: 1.35; color: #ddd; background: #111; }
   .th-ai-list { display: flex; gap: 8px; flex-wrap: wrap; }
   .th-ai-list img { height: 64px; border-radius: 8px; cursor: pointer; outline: 3px solid transparent; }
   .th-ai-list img.on { outline-color: #7b4dff; }
@@ -722,12 +729,14 @@
                   <div class="wide"><label class="yt-lbl" for="thTime">Gambar dari video (geser untuk memilih momen)</label><input type="range" id="thTime" min="0" max="10" step="0.1" value="1"></div>
                   <div class="wide th-ai">
                     <select id="thNuansa" aria-label="Nuansa AI"><option value="dramatis">Dramatis</option><option value="pop">Cerah pop</option><option value="gelap">Gelap sinematik</option><option value="neon">Neon</option></select>
-                    <button class="btn primary" id="thClaude" title="Claude melihat frame lalu memilih zoom ke subjek, teks, template, penanda, emoji, dan warna. Gratis dengan langganan Claude.">🎯 Thumbnail otomatis (Claude)</button>
+                    <button class="btn primary" id="thKandidat" title="Claude melihat beberapa momen dari video, memilih 3 frame terbaik, lalu menyusun 3 thumbnail berbeda dengan perkiraan daya klik">🏆 3 thumbnail terbaik</button>
+                    <button class="btn ghost" id="thClaude" title="Claude melihat frame lalu memilih zoom ke subjek, teks, template, penanda, emoji, dan warna. Gratis dengan langganan Claude.">🎯 Thumbnail otomatis (Claude)</button>
                     <button class="btn" id="thAi">✨ Percantik dengan AI</button>
                     <button class="btn ghost hidden" id="thAsli">Pakai frame asli</button>
                   </div>
                   <div class="wide th-ai-list" id="thAiList"></div>
                   <p class="wide meter hidden" id="thArahInfo" style="margin:0"></p>
+                  <div class="wide hidden" id="thKandList"></div>
                   <div><label class="yt-lbl" for="thTeks">Teks</label><select id="thTeks"></select></div>
                   <div><label class="yt-lbl" for="thCustom">Atau tulis sendiri</label><input type="text" id="thCustom" maxlength="40" placeholder="2-4 kata"></div>
                   <div><label class="yt-lbl" for="thGaya">Template</label><select id="thGaya">
@@ -1549,7 +1558,7 @@ function renderYt(j) {
   thVid.src = "/media/" + encodeURIComponent(j.id) + "/video.mp4";
   thVid.onloadedmetadata = () => { $("#thTime").max = Math.max(0.1, thVid.duration - 0.1).toFixed(1); $("#thTime").value = Math.min(1, thVid.duration / 2).toFixed(1); thVid.currentTime = +$("#thTime").value; };
   thVid.onseeked = () => drawThumb();
-  thBg = null; thArah = null; thAiImgs.length = 0; $("#thAiList").innerHTML = ""; $("#thAsli").classList.add("hidden"); $("#thArahInfo").classList.add("hidden");
+  thBg = null; thArah = null; thAiImgs.length = 0; $("#thAiList").innerHTML = ""; thKand = []; $("#thKandList").innerHTML = ""; $("#thKandList").classList.add("hidden"); $("#thAsli").classList.add("hidden"); $("#thArahInfo").classList.add("hidden");
   $("#thAi").classList.toggle("hidden", !(status && status.thumbnailAi));
   $("#thNuansa").classList.toggle("hidden", !(status && status.thumbnailAi));
   $("#thAiInfo").classList.toggle("hidden", !(status && status.thumbnailAi));
@@ -1758,6 +1767,39 @@ $("#thClaude").onclick = (e) => busyBtn(e.currentTarget, "Claude melihat frame�
   $("#thArahInfo").textContent = "Arahan Claude: " + a.alasan + " Semua pilihan di bawah tetap bisa diubah.";
   $("#thArahInfo").classList.remove("hidden"); $("#thAsli").classList.remove("hidden");
   await drawThumb();
+  api("/api/jobs/" + encodeURIComponent(currentJob.id)).then(j => renderBiaya(j.biaya)).catch(() => {});
+});
+/* ---------- 3 calon thumbnail terbaik ---------- */
+let thKand = [];
+const seekVid = (t) => new Promise((res) => { const done = () => { thVid.removeEventListener("seeked", done); res(); }; thVid.addEventListener("seeked", done); thVid.currentTime = t; setTimeout(done, 3000); });
+async function terapkanKandidat(p) {
+  $("#thTime").value = Math.min(+$("#thTime").max, p.detik).toFixed(1);
+  await seekVid(p.detik);
+  thArah = p; thBg = null;
+  const opsi = [...$("#thTeks").options];
+  const cocok = opsi.find(o => o.value.toUpperCase() === p.teks);
+  if (cocok) { $("#thTeks").value = cocok.value; $("#thCustom").value = ""; } else $("#thCustom").value = p.teks;
+  $("#thGaya").value = p.template; $("#thPos").value = p.posisi; $("#thAksen").value = p.aksen; $("#thEmoji").value = p.emoji; $("#thBingkai").checked = false;
+  $("#thArahInfo").textContent = `Skor klik ${p.skor}/10: ${p.alasan} Semua pilihan di bawah tetap bisa diubah.`;
+  $("#thArahInfo").classList.remove("hidden"); $("#thAsli").classList.remove("hidden");
+  document.querySelectorAll("#thAiList img").forEach(el => el.classList.remove("on"));
+  await drawThumb();
+}
+$("#thKandidat").onclick = (e) => busyBtn(e.currentTarget, "Claude memilih 3 momen terbaik…", async () => {
+  if (!currentJob || !thVid.videoWidth) throw new Error("Video belum termuat.");
+  const r = await api("/api/jobs/" + encodeURIComponent(currentJob.id) + "/thumbnail-kandidat", {});
+  thKand = r.pilihan || [];
+  const box = $("#thKandList");
+  const gambar = [];
+  for (const p of thKand) { await terapkanKandidat(p); gambar.push($("#thCanvas").toDataURL("image/jpeg", 0.8)); }
+  box.innerHTML = `<div class="ringkas">🏆 ${esc(r.ringkasan || "")} Klik salah satu untuk dipakai & diedit, lalu Simpan thumbnail.</div>` +
+    thKand.map((p, i) => `<div class="th-kand ${i === 0 ? "on" : ""}" data-k="${i}"><img src="${gambar[i]}" alt="Calon thumbnail ${i + 1}"><b>${i === 0 ? "⭐ " : ""}${p.skor}/10</b><small>${esc(p.alasan)}</small></div>`).join("");
+  box.classList.remove("hidden");
+  box.querySelectorAll("[data-k]").forEach(el => el.onclick = async () => {
+    box.querySelectorAll(".th-kand").forEach(x => x.classList.toggle("on", x === el));
+    await terapkanKandidat(thKand[+el.dataset.k]);
+  });
+  if (thKand[0]) await terapkanKandidat(thKand[0]);
   api("/api/jobs/" + encodeURIComponent(currentJob.id)).then(j => renderBiaya(j.biaya)).catch(() => {});
 });
 function thPakai(img, simpanArah) {

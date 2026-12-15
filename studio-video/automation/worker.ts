@@ -5,6 +5,7 @@
 //   STUDIO_URL=https://studio.aldiab.ai.id   (alamat Studio di server)
 //   WORKER_TOKEN=...                          (sama persis dengan WORKER_TOKEN di server)
 //   WORKER_NAME=laptop-i7                     (opsional, nama yang tampil di Studio)
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -182,6 +183,65 @@ async function handle(c: Claim) {
   }
 }
 
+/* ----- Pembaruan otomatis: samakan kode render laptop dengan server (git pull + npm install), lalu mulai ulang ----- */
+
+const UPDATE_EVERY_MS = 60_000;
+let lastVersionCheck = 0;
+const triedFor = new Set<string>(); // sidik jari server yang sudah dicoba disamakan (hindari pull berulang)
+
+const sh = (cmd: string, args: string[], timeoutMs = 300_000) => {
+  const r = spawnSync(cmd, args, { cwd: ROOT, encoding: "utf8", shell: process.platform === "win32", timeout: timeoutMs });
+  return { ok: r.status === 0, out: `${r.stdout ?? ""}${r.stderr ?? ""}`.trim() };
+};
+const fileHash = (rel: string) => {
+  const f = path.join(ROOT, rel);
+  return fs.existsSync(f) ? fs.readFileSync(f, "utf8").replace(/\r\n/g, "\n") : "";
+};
+
+/** Jalankan ulang worker ini (kode worker sendiri bisa ikut berubah). Proses lama menunggu lalu keluar dengan kode yang sama. */
+function restartSelf(): Promise<never> {
+  log("Memulai ulang worker dengan kode terbaru...");
+  const child = spawn(process.execPath, [...process.execArgv, ...process.argv.slice(1)], { stdio: "inherit", cwd: ROOT, env: process.env });
+  child.on("exit", (code) => process.exit(code ?? 0));
+  // Proses ini hanya menunggu anaknya selesai: janji yang tidak pernah selesai menghentikan putaran pengambil pekerjaan.
+  return new Promise<never>(() => undefined);
+}
+
+/**
+ * Bila sidik jari kode render server berbeda dengan laptop: git pull --ff-only (hanya di branch main tanpa perubahan
+ * lokal), npm install bila daftar paket berubah, lalu mulai ulang. Restart hanya bila ada yang benar-benar berubah,
+ * jadi bila server belum di-deploy (atau laptop lebih baru) worker tetap jalan dengan peringatan, tanpa restart berulang.
+ */
+async function autoUpdate(): Promise<void> {
+  if (Date.now() - lastVersionCheck < UPDATE_EVERY_MS) return;
+  lastVersionCheck = Date.now();
+  if (env("WORKER_AUTO_UPDATE", "1") === "0") return;
+  const res = await fetch(`${URL_BASE}/api/worker/versi`, { headers: headers() }).catch(() => null);
+  if (!res?.ok) return; // server lama tanpa endpoint ini, atau sedang tidak terjangkau
+  const server = ((await res.json().catch(() => ({}))) as { srcHash?: string }).srcHash;
+  if (!server || server === srcHash(ROOT, true) || triedFor.has(server)) return;
+  triedFor.add(server);
+  log("Kode render server berbeda dengan laptop ini. Memperbarui otomatis...");
+  const branch = sh("git", ["rev-parse", "--abbrev-ref", "HEAD"]).out;
+  if (branch !== "main") return log(`Pembaruan otomatis dilewati: laptop sedang di branch "${branch}", bukan main. Perbarui manual bila perlu.`);
+  const dirty = sh("git", ["status", "--porcelain", "--untracked-files=no"]).out;
+  if (dirty) return log("Pembaruan otomatis dilewati: ada perubahan lokal di laptop (git status). Perbarui manual bila perlu.");
+  const head0 = sh("git", ["rev-parse", "HEAD"]).out;
+  const pkg0 = fileHash("package.json") + fileHash("package-lock.json");
+  const pull = sh("git", ["pull", "--ff-only", "-q"], 120_000);
+  if (!pull.ok) return log(`git pull gagal: ${pull.out.slice(-300)}`);
+  const head1 = sh("git", ["rev-parse", "HEAD"]).out;
+  if (head1 === head0) return log("Laptop sudah versi terbaru dari GitHub; server mungkin belum di-deploy. Lanjut dengan kode yang ada.");
+  log(`Kode diperbarui (${head0.slice(0, 7)} -> ${head1.slice(0, 7)}).`);
+  if (fileHash("package.json") + fileHash("package-lock.json") !== pkg0) {
+    log("Daftar paket berubah, menjalankan npm install (bisa beberapa menit)...");
+    const npm = sh("npm", ["install", "--no-audit", "--no-fund"], 900_000);
+    if (!npm.ok) log(`npm install gagal: ${npm.out.slice(-400)}`);
+  }
+  if (srcHash(ROOT, true) !== server) log("Catatan: kode render laptop masih berbeda dengan server (server mungkin belum di-deploy versi ini).");
+  return restartSelf();
+}
+
 async function main() {
   if (!TOKEN || TOKEN.length < 16) {
     console.error("Isi WORKER_TOKEN di .env (minimal 16 karakter, sama dengan di server).");
@@ -191,6 +251,7 @@ async function main() {
   let warned = false;
   for (;;) {
     try {
+      await autoUpdate().catch((e) => log(`Pembaruan otomatis gagal: ${(e as Error).message}`));
       const res = await fetch(`${URL_BASE}/api/worker/next`, { method: "POST", headers: headers() });
       if (res.status === 401) {
         if (!warned) log("Token ditolak server. Cek WORKER_TOKEN di kedua komputer.");

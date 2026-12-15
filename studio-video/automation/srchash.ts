@@ -15,8 +15,9 @@ function files(dir: string): string[] {
 }
 
 let cache: { root: string; hash: string } | null = null;
-export function srcHash(root: string): string {
-  if (cache?.root === root) return cache.hash;
+/** fresh = hitung ulang (worker setelah git pull); server cukup memakai cache karena kodenya hanya berubah saat deploy. */
+export function srcHash(root: string, fresh = false): string {
+  if (!fresh && cache?.root === root) return cache.hash;
   const h = crypto.createHash("sha256");
   const pkg = path.join(root, "package.json");
   if (fs.existsSync(pkg)) {

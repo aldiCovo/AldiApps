@@ -17,6 +17,9 @@ RUN npm ci && npm cache clean --force
 
 COPY --chown=node:node . .
 
+# Musik latar sintetis (automation/musik.ts) dibuat sekali di sini, bukan saat render pertama.
+RUN npx tsx automation/musik.ts && ls public/music
+
 # The app rewrites .env when TikTok rotates its refresh token and when a login script saves one,
 # so .env lives on the volume (/data/config) and stays writable. src/generated is rewritten for
 # every video and stays in the container.

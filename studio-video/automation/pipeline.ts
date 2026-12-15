@@ -4,10 +4,11 @@ import path from "node:path";
 import type { JobData, SceneWord } from "../src/auto/types";
 import { render, typecheck, writeGenerated, type RenderProgress } from "./build";
 import { blenderSystem, codeSystem, codeTimeoutMs, fixSceneCode, reviseSceneCode, writeSceneCode, type CodeSession, type Plan } from "./claude";
-import { DEFAULT_CONFIG, engineOf, normalizeConfig, SFX_IDS, size, SUARA, type VideoConfig } from "./config";
+import { DEFAULT_CONFIG, engineOf, musikUntuk, normalizeConfig, SFX_IDS, size, SUARA, type VideoConfig } from "./config";
 import { ROOT } from "./env";
 import { remoteRenderEnabled, renderRemote } from "./queue";
 import { ensureSfx } from "./sfx";
+import { ensureMusik } from "./musik";
 import { narrate, type SceneTimedWord } from "./tts";
 import { facebookReady, instagramReady, uploadFacebook, uploadInstagram } from "./upload/meta";
 import { tiktokReady, uploadTikTok } from "./upload/tiktok";
@@ -198,15 +199,18 @@ export async function produce(
   r.log("Membuat suara narasi + timing per kata...");
   const { scenes: timed, durations, sceneWords } = await voiceOver(plan, cfg, id, "narasi", r);
 
-  const musicDir = path.join(ROOT, "public", "music");
-  const tracks = fs.existsSync(musicDir) ? fs.readdirSync(musicDir).filter((f) => /\.(mp3|m4a|wav)$/i.test(f)) : [];
+  const lagu = musikUntuk(cfg, plan.musikLatar);
+  if (lagu) {
+    ensureMusik(path.join(ROOT, "public"));
+    r.log(`Musik latar: ${lagu}`);
+  }
   const { width, height } = size(cfg.rasio);
   const job: JobData = {
     id,
     fps: FPS,
     width,
     height,
-    music: tracks.length ? `music/${tracks[Math.floor(Math.random() * tracks.length)]}` : null,
+    music: lagu ? `music/${lagu}.wav` : null,
     sfx: true,
     ...(engine === "blender" ? { engine, maskot: cfg.maskot, font: cfg.font } : {}),
     ...(cfg.bahasa === "en" ? { lang: "en" as const } : {}),
@@ -345,6 +349,7 @@ export async function rerender(id: string, r: Reporter): Promise<void> {
   const codeFile = path.join(jobDir, codeFileOf(job));
   if (!fs.existsSync(codeFile)) throw new Error(`Job ini tidak punya ${codeFileOf(job)} tersimpan.`);
   ensureSfx(path.join(ROOT, "public"));
+  if (job.music) ensureMusik(path.join(ROOT, "public"));
   r.log("Render ulang dari kode tersimpan...");
   await buildVideo(job, fs.readFileSync(codeFile, "utf8"), null, path.join(jobDir, "video.mp4"), r, recorder(jobDir));
   r.stage?.("selesai");

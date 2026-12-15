@@ -6,9 +6,10 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import { apiKeyReady, arahanThumbnail, cekIklan, IklanSchema, perbaikiIklan, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
-import { BAHASA_LABEL, DEFAULT_CONFIG, EFEK, FONTS, FORMAT, GAYA_LABEL, MASKOT, normalizeConfig, SFX, SUARA } from "./config";
+import { BAHASA_LABEL, DEFAULT_CONFIG, EFEK, FONTS, FORMAT, GAYA_LABEL, MASKOT, MUSIK, normalizeConfig, SFX, SUARA } from "./config";
 import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
+import { cuplikanMusik } from "./musik";
 import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, trashJob, uploadJob, type Reporter, type Stage } from "./pipeline";
 import { appendLedger, cleanEntries, PRE_LANGKAH, recorder, thisMonth, type UsageEntry } from "./usage";
 import { clearCookie, sameOrigin, sessionCookie, sessionUser } from "./session";
@@ -58,11 +59,12 @@ const send = (openId: string, event: object) => {
 
 /** Storyboard dari browser -> Plan tervalidasi. Klien lama/gaya lain belum punya kolom baru: isi default. */
 function parsePlan(input: unknown) {
-  const raw = (input ?? {}) as { kicker?: string; judulPendek?: string; scenes?: Record<string, unknown>[] };
+  const raw = (input ?? {}) as { kicker?: string; judulPendek?: string; musikLatar?: string; scenes?: Record<string, unknown>[] };
   const parsed = PlanSchema.safeParse({
     ...raw,
     kicker: raw.kicker ?? "",
     judulPendek: raw.judulPendek ?? "",
+    musikLatar: MUSIK.some((m) => m.id === raw.musikLatar) ? raw.musikLatar : "tenang",
     scenes: Array.isArray(raw.scenes)
       ? raw.scenes.map((s) => ({ tahap: "", ket: "", bernomor: false, musik: "normal", jeda: 0, sfx: [], angka: [], ...s }))
       : raw.scenes,
@@ -249,6 +251,7 @@ const MIME: Record<string, string> = {
   ".jpg": "image/jpeg",
   ".css": "text/css; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".wav": "audio/wav",
   ".ttf": "font/ttf",
 };
 
@@ -377,6 +380,13 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   if (m === "GET" && (p === "/" || p === "/index.html")) return sendFile(req, res, path.join(WEB, me ? "index.html" : "landing.html"));
   if (m === "GET" && (p === "/terms" || p === "/privacy")) return sendFile(req, res, path.join(WEB, `${p.slice(1)}.html`));
   // Gambar contoh maskot pemandu (galeri di form Studio).
+  // Contoh musik latar (dibuat saat build image) untuk tombol dengar di form Studio.
+  const mu = p.match(/^\/musik\/([a-z0-9-]+)\.wav$/);
+  const cup = (m === "GET" || m === "HEAD") && mu ? cuplikanMusik(path.join(ROOT, "public"), mu[1]) : null;
+  if (cup) {
+    res.writeHead(200, { "Content-Type": "audio/wav", "Content-Length": cup.length, "Cache-Control": "public, max-age=86400" });
+    return res.end(m === "HEAD" ? undefined : cup);
+  }
   // Klip contoh gaya animasi & efek sinematik (galeri di form Studio) dan ikon tab browser.
   const ef = p.match(/^\/(efek|gaya)\/([a-z0-9-]+\.(?:jpg|mp4))$/);
   if ((m === "GET" || m === "HEAD") && ef) return sendFile(req, res, path.join(WEB, ef[1], ef[2]), false, "public, max-age=86400");
@@ -528,6 +538,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
       fonts: FONTS,
       format: FORMAT,
       efek: EFEK.map(({ id, nama, ket }) => ({ id, nama, ket })),
+      musik: MUSIK,
       sfx: SFX,
       // Kreator tidak melihat job orang lain di antrean render.
       render: isOwner ? render : { ...render, queue: render.queue.map((q) => ({ ...q, jobId: mine(q.jobId) ? q.jobId : "" })) },

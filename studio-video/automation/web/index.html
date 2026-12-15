@@ -555,6 +555,7 @@
           <div class="musik-grid" id="musikGrid"></div>
           <small id="musikKet" style="display:block;margin-top:6px;color:var(--muted)">Semua musik dibuat oleh Studio sendiri: bebas lisensi dan aman dari klaim hak cipta YouTube. Volume otomatis mengecil saat narasi.</small>
         </div>
+        <div class="wide" style="grid-column: 1 / -1"><label class="tt-check" style="margin:0"><input type="checkbox" id="cekVisual" checked><span>Cek visual otomatis<small>Setelah render, AI melihat beberapa frame video. Jika ada teks terpotong, layar kosong, atau tulisan rusak, AI memperbaiki dan merender ulang sekali. Menambah ~1 menit (lebih lama bila perlu render ulang) dan sedikit biaya token.</small></span></label></div>
         <div><label for="audiens">Target penonton</label><input type="text" id="audiens" /></div>
         <div class="wide" style="grid-column: span 2"><label for="gayaNarasi">Gaya narasi</label><input type="text" id="gayaNarasi" /></div>
         <div class="wide"><label for="catatan">Catatan tambahan <span class="opt">(opsional)</span></label><input type="text" id="catatan" placeholder="Contoh: sebutkan 3 fakta, akhiri dengan pertanyaan ke penonton" /></div>
@@ -760,8 +761,8 @@
 <script>
 const $ = (s) => document.querySelector(s);
 const PLAT_ICON = { TikTok: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path fill="currentColor" stroke="none" d="M16.6 5.82A4.28 4.28 0 0 1 15.54 3h-3.09v12.4a2.59 2.59 0 0 1-2.59 2.5 2.6 2.6 0 0 1 0-5.2c.27 0 .53.04.77.12V9.66a5.7 5.7 0 0 0-.77-.05 5.69 5.69 0 1 0 5.69 5.69V9.01a7.35 7.35 0 0 0 4.3 1.38V7.3a4.3 4.3 0 0 1-3.25-1.48z"/></svg>`, YouTube: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="5.5" width="19" height="13" rx="4"/><path d="M10 9.3v5.4l4.6-2.7z" fill="currentColor"/></svg>`, Instagram: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.2" cy="6.8" r=".8" fill="currentColor"/></svg>`, Facebook: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 21v-7.5h2.6l.4-3H14V8.7c0-.9.3-1.5 1.6-1.5H17V4.6c-.3 0-1.2-.1-2.3-.1-2.3 0-3.8 1.4-3.8 3.9v2.1H8.3v3H11V21"/></svg>` };
-const STAGE_ICON = { suara: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`, kode: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8l-5 4 5 4M16 8l5 4-5 4M13.5 5l-3 14"/></svg>`, cek: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>`, render: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 9l1.5-4.2 14.3 0L20 9M9.5 5l-1.5 4M15 5l-1.5 4"/></svg>`, selesai: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>` };
-const STAGES = [["suara","Suara"],["kode","Kode AI"],["cek","Cek kode"],["render","Render"],["selesai","Selesai"]];
+const STAGE_ICON = { suara: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></svg>`, kode: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 8l-5 4 5 4M16 8l5 4-5 4M13.5 5l-3 14"/></svg>`, cek: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l7 3v5c0 4.5-3 8.5-7 10-4-1.5-7-5.5-7-10V6z"/><path d="M9 12l2 2 4-4"/></svg>`, render: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9h16v10a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1zM4 9l1.5-4.2 14.3 0L20 9M9.5 5l-1.5 4M15 5l-1.5 4"/></svg>`, qa: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>`, selesai: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>` };
+const STAGES = [["suara","Suara"],["kode","Kode AI"],["cek","Cek kode"],["render","Render"],["qa","Cek visual"],["selesai","Selesai"]];
 let status = null, currentJob = null, cfgRasio = "9:16";
 const store = { get(k){ try { return JSON.parse(localStorage.getItem("studio."+k)); } catch { return null; } }, set(k,v){ try { localStorage.setItem("studio."+k, JSON.stringify(v)); } catch {} } };
 
@@ -848,7 +849,7 @@ function getConfig() {
     gaya: $("#gaya").value, bahasa: $("#bahasa").value || "id", audiens: $("#audiens").value, gayaNarasi: $("#gayaNarasi").value, suara: $("#suara").value, catatan: $("#catatan").value,
     format: $("#format").value, sudutPandang: $("#sudutPandang").value,
     maskot: cfgMaskotPakai ? cfgMaskot : "none", font: $("#font").value || "poppins",
-    efek: cfgEfekPakai ? cfgEfek : [], musik: cfgMusik };
+    efek: cfgEfekPakai ? cfgEfek : [], musik: cfgMusik, cekVisual: $("#cekVisual").checked };
 }
 function setConfig(c) {
   if (!c) return;
@@ -861,6 +862,7 @@ function setConfig(c) {
   if (c.font) $("#font").value = c.font;
   if (c.maskot) { cfgMaskotPakai = c.maskot !== "none"; if (c.maskot !== "none") cfgMaskot = c.maskot; renderMaskot(); }
   if (c.musik !== undefined) { cfgMusik = c.musik || ""; renderMusik(); }
+  if ("cekVisual" in c) $("#cekVisual").checked = c.cekVisual !== false;
   if (c.efek !== undefined) { cfgEfek = Array.isArray(c.efek) ? c.efek : []; cfgEfekPakai = cfgEfek.length > 0; renderEfek(); }
   sync3d();
 }
@@ -1081,7 +1083,7 @@ $("#addScene").onclick = () => { plan.scenes.push({ narasi: "", visual: "", taha
 // Biaya langkah prompt & storyboard (sebelum job ada); dikirim bersama /api/produce.
 let preUsage = [];
 function saveDraft() { store.set("draft", { config: getConfig(), prompt: $("#prompt").value, plan, preUsage }); }
-["topik","judul","durasi","gaya","bahasa","audiens","gayaNarasi","suara","catatan","format","sudutPandang","prompt","font"].forEach(id => $("#"+id).addEventListener("input", saveDraft));
+["topik","judul","durasi","gaya","bahasa","audiens","gayaNarasi","suara","catatan","format","sudutPandang","prompt","font","cekVisual"].forEach(id => $("#"+id).addEventListener("input", saveDraft));
 /** Suara Edge hanya cocok untuk bahasanya sendiri (Gemini bisa keduanya): ganti otomatis saat bahasa diubah. */
 const suaraCocok = (id, b) => id.startsWith("gemini:") || id.startsWith(b === "en" ? "en-" : "id-");
 $("#bahasa").addEventListener("change", () => {
@@ -1658,7 +1660,7 @@ $("#uploadBtn").onclick = (e) => busyBtn(e.currentTarget, "Memulai…", async ()
 /* ---------- biaya AI ---------- */
 const usd = (v) => "$" + v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: v < 1 ? 3 : 2 });
 const tok = (v) => v.toLocaleString("id-ID");
-const LANGKAH_LABEL = { riset: "riset viral", prompt: "prompt", storyboard: "storyboard", kode: "kode animasi", perbaikan: "perbaikan", revisi: "revisi", paket: "paket YouTube", thumbnail: "thumbnail AI", iklan: "cek iklan" };
+const LANGKAH_LABEL = { riset: "riset viral", prompt: "prompt", storyboard: "storyboard", kode: "kode animasi", perbaikan: "perbaikan", revisi: "revisi", paket: "paket YouTube", thumbnail: "thumbnail AI", iklan: "cek iklan", cekvisual: "cek visual" };
 function renderBiaya(b) {
   const el = $("#biaya");
   el.classList.toggle("hidden", !b);

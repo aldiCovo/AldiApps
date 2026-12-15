@@ -726,3 +726,529 @@ export const IconBadge: React.FC<{ name: IconName; size?: number; bg?: string; c
   );
   return delay === undefined ? box : <Pop delay={delay} from="scale">{box}</Pop>;
 };
+
+/* ============================== Resep shot sinematik ==============================
+ * Diadaptasi dari kartu resep "video-shotcraft" (github.com/Vincentwei1021/video-shotcraft, Apache-2.0):
+ * crash-zoom-punch, rhythm-interrupt (jump cut), blur-slide, pill-slot-cycle, card-flip-reveal, timeline-travel,
+ * gauge needle-sweep, light-play sheen, before-after-slider, flying-words, list-stack-press.
+ * Ditulis ulang untuk kit ini (tema, kanvas 9:16/16:9, frame relatif shot).
+ */
+
+const ease = (f: number, a: number, b: number, from: number, to: number, e: (t: number) => number = Easing.out(Easing.cubic)) =>
+  interpolate(f, [a, Math.max(a + 1, b)], [from, to], { ...CLAMP, easing: e });
+
+/** Pecah teks bergaya Kinetic ("*aksen*", "\n") jadi baris kata. */
+const parseWords = (text: string): { w: string; accent: boolean }[][] => {
+  let inAccent = false;
+  return text.split("\n").map((line) =>
+    line.split(/\s+/).filter(Boolean).map((raw) => {
+      if (raw.startsWith("*")) inAccent = true;
+      const accent = inAccent;
+      if (raw.endsWith("*") && raw.length > 1) inAccent = false;
+      return { w: raw.replace(/\*/g, ""), accent };
+    }),
+  );
+};
+
+/**
+ * Crash zoom: diam/pelan lalu menghentak mendekat ke titik (originX, originY dalam %) pada frame `at` (6 frame).
+ * mode "bounce" = lewat sedikit lalu memantul; "slam" = berhenti keras + layar bergetar + kilat putih.
+ */
+export const CrashZoom: React.FC<{
+  at: number;
+  to?: number;
+  originX?: number;
+  originY?: number;
+  mode?: "bounce" | "slam";
+  children?: React.ReactNode;
+}> = ({ at, to = 1.6, originX = 50, originY = 45, mode = "bounce", children }) => {
+  const f = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const pre = ease(f, 0, at, 1, 1.03, Easing.linear);
+  const push = ease(f, at, at + 6, 0, 1, Easing.in(Easing.quad));
+  let s = pre + (to - pre) * push;
+  let dx = 0;
+  let dy = 0;
+  if (f >= at + 6) {
+    if (mode === "bounce") {
+      const sp = spring({ frame: f - at - 6, fps, config: { damping: 9, stiffness: 220 } });
+      s = to * (1.08 - 0.08 * sp);
+    } else {
+      const k = Math.max(0, 1 - (f - at - 6) / 10);
+      dx = Math.sin((f - at) * 2.7) * 22 * k;
+      dy = Math.cos((f - at) * 3.3) * 16 * k;
+      s = to;
+    }
+  }
+  const blur = f >= at && f < at + 7 ? 6 * Math.sin(push * Math.PI) : 0;
+  const flash = mode === "slam" ? ease(f, at + 6, at + 10, 0.55, 0) * (f >= at + 6 ? 1 : 0) : 0;
+  return (
+    <AbsoluteFill style={{ overflow: "hidden" }}>
+      <AbsoluteFill
+        style={{
+          transform: `translate(${dx}px, ${dy}px) scale(${s})`,
+          transformOrigin: `${originX}% ${originY}%`,
+          filter: blur > 0.3 ? `blur(${blur}px)` : undefined,
+        }}
+      >
+        {children}
+      </AbsoluteFill>
+      {flash > 0 ? <AbsoluteFill style={{ background: "#ffffff", opacity: flash }} /> : null}
+    </AbsoluteFill>
+  );
+};
+
+/** Jump cut: komposisi yang sama melompat makin dekat (tanpa transisi) di setiap frame `at[i]` ke skala `scales[i]`. */
+export const JumpCut: React.FC<{ at: number[]; scales?: number[]; originX?: number; originY?: number; children?: React.ReactNode }> = ({
+  at,
+  scales = [1.2, 1.45, 1.75],
+  originX = 50,
+  originY = 45,
+  children,
+}) => {
+  const f = useCurrentFrame();
+  let i = -1;
+  at.forEach((a, k) => {
+    if (f >= a) i = k;
+  });
+  const base = i < 0 ? 1 : scales[Math.min(i, scales.length - 1)];
+  const since = i < 0 ? f : f - at[i];
+  const s = base * (1 + Math.min(since, 40) * 0.0012);
+  const flash = i >= 0 ? ease(f, at[i], at[i] + 3, 0.18, 0) : 0;
+  return (
+    <AbsoluteFill style={{ overflow: "hidden" }}>
+      <AbsoluteFill style={{ transform: `scale(${s})`, transformOrigin: `${originX}% ${originY}%` }}>{children}</AbsoluteFill>
+      {flash > 0 ? <AbsoluteFill style={{ background: "#ffffff", opacity: flash }} /> : null}
+    </AbsoluteFill>
+  );
+};
+
+/** Judul sinematik: tiap kata naik halus dari blur (y + blur + opacity satu kurva), lebih elegan dari Kinetic. Mendukung *aksen* & "\n". */
+export const BlurSlide: React.FC<{
+  text: string;
+  delay?: number;
+  stagger?: number;
+  size?: number;
+  weight?: number;
+  color?: string;
+  align?: "center" | "left";
+  maxWidth?: number;
+  uppercase?: boolean;
+  italicAccent?: boolean;
+}> = ({ text, delay = 0, stagger = 4, size = 110, weight = 800, color, align = "center", maxWidth = 960, uppercase = false, italicAccent = false }) => {
+  const t = useTheme();
+  const f = useCurrentFrame();
+  let idx = 0;
+  return (
+    <div style={{ fontFamily: FONT, fontWeight: weight, fontSize: size, lineHeight: 1.06, letterSpacing: "-0.02em", textAlign: align, maxWidth, color: color ?? t.fg, textTransform: uppercase ? "uppercase" : undefined }}>
+      {parseWords(text).map((line, li) => (
+        <div key={li}>
+          {line.map((wd, wi) => {
+            const i = idx++;
+            const p = ease(f, delay + i * stagger, delay + i * stagger + 18, 0, 1, Easing.out(Easing.poly(4)));
+            return (
+              <span
+                key={wi}
+                style={{
+                  display: "inline-block",
+                  marginRight: "0.25em",
+                  color: wd.accent ? t.accent : undefined,
+                  fontStyle: wd.accent && italicAccent ? "italic" : undefined,
+                  opacity: p,
+                  transform: `translateY(${(1 - p) * 0.38}em)`,
+                  filter: p < 0.98 ? `blur(${(1 - p) * 18}px)` : undefined,
+                }}
+              >
+                {wd.w}
+              </span>
+            );
+          })}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/** Kalimat dengan slot kata yang berganti seperti mesin slot: prefix tetap, kata di pil berganti tiap `every` frame, kata terakhir menetap. */
+export const SlotCycle: React.FC<{ prefix?: string; suffix?: string; items: string[]; delay?: number; every?: number; size?: number; stacked?: boolean }> = ({
+  prefix = "",
+  suffix = "",
+  items,
+  delay = 0,
+  every = 20,
+  size = 90,
+  stacked = true,
+}) => {
+  const t = useTheme();
+  const f = useCurrentFrame() - delay;
+  const n = Math.max(1, items.length);
+  const idx = Math.max(0, Math.min(n - 1, Math.floor(f / every)));
+  const local = f - idx * every;
+  const enter = idx === 0 ? ease(f, 0, 10, 0, 1) : ease(local, 0, 9, 0, 1, Easing.out(Easing.back(1.4)));
+  const prev = idx > 0 ? items[idx - 1] : null;
+  const leave = ease(local, 0, 7, 0, 1, Easing.in(Easing.cubic));
+  const longest = items.reduce((m, s) => Math.max(m, s.length), 1);
+  const pill = (
+    <span
+      style={{
+        position: "relative",
+        display: "inline-block",
+        minWidth: `${longest * 0.62}em`,
+        height: "1.3em",
+        borderRadius: 999,
+        background: t.accent,
+        color: "#ffffff",
+        overflow: "hidden",
+        verticalAlign: "middle",
+        boxShadow: t.shadow,
+      }}
+    >
+      {prev && local < 8 ? (
+        <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", transform: `translateY(${-leave * 100}%)`, opacity: 1 - leave, filter: `blur(${leave * 8}px)` }}>
+          {prev}
+        </span>
+      ) : null}
+      <span style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: "0 0.5em", transform: `translateY(${(1 - enter) * 100}%)`, opacity: Math.min(1, enter * 1.5), filter: enter < 0.97 ? `blur(${(1 - enter) * 8}px)` : undefined }}>
+        {items[idx]}
+      </span>
+    </span>
+  );
+  const appear = ease(f, 0, 12, 0, 1);
+  return (
+    <div style={{ fontFamily: FONT, fontWeight: 900, fontSize: size, color: t.fg, textAlign: "center", lineHeight: 1.25, opacity: appear, transform: `translateY(${(1 - appear) * 30}px)` }}>
+      {prefix ? <span style={{ display: stacked ? "block" : "inline", marginRight: stacked ? 0 : "0.3em" }}>{prefix}</span> : null}
+      {pill}
+      {suffix ? <span style={{ display: stacked ? "block" : "inline", marginLeft: stacked ? 0 : "0.3em" }}>{suffix}</span> : null}
+    </div>
+  );
+};
+
+/** Kartu yang membalik 180° (sumbu Y) pada frame `at`, menampilkan sisi belakang (mis. angka jawaban). Kilau cahaya lewat saat kartu menipis. */
+export const FlipCard: React.FC<{ front: React.ReactNode; back: React.ReactNode; at: number; w?: number; h?: number; delay?: number; backBg?: string }> = ({
+  front,
+  back,
+  at,
+  w = 640,
+  h = 820,
+  delay = 0,
+  backBg,
+}) => {
+  const t = useTheme();
+  const f = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const sp = spring({ frame: f - at, fps, config: { damping: 15, stiffness: 120 } });
+  const rot = sp * 180;
+  const lift = Math.sin(Math.min(1, sp) * Math.PI) * 0.08;
+  const sheen = Math.max(0, 1 - Math.abs(rot - 90) / 45);
+  const face: React.CSSProperties = {
+    position: "absolute",
+    inset: 0,
+    borderRadius: 44,
+    backfaceVisibility: "hidden",
+    WebkitBackfaceVisibility: "hidden",
+    border: `2px solid ${t.cardBorder}`,
+    boxShadow: t.shadow,
+    overflow: "hidden",
+    display: "flex",
+    flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 48,
+    boxSizing: "border-box",
+    textAlign: "center",
+  };
+  return (
+    <Pop delay={delay} from="scale">
+      <div style={{ width: w, height: h, perspective: 2400 }}>
+        <div style={{ position: "relative", width: "100%", height: "100%", transformStyle: "preserve-3d", transform: `scale(${1 + lift}) rotateY(${rot}deg)` }}>
+          <div style={{ ...face, background: t.card }}>
+            {front}
+            <div style={{ position: "absolute", inset: 0, background: `linear-gradient(100deg, rgba(255,255,255,0) 30%, rgba(255,255,255,${0.5 * sheen}) 50%, rgba(255,255,255,0) 70%)` }} />
+          </div>
+          <div style={{ ...face, background: backBg ?? t.accent, color: "#ffffff", transform: "rotateY(180deg)" }}>
+            {back}
+            <div style={{ position: "absolute", inset: 0, background: `linear-gradient(80deg, rgba(255,255,255,0) 30%, rgba(255,255,255,${0.45 * sheen}) 50%, rgba(255,255,255,0) 70%)` }} />
+          </div>
+        </div>
+      </div>
+    </Pop>
+  );
+};
+
+export type TimelineItem = { label: string; text?: string; icon?: IconName; at?: number };
+
+/**
+ * Perjalanan garis waktu: kamera meluncur di sepanjang sumbu horizontal, berhenti di tiap tanda (tahun/tahap),
+ * kartunya meletup, lalu lanjut. Tanda terakhir diberi dorongan dekat. `at` per item = frame tiba (default delay + i*step).
+ */
+export const Timeline: React.FC<{ items: TimelineItem[]; delay?: number; step?: number; gap?: number; y?: number }> = ({ items, delay = 0, step = 30, gap, y }) => {
+  const t = useTheme();
+  const f = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const { w, h } = useSize();
+  const landscape = w > h;
+  const G = gap ?? (landscape ? 620 : 560);
+  const cy = y ?? (landscape ? h * 0.52 : h * 0.47);
+  const arrive = items.map((it, i) => it.at ?? delay + 12 + i * step);
+  // posisi kamera: meluncur ke tiap tanda dengan in-out, tiba di arrive[i]
+  let camX = 0;
+  for (let i = 1; i < items.length; i++) {
+    const a = arrive[i - 1] + 4;
+    const b = arrive[i];
+    camX += ease(f, a, b, 0, G, Easing.bezier(0.62, 0, 0.16, 1));
+  }
+  const last = arrive[arrive.length - 1] ?? 0;
+  const push = ease(f, last + 6, last + 40, 1, 1.08, Easing.inOut(Easing.cubic));
+  const lineP = ease(f, delay, delay + 14, 0, 1);
+  const total = G * Math.max(0, items.length - 1);
+  return (
+    <AbsoluteFill style={{ overflow: "hidden" }}>
+      <div style={{ position: "absolute", left: w / 2 - camX, top: cy, transform: `scale(${push})`, transformOrigin: `${camX}px 0px` }}>
+        <div style={{ position: "absolute", left: -w, top: -4, height: 8, width: (total + 2 * w) * lineP, borderRadius: 8, background: t.muted, opacity: 0.35 }} />
+        <div style={{ position: "absolute", left: -w, top: -4, height: 8, width: w + Math.min(camX, total), borderRadius: 8, background: t.accent }} />
+        {items.map((it, i) => {
+          const x = i * G;
+          const e = spring({ frame: f - arrive[i] + 6, fps, config: { damping: 12, stiffness: 170 } });
+          const near = Math.max(0, 1 - Math.abs(camX - x) / G);
+          const up = i % 2 === 0;
+          return (
+            <div key={i} style={{ position: "absolute", left: x, top: 0 }}>
+              <div style={{ position: "absolute", left: -22, top: -22, width: 44, height: 44, borderRadius: 22, background: f >= arrive[i] - 6 ? t.accent : t.card, border: `6px solid ${t.bg}`, boxShadow: `0 0 0 4px ${t.accent}`, transform: `scale(${0.8 + 0.4 * near})` }} />
+              <div style={{ position: "absolute", left: 0, top: up ? -60 : 60, transform: `translate(-50%, ${up ? "-100%" : "0"}) translateY(${(1 - e) * (up ? 60 : -60)}px) scale(${0.85 + 0.15 * e})`, opacity: Math.min(1, e * 1.5) * (0.45 + 0.55 * near), textAlign: "center", width: G * 0.86 }}>
+                <div style={{ fontFamily: FONT, fontWeight: 900, fontSize: landscape ? 110 : 120, color: near > 0.6 ? t.accent : t.fg, letterSpacing: "-0.03em", lineHeight: 1 }}>{it.label}</div>
+                {it.text ? <div style={{ fontWeight: 700, fontSize: 46, color: t.fg, marginTop: 16, lineHeight: 1.15 }}>{it.text}</div> : null}
+                {it.icon ? <div style={{ display: "flex", justifyContent: "center", marginTop: 20 }}><IconBadge name={it.icon} size={110} /></div> : null}
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </AbsoluteFill>
+  );
+};
+
+/** Pengukur jarum: jarum menyapu penuh (uji nyala) lalu jatuh ke nilai sebenarnya (0..1) dengan pegas. */
+export const Gauge: React.FC<{ value: number; label?: string; display?: string; delay?: number; size?: number; color?: string }> = ({
+  value,
+  label,
+  display,
+  delay = 0,
+  size = 640,
+  color,
+}) => {
+  const t = useTheme();
+  const f = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const v = Math.max(0, Math.min(1, value));
+  const sweep = ease(f, delay + 4, delay + 20, 0, 1, Easing.inOut(Easing.cubic));
+  const settle = spring({ frame: f - delay - 22, fps, config: { damping: 10, stiffness: 90 } });
+  const pos = f < delay + 22 ? sweep : 1 + (v - 1) * settle;
+  const ang = -120 + 240 * pos;
+  const c = color ?? t.accent;
+  const R = 42;
+  const arc = (a0: number, a1: number) => {
+    const p = (a: number) => [50 + R * Math.sin((a * Math.PI) / 180), 56 - R * Math.cos((a * Math.PI) / 180)];
+    const [x0, y0] = p(a0);
+    const [x1, y1] = p(a1);
+    return `M${x0} ${y0} A${R} ${R} 0 ${a1 - a0 > 180 ? 1 : 0} 1 ${x1} ${y1}`;
+  };
+  const shown = display ?? `${Math.round(Math.max(0, Math.min(1, pos)) * 100)}%`; // ikut jarum, berakhir di nilai
+  return (
+    <Pop delay={delay} from="scale">
+      <div style={{ width: size, textAlign: "center" }}>
+        <svg viewBox="0 0 100 80" width={size} height={size * 0.8} style={{ display: "block", overflow: "visible" }}>
+          <path d={arc(-120, 120)} stroke={t.muted} strokeOpacity={0.3} strokeWidth={7} fill="none" strokeLinecap="round" />
+          <path d={arc(-120, Math.max(-119.9, ang))} stroke={c} strokeWidth={7} fill="none" strokeLinecap="round" />
+          {Array.from({ length: 13 }, (_, i) => {
+            const a = ((-120 + i * 20) * Math.PI) / 180;
+            return <line key={i} x1={50 + 33 * Math.sin(a)} y1={56 - 33 * Math.cos(a)} x2={50 + 29 * Math.sin(a)} y2={56 - 29 * Math.cos(a)} stroke={t.muted} strokeWidth={0.8} />;
+          })}
+          <g transform={`rotate(${ang} 50 56)`}>
+            <path d="M48.6 56 L50 22 L51.4 56 Z" fill={t.fg} />
+          </g>
+          <circle cx={50} cy={56} r={4.5} fill={t.fg} />
+          <circle cx={50} cy={56} r={2} fill={c} />
+        </svg>
+        <div style={{ fontFamily: FONT, fontWeight: 900, fontSize: size * 0.17, color: t.fg, marginTop: -size * 0.1, fontVariantNumeric: "tabular-nums" }}>{shown}</div>
+        {label ? <div style={{ fontFamily: MONO, fontSize: Math.max(28, size * 0.055), color: t.muted, marginTop: 8 }}>{label}</div> : null}
+      </div>
+    </Pop>
+  );
+};
+
+/** Teks dengan kilau cahaya yang menyapu dari kiri ke kanan pada frame `at` (untuk kata/angka kunci). */
+export const Sheen: React.FC<{ text: string; at?: number; size?: number; color?: string; weight?: number; duration?: number }> = ({
+  text,
+  at = 10,
+  size = 140,
+  color,
+  weight = 900,
+  duration = 18,
+}) => {
+  const t = useTheme();
+  const f = useCurrentFrame();
+  const p = ease(f, at, at + duration, -0.3, 1.3, Easing.inOut(Easing.cubic));
+  const base = color ?? t.fg;
+  const glow = Math.max(0, 1 - Math.abs(p - 0.5) * 2);
+  return (
+    <span
+      style={{
+        display: "inline-block",
+        textAlign: "center",
+        fontFamily: FONT,
+        fontWeight: weight,
+        fontSize: size,
+        letterSpacing: "-0.03em",
+        lineHeight: 1.05,
+        backgroundImage: `linear-gradient(105deg, ${base} 0%, ${base} ${(p - 0.15) * 100}%, #ffffff ${p * 100}%, ${t.accent2} ${(p + 0.04) * 100}%, ${base} ${(p + 0.15) * 100}%, ${base} 100%)`,
+        WebkitBackgroundClip: "text",
+        backgroundClip: "text",
+        color: "transparent",
+        filter: `drop-shadow(0 0 ${glow * 24}px ${t.glow})`,
+      }}
+    >
+      {text}
+    </span>
+  );
+};
+
+/** Pembanding sebelum/sesudah: dua panel bertumpuk, garis pemisah menyentak lalu menyapu pelan memperlihatkan versi "sesudah". */
+export const BeforeAfter: React.FC<{
+  before: React.ReactNode;
+  after: React.ReactNode;
+  labels?: [string, string];
+  delay?: number;
+  duration?: number;
+  w?: number;
+  h?: number;
+}> = ({ before, after, labels, delay = 0, duration = 50, w = 900, h = 1000 }) => {
+  const t = useTheme();
+  const f = useCurrentFrame();
+  const whip = ease(f, delay + 6, delay + 14, 0.08, 0.62, Easing.out(Easing.exp));
+  const back = ease(f, delay + 14, delay + 22, 0, 0.22, Easing.inOut(Easing.quad));
+  const slow = ease(f, delay + 22, delay + 22 + duration, 0, 0.6, Easing.inOut(Easing.cubic));
+  const x = Math.min(1, Math.max(0, whip - back + slow)); // 0.08 → sentak 0.62 → mundur 0.40 → sapu pelan 1.0
+  const panel: React.CSSProperties = { position: "absolute", inset: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 30, padding: 50, boxSizing: "border-box", textAlign: "center" };
+  const tag = (s: string, side: "l" | "r", bg: string) => (
+    <div style={{ position: "absolute", top: 28, [side === "l" ? "left" : "right"]: 28, padding: "10px 26px", borderRadius: 999, background: bg, color: "#fff", fontWeight: 800, fontSize: 34, fontFamily: FONT }}>{s}</div>
+  );
+  return (
+    <Pop delay={delay} from="up">
+      <div style={{ position: "relative", width: w, height: h, borderRadius: 44, overflow: "hidden", border: `2px solid ${t.cardBorder}`, boxShadow: t.shadow }}>
+        <div style={{ ...panel, background: t.card, filter: "grayscale(0.6)" }}>
+          {before}
+          {labels ? tag(labels[0], "l", "#555") : null}
+        </div>
+        <div style={{ ...panel, background: t.bg2, clipPath: `inset(0 ${(1 - x) * 100}% 0 0)` }}>
+          {after}
+          {labels ? tag(labels[1], "r", t.accent) : null}
+        </div>
+        <div style={{ position: "absolute", top: 0, bottom: 0, left: `${x * 100}%`, width: 8, marginLeft: -4, background: "#ffffff", boxShadow: `0 0 30px ${t.accent}` }}>
+          <div style={{ position: "absolute", top: "50%", left: "50%", width: 70, height: 70, marginLeft: -35, marginTop: -35, borderRadius: 35, background: "#ffffff", boxShadow: "0 6px 20px rgba(0,0,0,0.35)", display: "flex", alignItems: "center", justifyContent: "center", color: "#222", fontSize: 30, fontWeight: 900 }}>⇆</div>
+        </div>
+      </div>
+    </Pop>
+  );
+};
+
+/** Kata-kata kunci terbang dari kejauhan menuju kamera dan melewatinya (latar pembuka/hook yang padat). */
+export const FlyingWords: React.FC<{ words: string[]; speed?: number; size?: number; delay?: number }> = ({ words, speed = 1, size = 90, delay = 0 }) => {
+  const t = useTheme();
+  const f = Math.max(0, useCurrentFrame() - delay);
+  const { w, h } = useSize();
+  const n = Math.max(1, words.length);
+  const period = 90 / speed;
+  const golden = Math.PI * (3 - Math.sqrt(5));
+  const items = words.map((word, i) => {
+    const life = ((f / period + i / n) % 1 + 1) % 1; // 0 = jauh, 1 = melewati kamera
+    const z = -3000 + 3400 * life;
+    const ang = i * golden;
+    const rx = Math.cos(ang) * w * 0.32;
+    const ry = Math.sin(ang) * h * 0.2;
+    const sc = 900 / (900 - z);
+    const op = interpolate(life, [0, 0.15, 0.75, 0.92, 1], [0, 1, 0.6, 0.15, 0], CLAMP);
+    return { word, z, x: rx * sc, y: ry * sc, sc, op, i };
+  });
+  items.sort((a, b) => a.z - b.z);
+  return (
+    <AbsoluteFill style={{ overflow: "hidden" }}>
+      {items.map((it) => (
+        <div
+          key={it.i}
+          style={{
+            position: "absolute",
+            left: w / 2 + it.x,
+            top: h * 0.45 + it.y,
+            transform: `translate(-50%, -50%) scale(${it.sc})`,
+            opacity: it.op,
+            fontFamily: FONT,
+            fontWeight: 900,
+            fontSize: size,
+            whiteSpace: "nowrap",
+            color: it.i % 3 === 0 ? t.accent : t.fg,
+            filter: it.sc > 1.6 ? `blur(${Math.min(10, (it.sc - 1.6) * 6)}px)` : undefined,
+          }}
+        >
+          {it.word}
+        </div>
+      ))}
+    </AbsoluteFill>
+  );
+};
+
+/** Daftar yang menumpuk: kartu terbang dari bawah satu per satu tiap `every` frame, tumpukan tertekan saat kartu mendarat, penghitung ikut naik. */
+export const StackList: React.FC<{ items: { text: string; icon?: IconName }[]; delay?: number; every?: number; w?: number; counter?: boolean }> = ({
+  items,
+  delay = 0,
+  every = 14,
+  w = 860,
+  counter = true,
+}) => {
+  const t = useTheme();
+  const f = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const landed = items.filter((_, i) => f >= delay + i * every + 8).length;
+  let press = 0;
+  items.forEach((_, i) => {
+    const d = f - (delay + i * every + 8);
+    if (d >= 0 && d < 4) press = Math.max(press, 1 - d / 4);
+  });
+  return (
+    <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 24 }}>
+      {counter ? (
+        <div style={{ fontFamily: MONO, fontSize: 40, color: t.muted }}>
+          <span style={{ color: t.accent, fontWeight: 900 }}>{String(landed).padStart(2, "0")}</span> / {String(items.length).padStart(2, "0")}
+        </div>
+      ) : null}
+      <div style={{ display: "flex", flexDirection: "column", gap: 20, transform: `scaleY(${1 - press * 0.03})`, transformOrigin: "50% 100%" }}>
+        {items.map((it, i) => {
+          const e = spring({ frame: f - delay - i * every, fps, config: { damping: 14, stiffness: 200 } });
+          return (
+            <div
+              key={i}
+              style={{
+                width: w,
+                display: "flex",
+                alignItems: "center",
+                gap: 28,
+                padding: "26px 36px",
+                borderRadius: 30,
+                background: t.card,
+                border: `2px solid ${t.cardBorder}`,
+                boxShadow: t.shadow,
+                boxSizing: "border-box",
+                opacity: Math.min(1, e * 2),
+                transform: `translateY(${(1 - e) * 700}px) rotate(${(1 - e) * (i % 2 ? 6 : -6)}deg)`,
+                fontWeight: 800,
+                fontSize: 48,
+              }}
+            >
+              {it.icon ? <IconBadge name={it.icon} size={84} /> : <span style={{ fontFamily: MONO, color: t.accent, fontWeight: 900 }}>{String(i + 1).padStart(2, "0")}</span>}
+              <span>{it.text}</span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+};

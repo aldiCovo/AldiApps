@@ -297,6 +297,7 @@ VISUAL (gaya kinetic explainer)
 - Tiap shot punya TEKS LAYAR BESAR berisi 1-4 kata kunci (bukan kalimat panjang), dengan 1 kata berwarna aksen.
 - Tema latar berselang-seling antar shot: dark (hitam elegan), cream (krem terang), accent (oranye penuh, untuk momen penting), night (biru gelap).
 - Pakai elemen: kartu UI, angka yang berjalan (counter), progress bar, ikon dalam kotak berwarna, kartu statistik berjajar, jendela aplikasi, chip/label, diagram SVG sederhana dengan panah yang tergambar, perbandingan kiri-kanan, centang/silang.
+- Resep shot sinematik (sebut namanya di visual bila cocok, maks 1 per shot, variasikan): crash zoom (kamera menghentak ke angka/kata kejutan), jump cut (komposisi sama melompat makin dekat, untuk penekanan), judul blur-slide (pembuka/penutup yang elegan), slot kata (satu kalimat, kata kuncinya berganti 2-4 kali), kartu balik (pertanyaan di depan, jawaban/angka di belakang), garis waktu (kamera meluncur melewati tahun/tahap), jarum pengukur (tingkat/risiko/persentase), kilau cahaya (menyorot satu kata/angka kunci), sebelum/sesudah (garis pemisah menyapu), kata terbang (hook padat kata kunci), daftar menumpuk (3-5 poin/tips).
 - Sebutkan kata narasi yang memicu tiap pergantian shot (contoh: "potong di kata 'tapi'").
 - Jangan meminta foto, video asli, atau gambar orang realistis.`;
 
@@ -942,6 +943,19 @@ THE KIT (import from "../auto/kit"). Use it heavily; it makes everything look co
 - <Counter to={2749} from={0} delay duration={40} size={220} suffix=" jam" mono? /> animated number in id-ID format.
 - <Card delay x? y? w? h? pad? tilt? float? from?>...</Card>, <Window title="claude.ai · chat" w={920} delay>...</Window>, <Chip text icon? tone="soft|solid|accent" delay />, <Bar value={0.8} label showPercent delay duration width />, <StatCard icon="laptop" iconBg="#76b900" value="GTX 1650" label="kartu grafis" delay />, <IconBadge name="bolt" size={140} bg="#ff5a36" delay? />, <Icon name size color />, <Marker text delay size /> (highlighter swipe), <Pop delay from="up|down|left|right|scale">...</Pop>, <Float>...</Float>, <Sfx name="pop|tick|whoosh" at={frame} volume={0.4} /> for accent sounds (use sparingly: pops on key reveals).
 - Inside an <svg>, <Draw d="M..." delay duration stroke width /> draws a path progressively (arrows, connectors, diagrams).
+- CINEMATIC SHOT RECIPES (also from "../auto/kit"; adapted from the video-shotcraft shot cards). Use one where the storyboard names it or where it clearly fits; aim for 1-2 per scene, never the same recipe in consecutive shots:
+  - <CrashZoom at={f} to={1.6} originX={50} originY={45} mode="bounce|slam">...</CrashZoom> wraps a whole shot composition: 6-frame push to the point (in %) on a surprise word/number; "slam" adds shake + white flash for heavy moments.
+  - <JumpCut at={[f1, f2, f3]} scales={[1.2, 1.45, 1.75]}>...</JumpCut> same framing jumps closer on each beat (emphasis on 2-3 stressed words).
+  - <BlurSlide text={"The mountain\nthat *never sleeps*"} size={110} italicAccent? /> elegant word-by-word rise from blur; use instead of Kinetic for calm/cinematic titles (hook of documentary topics, endings).
+  - <SlotCycle prefix="Merapi destroys" items={["villages", "rivers", "forests"]} every={18} suffix? /> fixed sentence with a slot-machine word pill; time \`every\` to the narration.
+  - <FlipCard at={f} front={<...question...>} back={<...answer/Counter...>} w={640} h={820} /> 3D flip revealing the answer on the back (accent colored).
+  - <Timeline items={[{ label: "1930", text: "1,369 killed", icon? }, ...]} step={30} /> fills the shot: camera glides along an axis and stops at each year/stage (2-4 items, 25-40 frames each; or give each item \`at\`).
+  - <Gauge value={0.86} label="eruption risk" display? /> needle sweeps the full dial then settles on the value (levels, risk, percentages).
+  - <Sheen text="100,000 PEOPLE" at={f} size={130} /> light sweep across one key word/number.
+  - <BeforeAfter before={<...>} after={<...>} labels={["2009", "2010"]} w={900} h={1000} /> divider whips then sweeps to reveal the "after" panel.
+  - <FlyingWords words={[...6-10 keywords]} /> full-shot layer of keywords flying past the camera; put a short BlurSlide/Kinetic headline on top (hooks, intros).
+  - <StackList items={[{ text: "Watch the alerts", icon: "warning" }, ...]} every={14} /> 3-5 cards fly up and stack with a counter (tips, steps, reasons).
+  Years and IDs: render them as text (Kinetic/label), not <Counter> (Counter adds thousand separators).
 - useTheme() returns the current shot palette {bg, fg, muted, card, accent, accent2, ...}; useEnter(delay) spring 0..1; useProgress(delay, duration) eased 0..1; useSize() returns {w, h} of the canvas; FONT, MONO, CLAMP.
 - Icon names: check, x, clock, bolt, fire, snow, arrowRight, arrowUp, arrowDown, lock, bulb, laptop, phone, heart, star, warning, question, play, eye, drop, sun, chart, users, money, plus, minus, search, gear, globe, rocket, sparkle.
 

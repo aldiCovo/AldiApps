@@ -684,6 +684,70 @@ Tulis HANYA yang berubah: scene yang tidak perlu diubah tulis {dari: nomornya, u
   return { plan: gabungPlan(plan, r), perubahan: r.perubahan };
 }
 
+// ---------- 1c-2. Analisis retensi storyboard (sebelum render) ----------
+
+export const RetensiSchema = z.object({
+  skor: z.number().int().describe("perkiraan kekuatan video menahan penonton sampai akhir, 0-100 (jujur; video biasa 50-65, sangat kuat 80+)"),
+  ringkasan: z.string().describe("1-2 kalimat bahasa Indonesia: kekuatan utama dan titik paling rawan"),
+  scene: z
+    .array(
+      z.object({
+        no: z.number().int().describe("nomor scene, mulai 1"),
+        skor: z.number().int().describe("1-10: seberapa kuat scene ini membuat penonton terus menonton"),
+        risiko: z.string().describe("kenapa penonton bisa menggeser di sini (kosong bila tidak ada masalah berarti)"),
+        saran: z.string().describe("perbaikan konkret 1 kalimat (kosong bila skor >= 8)"),
+      }),
+    )
+    .describe("satu entri untuk SETIAP scene, urut"),
+  prioritas: z.array(z.string()).describe("maks 3 perbaikan paling berdampak, urut dari yang terpenting, bahasa Indonesia"),
+});
+export type HasilRetensi = z.infer<typeof RetensiSchema>;
+
+const RETENSI_SYSTEM = `Kamu adalah analis retensi video pendek (YouTube Shorts, TikTok, Reels) untuk kanal animasi edukatif. Nilai storyboard SEBELUM dirender: di detik mana penonton kemungkinan menggeser, dan kenapa.
+Yang menahan penonton:
+- Hook 0-2 detik: klaim mengejutkan, angka spesifik, atau pertanyaan yang membuka rasa penasaran; langsung ke inti (tanpa "Halo", "Pernahkah kamu", pengantar).
+- Lingkaran penasaran (open loop) yang baru dijawab nanti; janji di awal ditepati di akhir.
+- Informasi atau visual baru tiap 2-3 detik; tiap scene satu ide konkret dengan visual yang jelas.
+- Kalimat pendek dan lisan; angka dan contoh konkret, bukan pernyataan abstrak.
+- Payoff yang memuaskan, lalu penutup singkat (ajakan maks 1 kalimat), idealnya menyambung kembali ke hook (loop).
+Titik rawan: kalimat panjang/berbelit (> 18 kata per scene), bagian tengah yang mengulang atau melambat, jawaban yang ditahan terlalu lama tanpa ketegangan baru, istilah sulit tanpa penjelasan, scene tanpa visual yang berubah, penutup bertele-tele setelah payoff, kecepatan bicara jauh di atas/bawah normal.
+Nilai secara jujur dan spesifik untuk storyboard ini; jangan memuji kosong. Saran harus bisa langsung diterapkan pada narasi/visual scene itu dan tidak boleh mengubah fakta.`;
+
+/** Kecepatan bicara TTS kira-kira (kata per detik), hanya untuk perkiraan waktu di statistik retensi. */
+const KATA_PER_DETIK_BICARA = 2.2;
+
+/** Statistik per scene untuk analisis retensi (tanpa AI): jumlah kata pasti, waktu perkiraan. */
+export function statistikRetensi(plan: Plan): string {
+  let t = 0;
+  return plan.scenes
+    .map((s, i) => {
+      const kata = s.narasi.trim().split(/\s+/).filter(Boolean).length;
+      const detik = kata / KATA_PER_DETIK_BICARA + (s.jeda || 0);
+      const mulai = t;
+      t += detik;
+      return `Scene ${i + 1}: ${kata} kata, ±${detik.toFixed(1)} detik (detik ${mulai.toFixed(1)}-${t.toFixed(1)})${s.jeda ? `, jeda ${s.jeda} s` : ""}`;
+    })
+    .join("\n");
+}
+
+export async function cekRetensi(plan: Plan, cfg: VideoConfig, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<HasilRetensi> {
+  const input = `Target penonton: ${cfg.audiens}. Bahasa video: ${BAHASA_LABEL[cfg.bahasa]}. Durasi target: ${cfg.durasi} detik.\n\nSTATISTIK (dihitung, akurat):\n${statistikRetensi(plan)}\n\nSTORYBOARD:\n${planRingkas(plan)}`;
+  const r = await structured(RetensiSchema, RETENSI_SYSTEM, input, "medium", "retensi", onUsage, mode, 8000);
+  r.skor = Math.max(0, Math.min(100, Math.round(r.skor)));
+  r.scene = r.scene.filter((s) => s.no >= 1 && s.no <= plan.scenes.length).map((s) => ({ ...s, skor: Math.max(1, Math.min(10, Math.round(s.skor))) }));
+  return r;
+}
+
+/** Terapkan saran retensi: hanya scene lemah (skor <= 7) + prioritas, sebagai patch (scene lain tidak ditulis ulang). */
+export async function perbaikiRetensi(plan: Plan, prompt: string, cfg: VideoConfig, hasil: HasilRetensi, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE) {
+  const lemah = hasil.scene.filter((s) => s.skor <= 7 && s.saran);
+  const tugas = `TUGAS SEKARANG: kamu tidak membuat storyboard dari nol. Perbaiki storyboard yang sudah ada agar penonton bertahan sampai akhir, HANYA pada scene yang ditandai TEMUAN RETENSI dan PRIORITAS di input. Pertahankan fakta, alur besar, gaya, dan batas total kata narasi; jangan menambah scene kecuali prioritas memintanya.
+Tulis HANYA yang berubah: scene yang tidak perlu diubah tulis {dari: nomornya, ubah: false, isi: null}; scene yang diubah isi hanya field yang diubah (field lain null). Judul, deskripsi, caption, tags, kicker, judulPendek: null bila tidak diubah.`;
+  const input = `PRIORITAS:\n${hasil.prioritas.map((p) => `- ${p}`).join("\n") || "-"}\n\nTEMUAN RETENSI PER SCENE:\n${lemah.map((s) => `- scene ${s.no} (skor ${s.skor}/10): ${s.risiko} -> ${s.saran}`).join("\n") || "-"}\n\nSTATISTIK:\n${statistikRetensi(plan)}\n\nMASTER PROMPT:\n${prompt || "(tidak ada)"}\n\nSTORYBOARD SAAT INI (JSON, scene bernomor mulai 1):\n${JSON.stringify({ ...plan, scenes: plan.scenes.map((x, i) => ({ no: i + 1, ...x })) })}`;
+  const r = await structured(OptimizedPlanSchema, { tetap: planSystemFull(cfg), tugas }, input, "medium", "retensi", onUsage, mode, 16000);
+  return { plan: gabungPlan(plan, r), perubahan: r.perubahan };
+}
+
 // ---------- 1d. Paket YouTube: judul, deskripsi, tags, komentar, teks thumbnail ----------
 
 export const PaketYoutubeSchema = z.object({

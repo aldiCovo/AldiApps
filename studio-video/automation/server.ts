@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { apiKeyReady, arahanThumbnail, cekIklan, IklanSchema, perbaikiIklan, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
+import { apiKeyReady, arahanThumbnail, cekIklan, cekRetensi, IklanSchema, perbaikiIklan, perbaikiRetensi, RetensiSchema, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
 import { BAHASA_LABEL, DEFAULT_CONFIG, EFEK, FONTS, FORMAT, GAYA_LABEL, MASKOT, MUSIK, normalizeConfig, SFX, SUARA } from "./config";
 import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
@@ -782,6 +782,27 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     return jsonKeepAlive(req, res, me.openId, async () => {
       const usage: UsageEntry[] = [];
       const r = await optimizePlan(parsed, prompt, cfg, ledger(usage), mode);
+      return { ...r, usage };
+    });
+  }
+
+  // Analisis retensi storyboard (sebelum render) + perbaikan otomatis scene yang lemah.
+  if (m === "POST" && (p === "/api/retensi/cek" || p === "/api/retensi/perbaiki")) {
+    if (creatorGate()) return;
+    const body = await readBody(req);
+    const parsed = parsePlan(body.plan);
+    if (!parsed) return json(res, 400, { error: "Storyboard tidak valid." });
+    const cfg = normalizeConfig((body.config ?? {}) as never);
+    if (p === "/api/retensi/cek")
+      return jsonKeepAlive(req, res, me.openId, async () => {
+        const usage: UsageEntry[] = [];
+        return { hasil: await cekRetensi(parsed, cfg, ledger(usage), mode), usage };
+      });
+    const hasil = RetensiSchema.safeParse(body.hasil);
+    if (!hasil.success) return json(res, 400, { error: "Hasil cek retensi tidak valid." });
+    return jsonKeepAlive(req, res, me.openId, async () => {
+      const usage: UsageEntry[] = [];
+      const r = await perbaikiRetensi(parsed, String(body.prompt ?? ""), cfg, hasil.data, ledger(usage), mode);
       return { ...r, usage };
     });
   }

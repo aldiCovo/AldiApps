@@ -3,10 +3,11 @@ import fs from "node:fs";
 import path from "node:path";
 import type { JobData, SceneWord } from "../src/auto/types";
 import { needsGl, render, typecheck, writeGenerated, type RenderProgress } from "./build";
-import { blenderSystem, cekVisual, codeSystem, codeTimeoutMs, fixSceneCode, perbaikiVisual, reviseSceneCode, sessionMode, writeSceneCode, type CodeSession, type Plan } from "./claude";
+import { blenderSystem, buatVariasiHook, cekVisual, codeSystem, codeTimeoutMs, fixSceneCode, perbaikiVisual, reviseSceneCode, sessionMode, writeSceneCode, type CodeSession, type Plan } from "./claude";
 import { DEFAULT_CONFIG, engineOf, musikUntuk, normalizeConfig, SFX_IDS, size, SUARA, type VideoConfig } from "./config";
 import { env, ROOT } from "./env";
 import { ambilFrame, titikCek } from "./qa";
+import { bacaVarian, fileVarian, hookDir, hookTerpilihFile, jobScene1, varianFile, type VarianHook } from "./hook";
 import { remoteRenderEnabled, renderRemote } from "./queue";
 import { ensureSfx } from "./sfx";
 import { bpmOf, ensureMusik } from "./musik";
@@ -433,7 +434,12 @@ export async function revise(id: string, feedback: string, r: Reporter, suara?: 
   const track = recorder(jobDir);
   // Batas waktu Claude ikut durasi video saat ini (bisa berubah bila suara diganti).
   session.timeoutMs = codeTimeoutMs(job.scenes.reduce((a, s) => a + s.durationInFrames, 0) / FPS, job.engine === "blender");
-  const draft = await reviseSceneCode(session, feedback, track, timing, r.log);
+  // Scene 1 pernah diganti lewat variasi hook (di luar percakapan Claude): beri tahu agar tidak hilang saat revisi.
+  const hookFile = hookTerpilihFile(jobDir);
+  const catatanHook = fs.existsSync(hookFile)
+    ? `NOTE: since your last version, Scene 1 was replaced outside this conversation. The file now ends with this component and exports SCENES = [HOOK_V, ...the original scenes 2..n]. Keep HOOK_V as Scene 1 (and its imports) unless the feedback asks to change Scene 1:\n\`\`\`tsx\n${fs.readFileSync(hookFile, "utf8")}\n\`\`\`\n\nUser feedback:\n`
+    : "";
+  const draft = await reviseSceneCode(session, catatanHook + feedback, track, timing, r.log);
   saveSession(jobDir, session);
   const code = await buildVideo(job, draft, session, path.join(jobDir, "video.mp4"), r, (u) => {
     track(u);
@@ -449,9 +455,85 @@ export async function revise(id: string, feedback: string, r: Reporter, suara?: 
   const checked = await cekVisualDanPerbaiki(job, code, session, jobDir, r, onUsage, sessionMode(session), qa.narasi, qa.aktif);
   saveSession(jobDir, session);
   fs.writeFileSync(path.join(jobDir, codeFileOf(job)), checked);
+  if (catatanHook) fs.rmSync(hookFile, { force: true }); // sudah masuk percakapan Claude
   fs.appendFileSync(path.join(jobDir, "revisi.txt"), `${new Date().toISOString()}  ${suara ? `[suara: ${suara}] ` : ""}${feedback}\n`);
   r.stage?.("selesai");
   r.log("Revisi selesai.");
+}
+
+/* ---------------- Variasi hook A/B ---------------- */
+
+/** Claude menulis 3 versi scene 1; tiap versi (dan scene 1 asli) dirender sebagai klip pendek di folder hook/. */
+export async function buatHookAB(id: string, r: Reporter): Promise<void> {
+  const jobDir = jobDirOf(id);
+  const job: JobData = JSON.parse(fs.readFileSync(path.join(jobDir, "job.json"), "utf8"));
+  if (job.engine === "blender") throw new Error("Variasi hook hanya untuk gaya 2D.");
+  const codeFile = path.join(jobDir, "Scenes.tsx");
+  const sessFile = path.join(jobDir, "session.json");
+  if (!fs.existsSync(codeFile) || !fs.existsSync(sessFile)) throw new Error("Video ini tidak punya kode/sesi AI tersimpan.");
+  const asli = fs.readFileSync(codeFile, "utf8");
+  const session: CodeSession = JSON.parse(fs.readFileSync(sessFile, "utf8"));
+  const cfg = normalizeConfig(readJson<Partial<VideoConfig>>(path.join(jobDir, "config.json"), {}));
+  const sc = job.scenes[0];
+  const track = recorder(jobDir);
+  ensureSfx(path.join(ROOT, "public"));
+  if (job.music) ensureMusik(path.join(ROOT, "public"));
+  const dir = hookDir(jobDir);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+
+  r.stage?.("kode");
+  r.log("Claude menulis 3 variasi pembuka (scene 1)...");
+  const varian: VarianHook[] = await buatVariasiHook(cfg, asli, { narasi: sc.narasi, durasi: sc.durationInFrames, words: sc.words ?? [] }, track, sessionMode(session));
+  const mini = jobScene1(job);
+  r.log("Merender scene 1 asli sebagai pembanding...");
+  const asliScene1 = asli.replace(/export\s+const\s+SCENES\b/, "const SCENES_SEMUA") + "\nexport const SCENES = SCENES_SEMUA.slice(0, 1);\n";
+  await buildVideo(mini, asliScene1, null, path.join(dir, "asli.mp4"), r, track).catch((e) => r.log(`Pembanding gagal dirender: ${(e as Error).message.slice(0, 160)}`));
+  for (const [i, v] of varian.entries()) {
+    r.log(`Merender variasi ${i + 1}: ${v.nama}...`);
+    try {
+      await buildVideo(mini, fileVarian(asli, v, true), null, path.join(dir, `v${i + 1}.mp4`), r, track);
+      v.ok = true;
+    } catch (e) {
+      v.ok = false;
+      v.error = (e as Error).message.slice(0, 400);
+      r.log(`Variasi ${i + 1} gagal dirender, dilewati.`);
+    }
+    fs.writeFileSync(varianFile(jobDir), JSON.stringify(varian, null, 2));
+  }
+  writeGenerated(job, asli); // kembalikan kode video penuh untuk render berikutnya
+  const jadi = varian.filter((v) => v.ok).length;
+  if (!jadi) throw new Error("Semua variasi gagal dirender. Coba buat ulang.");
+  r.stage?.("selesai");
+  r.log(`${jadi} variasi hook siap. Bandingkan di bawah video, lalu pilih "Pakai ini".`);
+}
+
+/** Pakai variasi ke-n (1-3) sebagai scene 1 lalu render ulang video penuh. Video lama dipertahankan bila gagal. */
+export async function pakaiHook(id: string, n: number, r: Reporter): Promise<void> {
+  const jobDir = jobDirOf(id);
+  const job: JobData = JSON.parse(fs.readFileSync(path.join(jobDir, "job.json"), "utf8"));
+  const v = bacaVarian(jobDir)[n - 1];
+  if (!v?.ok) throw new Error("Variasi ini tidak tersedia.");
+  const codeFile = path.join(jobDir, "Scenes.tsx");
+  const asli = fs.readFileSync(codeFile, "utf8");
+  const code = fileVarian(asli, v, false);
+  ensureSfx(path.join(ROOT, "public"));
+  if (job.music) ensureMusik(path.join(ROOT, "public"));
+  r.log(`Memakai variasi "${v.nama}" sebagai pembuka, render ulang video penuh...`);
+  const tmp = path.join(jobDir, "video.hook.mp4");
+  try {
+    await buildVideo(job, code, null, tmp, r, recorder(jobDir));
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    writeGenerated(job, asli);
+    throw e;
+  }
+  fs.renameSync(tmp, path.join(jobDir, "video.mp4"));
+  fs.writeFileSync(codeFile, code);
+  fs.writeFileSync(hookTerpilihFile(jobDir), v.kode.trim());
+  fs.writeFileSync(varianFile(jobDir), JSON.stringify(bacaVarian(jobDir).map((x, i) => ({ ...x, dipakai: i === n - 1 })), null, 2));
+  r.stage?.("selesai");
+  r.log("Pembuka baru terpasang.");
 }
 
 /** Render ulang job yang sudah ada dari kode tersimpan (tanpa memanggil Claude). */
@@ -469,7 +551,8 @@ export async function rerender(id: string, r: Reporter): Promise<void> {
   const code = await buildVideo(job, fs.readFileSync(codeFile, "utf8"), null, path.join(jobDir, "video.mp4"), r, track);
   // Cek visual: perbaikan otomatis hanya bila sesi Claude video ini tersimpan (mode AI mengikuti sesi itu).
   const sessFile = path.join(jobDir, "session.json");
-  const session: CodeSession | null = fs.existsSync(sessFile) ? JSON.parse(fs.readFileSync(sessFile, "utf8")) : null;
+  // Hook pilihan yang belum diketahui sesi Claude: jangan perbaiki lewat sesi (hook bisa hilang), cukup laporkan.
+  const session: CodeSession | null = fs.existsSync(sessFile) && !fs.existsSync(hookTerpilihFile(jobDir)) ? JSON.parse(fs.readFileSync(sessFile, "utf8")) : null;
   if (session) {
     const cfgFile = path.join(jobDir, "config.json");
     if (session.lang === "python" && !session.code) session.code = code;
@@ -697,6 +780,11 @@ export function loadJob(id: string) {
     autopilot: readJson<{ laporan: string; ide: unknown } | null>(path.join(dir, "autopilot.json"), null),
     youtube: readJson<unknown>(path.join(dir, "youtube.json"), null),
     hasThumbnail: fs.existsSync(path.join(dir, "thumbnail.jpg")),
+    canHook: fs.existsSync(path.join(dir, "session.json")) && fs.existsSync(path.join(dir, "Scenes.tsx")) && fs.existsSync(path.join(dir, "video.mp4")),
+    hook: {
+      asli: fs.existsSync(path.join(hookDir(dir), "asli.mp4")),
+      varian: bacaVarian(dir).map(({ nama, ide, ok, dipakai }, i) => ({ n: i + 1, nama, ide, ok: !!ok, dipakai: !!dipakai })),
+    },
   };
 }
 

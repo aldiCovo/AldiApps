@@ -11,7 +11,7 @@ import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
 import { cuplikanMusik } from "./musik";
 import { srcHash } from "./srchash";
-import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, trashJob, uploadJob, type Reporter, type Stage } from "./pipeline";
+import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, buatHookAB, pakaiHook, produce, rerender, revise, trashJob, uploadJob, type Reporter, type Stage } from "./pipeline";
 import { appendLedger, cleanEntries, PRE_LANGKAH, recorder, thisMonth, type UsageEntry } from "./usage";
 import { clearCookie, sameOrigin, sessionCookie, sessionUser } from "./session";
 import { uploadYouTubeUser, youtubeAuthorizeUrl, youtubeKeys, youtubeLink, YouTubeLoginNeeded, youtubeYpp, type YouTubePrivasi } from "./upload/youtube";
@@ -722,6 +722,13 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     return poster ? sendFile(req, res, poster) : json(res, 404, { error: "Sampul belum ada" });
   }
 
+  mm = p.match(/^\/media\/([^/]+)\/hook\/(asli|v[1-3])\.mp4$/);
+  if (m === "GET" && mm) {
+    const id = safeId(decodeURIComponent(mm[1]));
+    if (!id || !mine(id)) return json(res, 404, { error: "File tidak ditemukan" });
+    return sendFile(req, res, path.join(jobDirOf(id), "hook", `${mm[2]}.mp4`), false);
+  }
+
   mm = p.match(/^\/media\/([^/]+)\/(video\.mp4|subtitles\.srt|storyboard\.json|thumbnail\.jpg)$/);
   if (m === "GET" && mm) {
     const id = safeId(decodeURIComponent(mm[1]));
@@ -1000,6 +1007,23 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
         pull.done();
       }
     });
+    return json(res, 202, { ok: true });
+  }
+
+  // Variasi hook A/B: buat 3 versi scene 1, atau pakai salah satunya (render ulang video penuh).
+  if (m === "POST" && (p === "/api/hook/buat" || p === "/api/hook/pakai")) {
+    if (creatorGate()) return;
+    if (busy(me.openId)) return json(res, 409, { error: "Masih ada proses berjalan." });
+    const body = await readBody(req);
+    const id = safeId(String(body.jobId ?? ""));
+    if (!id || !mine(id)) return json(res, 404, { error: "Job tidak ditemukan" });
+    if (p === "/api/hook/buat") {
+      startTask(me, "revisi", id, (r) => buatHookAB(id, r));
+    } else {
+      const n = Number(body.n);
+      if (![1, 2, 3].includes(n)) return json(res, 400, { error: "Pilih variasi 1-3." });
+      startTask(me, "revisi", id, (r) => pakaiHook(id, n, r));
+    }
     return json(res, 202, { ok: true });
   }
 

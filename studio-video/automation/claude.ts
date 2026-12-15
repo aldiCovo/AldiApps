@@ -1297,6 +1297,53 @@ export async function fixSceneCode(session: CodeSession, error: string, onUsage?
   );
 }
 
+// ---------- Variasi hook A/B (scene 1) ----------
+
+export const HookAbSchema = z.object({
+  varian: z
+    .array(
+      z.object({
+        nama: z.string().describe("label singkat varian, bahasa Indonesia, mis. 'Kata jendela + angka'"),
+        ide: z.string().describe("satu kalimat: kenapa pembuka ini bikin penonton bertahan (bahasa Indonesia)"),
+        kitImports: z.array(z.string()).describe('nama yang di-import dari "../auto/kit" oleh kode ini'),
+        remotionImports: z.array(z.string()).describe('nama yang di-import dari "remotion" oleh kode ini (boleh kosong)'),
+        kode: z.string().describe("kode TSX: mendefinisikan const HOOK_V: SceneComponent = ({ durationInFrames }) => ...; tanpa baris import/export"),
+      }),
+    )
+    .describe("tepat 3 varian, pendekatan pembuka yang berbeda-beda"),
+});
+export type VarianHookAi = z.infer<typeof HookAbSchema>["varian"][number];
+
+/** Claude menulis 3 versi lain dari scene 1 (hook) video yang sudah ada. Narasi & durasi tetap. */
+export async function buatVariasiHook(
+  cfg: VideoConfig,
+  kodeAsli: string,
+  scene1: { narasi: string; durasi: number; words: SceneWord[] },
+  onUsage?: OnUsage,
+  mode: AiMode = DEFAULT_MODE,
+): Promise<VarianHookAi[]> {
+  const r = await structured(HookAbSchema, codeSystem(cfg), hookAbInput(kodeAsli, scene1), "medium", "hook", onUsage, mode, 24000);
+  return r.varian.slice(0, 3);
+}
+
+/** Teks tugas variasi hook (diekspor untuk pengujian). */
+export function hookAbInput(kodeAsli: string, scene1: { narasi: string; durasi: number; words: SceneWord[] }): string {
+  return `TASK: A/B test the HOOK. Below is the current Scenes.tsx of a finished video. Write 3 ALTERNATIVE versions of Scene 1 only (the first ${(scene1.durasi / 30).toFixed(1)} s that decide whether viewers keep watching).
+Scene 1 narration (audio stays the same): "${scene1.narasi}"
+Scene 1 durationInFrames: ${scene1.durasi}. Word start frames: ${scene1.words.map((w) => `${w.t}@${w.s}`).join(" ")}
+
+Rules for every variant:
+- Each variant takes a clearly DIFFERENT opening approach from the current Scene 1 and from the other variants. Use the OPENING recipes where they fit (one with <HookMask>, one with <HookFracture> or <HookReveal>, one with another strong device such as Kinetic + <CrashZoom>, <OutlineFill>, <FlyingWords>, <Spotlight>), and different on-screen hook wording: short, punchy, same meaning as the narration, in the video language.
+- The hook text is readable within 12 frames. Everything fits inside durationInFrames (use the prop, do not hardcode), with <Shots> and cuts landing on the narration word frames like the rest of the video.
+- Same palette, fonts and visual identity as the existing file so it cuts cleanly into Scene 2.
+- \`kode\` defines exactly \`const HOOK_V: SceneComponent = ({ durationInFrames }) => (...);\`. No import or export lines (list the names you use in kitImports / remotionImports). Any helper you add must start with HV_ (helpers already defined in the existing file may be reused). Deterministic code only.
+
+CURRENT Scenes.tsx:
+\`\`\`tsx
+${kodeAsli}
+\`\`\``;
+}
+
 // ---------- Cek visual hasil render ----------
 
 export const QaSchema = z.object({

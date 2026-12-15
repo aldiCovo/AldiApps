@@ -566,6 +566,7 @@
           <small id="musikKet" style="display:block;margin-top:6px;color:var(--muted)">Semua musik dibuat oleh Studio sendiri: bebas lisensi dan aman dari klaim hak cipta YouTube. Volume otomatis mengecil saat narasi.</small>
         </div>
         <div class="wide" style="grid-column: 1 / -1"><label class="tt-check" style="margin:0"><input type="checkbox" id="cekVisual" checked><span>Cek visual otomatis<small>Setelah render, AI melihat beberapa frame video. Jika ada teks terpotong, layar kosong, atau tulisan rusak, AI memperbaiki dan merender ulang sekali. Menambah ~1 menit (lebih lama bila perlu render ulang) dan sedikit biaya token.</small></span></label></div>
+        <div class="wide" style="grid-column: 1 / -1"><label class="tt-check" style="margin:0"><input type="checkbox" id="cekRetensiAuto" checked><span>Cek retensi otomatis<small>Setelah storyboard dibuat, AI menilai seberapa kuat naskah menahan penonton. Bila skornya di bawah 65/100, scene yang lemah langsung diperbaiki (bisa dibatalkan). Menambah ±20-50 detik dan sedikit biaya token.</small></span></label></div>
         <div><label for="audiens">Target penonton</label><input type="text" id="audiens" /></div>
         <div class="wide" style="grid-column: span 2"><label for="gayaNarasi">Gaya narasi</label><input type="text" id="gayaNarasi" /></div>
         <div class="wide"><label for="catatan">Catatan tambahan <span class="opt">(opsional)</span></label><input type="text" id="catatan" placeholder="Contoh: sebutkan 3 fakta, akhiri dengan pertanyaan ke penonton" /></div>
@@ -867,7 +868,7 @@ function getConfig() {
     gaya: $("#gaya").value, bahasa: $("#bahasa").value || "id", audiens: $("#audiens").value, gayaNarasi: $("#gayaNarasi").value, suara: $("#suara").value, catatan: $("#catatan").value,
     format: $("#format").value, sudutPandang: $("#sudutPandang").value,
     maskot: cfgMaskotPakai ? cfgMaskot : "none", font: $("#font").value || "poppins",
-    efek: cfgEfekPakai ? cfgEfek : [], musik: cfgMusik, cekVisual: $("#cekVisual").checked };
+    efek: cfgEfekPakai ? cfgEfek : [], musik: cfgMusik, cekVisual: $("#cekVisual").checked, cekRetensi: $("#cekRetensiAuto").checked };
 }
 function setConfig(c) {
   if (!c) return;
@@ -881,6 +882,7 @@ function setConfig(c) {
   if (c.maskot) { cfgMaskotPakai = c.maskot !== "none"; if (c.maskot !== "none") cfgMaskot = c.maskot; renderMaskot(); }
   if (c.musik !== undefined) { cfgMusik = c.musik || ""; renderMusik(); }
   if ("cekVisual" in c) $("#cekVisual").checked = c.cekVisual !== false;
+  if ("cekRetensi" in c) $("#cekRetensiAuto").checked = c.cekRetensi !== false;
   if (c.efek !== undefined) { cfgEfek = Array.isArray(c.efek) ? c.efek : []; cfgEfekPakai = cfgEfek.length > 0; renderEfek(); }
   sync3d();
 }
@@ -1132,7 +1134,7 @@ $("#addScene").onclick = () => { plan.scenes.push({ narasi: "", visual: "", taha
 // Biaya langkah prompt & storyboard (sebelum job ada); dikirim bersama /api/produce.
 let preUsage = [];
 function saveDraft() { store.set("draft", { config: getConfig(), prompt: $("#prompt").value, plan, preUsage }); }
-["topik","judul","durasi","gaya","bahasa","audiens","gayaNarasi","suara","catatan","format","sudutPandang","prompt","font","cekVisual"].forEach(id => $("#"+id).addEventListener("input", saveDraft));
+["topik","judul","durasi","gaya","bahasa","audiens","gayaNarasi","suara","catatan","format","sudutPandang","prompt","font","cekVisual","cekRetensiAuto"].forEach(id => $("#"+id).addEventListener("input", saveDraft));
 /** Suara Edge hanya cocok untuk bahasanya sendiri (Gemini bisa keduanya): ganti otomatis saat bahasa diubah. */
 const suaraCocok = (id, b) => id.startsWith("gemini:") || id.startsWith(b === "en" ? "en-" : "id-");
 $("#bahasa").addEventListener("change", () => {
@@ -1202,11 +1204,18 @@ $("#toPrompt").onclick = (e) => busyBtn(e.currentTarget, "AI menyusun prompt…"
 $("#rePrompt").onclick = () => $("#toPrompt").click();
 $("#skipPrompt").onclick = () => { if (!$("#prompt").value) $("#prompt").value = $("#topik").value; unlock(2); markDone(1); $("#s2").scrollIntoView({ behavior: "smooth" }); };
 $("#copyPrompt").onclick = async (e) => { try { await navigator.clipboard.writeText($("#prompt").value); e.currentTarget.textContent = "Tersalin ✓"; } catch { $("#prompt").select(); } };
-$("#toPlan").onclick = (e) => busyBtn(e.currentTarget, "AI membuat storyboard…", async () => {
+$("#toPlan").onclick = (e) => busyBtn(e.currentTarget, $("#cekRetensiAuto").checked ? "AI membuat & mengecek storyboard…" : "AI membuat storyboard…", async () => {
   if (!$("#prompt").value.trim()) throw new Error("Prompt masih kosong.");
   clearBanner();
   const r = await api("/api/plan", { prompt: $("#prompt").value, config: getConfig() });
   fillPlan(r.plan); preUsage.push(...(r.usage || [])); unlock(3); markDone(2); saveDraft();
+  retensiHasil = null; renderRetensi(); $("#optPlanNote").classList.add("hidden");
+  const rt = r.retensi;
+  if (rt?.perubahan && rt.asli) {
+    const asli = rt.asli;
+    optNote($("#optPlanNote"), `Cek retensi otomatis: skor awal ${rt.hasil.skor}/100, storyboard sudah diperbaiki (tekan 📈 Cek retensi untuk skor baru):`, rt.perubahan, () => { fillPlan(asli); saveDraft(); });
+  } else if (rt?.hasil) { retensiHasil = rt.hasil; renderRetensi(); }
+  else if (rt?.error) console.warn("Cek retensi otomatis dilewati:", rt.error);
   $("#s3").scrollIntoView({ behavior: "smooth" });
 });
 $("#toProduce").onclick = (e) => busyBtn(e.currentTarget, "Memulai…", async () => {

@@ -10,6 +10,7 @@ import { BAHASA_LABEL, DEFAULT_CONFIG, EFEK, FONTS, FORMAT, GAYA_LABEL, MASKOT, 
 import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
 import { cuplikanMusik } from "./musik";
+import { srcHash } from "./srchash";
 import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, produce, rerender, revise, trashJob, uploadJob, type Reporter, type Stage } from "./pipeline";
 import { appendLedger, cleanEntries, PRE_LANGKAH, recorder, thisMonth, type UsageEntry } from "./usage";
 import { clearCookie, sameOrigin, sessionCookie, sessionUser } from "./session";
@@ -1113,6 +1114,9 @@ async function handleAdmin(req: http.IncomingMessage, res: http.ServerResponse, 
 async function handleWorker(req: http.IncomingMessage, res: http.ServerResponse, url: URL, p: string, m: string) {
   if (!checkWorkerAuth(req.headers.authorization)) return json(res, 401, { error: "Token worker salah atau WORKER_TOKEN belum diisi" });
   const worker = String(req.headers["x-worker-name"] ?? "laptop").slice(0, 60);
+
+  // Sidik jari kode render server: worker memperbarui dirinya (git pull + npm install) bila berbeda.
+  if (m === "GET" && p === "/api/worker/versi") return json(res, 200, { srcHash: srcHash(ROOT) });
 
   if (m === "POST" && p === "/api/worker/next") {
     const item = claimNext(worker);

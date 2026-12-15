@@ -3,9 +3,10 @@ import fs from "node:fs";
 import path from "node:path";
 import type { JobData, SceneWord } from "../src/auto/types";
 import { needsGl, render, typecheck, writeGenerated, type RenderProgress } from "./build";
-import { blenderSystem, codeSystem, codeTimeoutMs, fixSceneCode, reviseSceneCode, writeSceneCode, type CodeSession, type Plan } from "./claude";
+import { blenderSystem, cekVisual, codeSystem, codeTimeoutMs, fixSceneCode, perbaikiVisual, reviseSceneCode, writeSceneCode, type CodeSession, type Plan } from "./claude";
 import { DEFAULT_CONFIG, engineOf, musikUntuk, normalizeConfig, SFX_IDS, size, SUARA, type VideoConfig } from "./config";
-import { ROOT } from "./env";
+import { env, ROOT } from "./env";
+import { ambilFrame, titikCek } from "./qa";
 import { remoteRenderEnabled, renderRemote } from "./queue";
 import { ensureSfx } from "./sfx";
 import { bpmOf, ensureMusik } from "./musik";
@@ -31,7 +32,7 @@ export type Reporter = {
   stage?: (stage: Stage) => void;
   progress?: RenderProgress;
 };
-export type Stage = "suara" | "kode" | "cek" | "render" | "perbaikan" | "selesai";
+export type Stage = "suara" | "kode" | "cek" | "render" | "qa" | "perbaikan" | "selesai";
 
 const slugify = (s: string) =>
   s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 40) || "video";
@@ -162,6 +163,72 @@ async function buildVideo(
   throw new Error("unreachable");
 }
 
+/**
+ * Cek visual setelah render: Claude melihat beberapa frame video jadi. Bila ada kesalahan berat (teks terpotong,
+ * layar kosong, sisa kode, 3D tidak tergambar), kode diperbaiki dan dirender ulang SEKALI ke file sementara;
+ * video pertama dipertahankan bila perbaikan gagal. Gangguan di langkah ini tidak pernah menggagalkan video.
+ * STUDIO_QA=0 mematikan langkah ini.
+ */
+async function cekVisualDanPerbaiki(
+  job: JobData,
+  code: string,
+  session: CodeSession,
+  jobDir: string,
+  r: Reporter,
+  onUsage: OnUsage,
+  mode: AiMode | undefined,
+  narasi: string[],
+  aktif = true,
+): Promise<string> {
+  if (env("STUDIO_QA", "1") === "0") return code;
+  if (!aktif) {
+    r.log("Cek visual otomatis dimatikan untuk video ini.");
+    return code;
+  }
+  const video = path.join(jobDir, "video.mp4");
+  r.stage?.("qa");
+  r.log("AI memeriksa hasil render (cek visual)...");
+  const titik = titikCek(job, path.join(jobDir, "cek"));
+  if (!(await ambilFrame(video, titik))) {
+    r.log("Cek visual dilewati: frame video tidak bisa diambil.");
+    return code;
+  }
+  let hasil;
+  try {
+    hasil = await cekVisual(titik, { bahasa: job.lang === "en" ? "en" : "id", narasi }, onUsage, mode);
+  } catch (e) {
+    r.log(`Cek visual dilewati: ${(e as Error).message.slice(0, 200)}`);
+    return code;
+  }
+  fs.writeFileSync(path.join(jobDir, "cek-visual.json"), JSON.stringify({ at: new Date().toISOString(), titik: titik.map(({ scene, detik }) => ({ scene, detik })), ...hasil }, null, 2));
+  const valid = hasil.masalah.filter((m) => titik[m.gambar - 1]);
+  const di = (m: (typeof valid)[number]) => `scene ${titik[m.gambar - 1].scene} (detik ${titik[m.gambar - 1].detik.toFixed(1)})`;
+  for (const m of valid) r.log(`  ${m.berat === "berat" ? "Masalah" : "Catatan kecil"} di ${di(m)}: ${m.masalah}`);
+  const berat = valid.filter((m) => m.berat === "berat");
+  if (!berat.length) {
+    r.log(`Cek visual lolos. ${hasil.ringkasan}`);
+    return code;
+  }
+  r.stage?.("perbaikan");
+  r.log(`Cek visual menemukan ${berat.length} masalah, Claude memperbaiki dan merender ulang sekali...`);
+  const tmp = path.join(jobDir, "video.cekvisual.mp4");
+  try {
+    const temuan = berat.map((m) => `- Scene ${titik[m.gambar - 1].scene}, around second ${titik[m.gambar - 1].detik.toFixed(1)} of the video: ${m.masalah}. Fix: ${m.perbaikan}`).join("\n");
+    const fixed = await perbaikiVisual(session, temuan, onUsage, r.log);
+    const final = await buildVideo(job, fixed, session, tmp, r, onUsage);
+    fs.renameSync(tmp, video);
+    r.log("Masalah tampilan sudah diperbaiki.");
+    return final;
+  } catch (e) {
+    fs.rmSync(tmp, { force: true });
+    if (session.lang === "python") session.code = code;
+    // Render berikutnya (revisi) memakai kode video pertama: tulis ulang file generated untuk Remotion.
+    if (job.engine !== "blender") writeGenerated(job, code);
+    r.log(`Perbaikan tampilan gagal (${(e as Error).message.slice(0, 160)}). Memakai video pertama.`);
+    return code;
+  }
+}
+
 const saveSession = (jobDir: string, s: CodeSession) => fs.writeFileSync(path.join(jobDir, "session.json"), JSON.stringify(s));
 
 /**
@@ -226,10 +293,14 @@ export async function produce(
   r.log(engine === "blender" ? "Claude menulis skrip 3D Blender (biasanya 5-10 menit)..." : "Claude menulis kode animasi (biasanya 5-10 menit)...");
   const { code: first, session } = await writeSceneCode(plan, durations, sceneWords, cfg, track, mode, r.log);
   saveSession(jobDir, session);
-  const code = await buildVideo(job, first, session, path.join(jobDir, "video.mp4"), r, (u) => {
+  const onUsage: OnUsage = (u) => {
     track(u);
     saveSession(jobDir, session); // simpan cliCostUsd agar perbaikan berikutnya tidak terhitung dua kali
-  });
+  };
+  const built = await buildVideo(job, first, session, path.join(jobDir, "video.mp4"), r, onUsage);
+  saveSession(jobDir, session);
+  fs.writeFileSync(path.join(jobDir, codeFileOf(job)), built);
+  const code = await cekVisualDanPerbaiki(job, built, session, jobDir, r, onUsage, mode, plan.scenes.map((s) => s.narasi), cfg.cekVisual !== false);
   saveSession(jobDir, session);
   fs.writeFileSync(path.join(jobDir, codeFileOf(job)), code);
   r.stage?.("selesai");

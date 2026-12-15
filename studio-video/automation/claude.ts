@@ -387,8 +387,9 @@ async function structured<T extends z.ZodType>(
   onUsage?: OnUsage,
   mode: AiMode = DEFAULT_MODE,
   maxTokens = 16000,
-  gambar?: { file: string; mime: "image/jpeg" | "image/png" },
+  gambar?: { file: string; mime: "image/jpeg" | "image/png" } | { file: string; mime: "image/jpeg" | "image/png" }[],
 ): Promise<z.infer<T>> {
+  const imgs = gambar ? (Array.isArray(gambar) ? gambar : [gambar]) : [];
   if (mode === "langganan") {
     // CLI langganan: gambar dibaca Claude lewat alat Read (hanya Read yang diizinkan).
     const res = await runClaudeCli(
@@ -398,8 +399,10 @@ async function structured<T extends z.ZodType>(
         "--system-prompt", systemText(system),
         "--json-schema", JSON.stringify({ ...z.toJSONSchema(schema), $schema: undefined }),
       ],
-      gambar ? `GAMBAR: baca file ${gambar.file} dengan alat Read dan lihat isinya sebelum menjawab.\n\n${input}` : input,
-      gambar ? "Read" : "",
+      imgs.length
+        ? `GAMBAR: baca ${imgs.length > 1 ? "SEMUA file berikut" : "file berikut"} dengan alat Read dan lihat isinya sebelum menjawab:\n${imgs.map((g, i) => `${i + 1}. ${g.file}`).join("\n")}\n\n${input}`
+        : input,
+      imgs.length ? "Read" : "",
     );
     onUsage?.(cliEntry(res, langkah, false));
     return schema.parse(res.structured_output ?? JSON.parse(res.result ?? "{}"));
@@ -412,9 +415,9 @@ async function structured<T extends z.ZodType>(
     messages: [
       {
         role: "user",
-        content: gambar
+        content: imgs.length
           ? [
-              { type: "image", source: { type: "base64", media_type: gambar.mime, data: fs.readFileSync(gambar.file).toString("base64") } },
+              ...imgs.map((g) => ({ type: "image" as const, source: { type: "base64" as const, media_type: g.mime, data: fs.readFileSync(g.file).toString("base64") } })),
               { type: "text", text: input },
             ]
           : input,
@@ -1284,6 +1287,52 @@ export async function fixSceneCode(session: CodeSession, error: string, onUsage?
     onUsage,
     log,
   );
+}
+
+// ---------- Cek visual hasil render ----------
+
+export const QaSchema = z.object({
+  masalah: z
+    .array(
+      z.object({
+        gambar: z.number().int().describe("nomor gambar (1 = gambar pertama)"),
+        berat: z.enum(["berat", "ringan"]).describe("berat = penonton jelas melihat ada yang rusak; ringan = kurang rapi"),
+        masalah: z.string().describe("apa yang salah, singkat dan spesifik (bahasa Indonesia)"),
+        perbaikan: z.string().describe("arahan perbaikan untuk penulis kode, spesifik (bahasa Inggris)"),
+      }),
+    )
+    .describe("kosong bila tidak ada masalah"),
+  ringkasan: z.string().describe("satu kalimat penilaian (bahasa Indonesia)"),
+});
+export type HasilQa = z.infer<typeof QaSchema>;
+
+export const QA_SYSTEM = `You are the QA reviewer of a short animated video studio. You see still frames taken from a finished render (each labelled with its scene and second). Find VISIBLE DEFECTS that a viewer would notice:
+- text cut off by the frame edge, overflowing its card/box, or wrapping into a broken word;
+- text overlapping other text or a key object so it cannot be read; text with too little contrast to read;
+- a frame that is empty or nearly empty in the middle of a scene (only background), a black/blank 3D canvas, or a 3D object that is clearly missing or clipped through the camera;
+- code artifacts on screen: "undefined", "NaN", "null", "[object Object]", {curly braces}, placeholder text, raw CSS/JS;
+- wrong language on screen (the video language is given), obvious misspellings of the key words;
+- the main subject/character cut by the frame edge or covered.
+Do NOT report: style or taste, intentional motion blur or transitions, an element still animating in, small decorative overlaps, things you cannot clearly see. Frames are taken mid-animation: an element sliding/panning in or out of view, or a dimmed previous item leaving the frame during a camera move (timelines, carousels, whip pans, split screens), is intentional; report cut-off text only when it is the main, fully lit, focused text that is clearly at rest. Be strict about real breakage and quiet about everything else; most good renders have zero issues.
+Severity "berat" only when the defect is obvious at normal viewing (cut-off or unreadable headline, blank frame, code artifact, broken 3D); otherwise "ringan".`;
+
+/** Claude melihat frame-frame hasil render dan melaporkan kesalahan tampilan. */
+export async function cekVisual(
+  frames: { file: string; scene: number; detik: number }[],
+  info: { bahasa: "id" | "en"; narasi: string[] },
+  onUsage?: OnUsage,
+  mode: AiMode = DEFAULT_MODE,
+): Promise<HasilQa> {
+  const daftar = frames.map((f, i) => `Gambar ${i + 1}: scene ${f.scene}, detik ${f.detik.toFixed(1)}. Narasi scene: "${(info.narasi[f.scene - 1] ?? "").slice(0, 160)}"`).join("\n");
+  const input = `Bahasa video: ${info.bahasa === "en" ? "English" : "Indonesia"}.\n${daftar}`;
+  return structured(QaSchema, QA_SYSTEM, input, "low", "cekvisual", onUsage, mode, 6000, frames.map((f) => ({ file: f.file, mime: "image/jpeg" as const })));
+}
+
+/** Kirim temuan cek visual ke sesi penulis kode agar diperbaiki (durasi dan jumlah scene tetap). */
+export async function perbaikiVisual(session: CodeSession, temuan: string, onUsage?: OnUsage, log?: (m: string) => void): Promise<string> {
+  const text = `A QA reviewer looked at still frames of the rendered video and found these visible defects:\n${temuan}\n\nFix the cause of each one (e.g. smaller font or shorter text, wrap inside its box, move it away from other elements, make sure the element is visible at that moment). Change nothing else. Keep the same number of scenes and the same durations.`;
+  if (session.lang === "python" && session.code) return askPatch(session, `${text} ${PY_PATCH}`, "cekvisual", onUsage, log);
+  return ask(session, `${text} Return the complete corrected file.`, "cekvisual", onUsage, log);
 }
 
 export async function reviseSceneCode(session: CodeSession, feedback: string, onUsage?: OnUsage, timing = "", log?: (m: string) => void): Promise<string> {

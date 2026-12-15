@@ -31,7 +31,20 @@ export type VideoConfig = {
   cekVisual?: boolean;
   /** Cek retensi otomatis setelah storyboard dibuat (diperbaiki bila skor di bawah ambang). false = dilewati; kosong = nyala. */
   cekRetensi?: boolean;
+  /** Penanda anggota seri (untuk status, gabung bab jadi video panjang, dan tautan Short -> versi panjang). */
+  seriRef?: SeriRef;
 };
+
+/** jenis: "episode" = episode seri Shorts, "bab" = bab video panjang 16:9, "short" = Short (9:16) dari bab video panjang. */
+export type SeriRef = { id: string; k: number; jenis: "episode" | "bab" | "short" };
+export function normalizeSeriRef(x: unknown): SeriRef | undefined {
+  const r = x as Partial<SeriRef> | null;
+  if (!r || typeof r.id !== "string" || !/^[a-z0-9-]{4,40}$/.test(r.id)) return undefined;
+  const k = Number(r.k);
+  if (!Number.isInteger(k) || k < 1 || k > 20) return undefined;
+  if (!["episode", "bab", "short"].includes(String(r.jenis))) return undefined;
+  return { id: r.id, k, jenis: r.jenis as SeriRef["jenis"] };
+}
 
 export const DEFAULT_CONFIG: VideoConfig = {
   topik: "",
@@ -219,7 +232,8 @@ export function normalizeConfig(c: Partial<VideoConfig>): VideoConfig {
     catatan: d.catatan?.trim() || undefined,
     format: formatOf(d.format) ? d.format : undefined,
     sudutPandang: String(d.sudutPandang ?? "").trim().slice(0, 1000) || undefined,
-    seri: String(d.seri ?? "").trim().slice(0, 1200) || undefined,
+    seri: String(d.seri ?? "").trim().slice(0, 1500) || undefined,
+    seriRef: normalizeSeriRef(d.seriRef),
     musik: d.musik === "none" || MUSIK.some((m) => m.id === d.musik) ? String(d.musik) : undefined,
     cekVisual: d.cekVisual === false ? false : undefined,
     cekRetensi: d.cekRetensi === false ? false : undefined,

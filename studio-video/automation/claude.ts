@@ -175,9 +175,13 @@ const formatInfo = (cfg: VideoConfig) => {
   return (
     (f ? `- Format cerita: ${f.label} (${f.ket})\n` : "- Format cerita: pilih yang paling cocok untuk topik (proses bertahap, kenapa bisa begitu, mitos vs fakta, perbandingan, kisah, apa jadinya kalau, daftar hitung mundur, atau kuis)\n") +
     (cfg.sudutPandang ? `- SUDUT PANDANG KREATOR (wajib masuk narasi): ${cfg.sudutPandang}\n` : "") +
-    (cfg.seri
-      ? `- BAGIAN DARI SERI: ${cfg.seri}\n  Video tetap harus bisa dinikmati sendiri (penonton baru tidak bingung), tidak mengulang isi episode lain, dan kalimat penutup menggoda episode berikutnya dengan menyebut topiknya (bukan ajakan umum). Episode terakhir menutup seri dengan kesimpulan singkat.\n`
-      : "") +
+    (!cfg.seri
+      ? ""
+      : cfg.seriRef?.jenis === "bab"
+        ? `- BAB VIDEO PANJANG (wajib diikuti, menggantikan aturan pembuka/penutup video pendek): ${cfg.seri}\n`
+        : cfg.seriRef?.jenis === "short"
+          ? `- SHORT DARI VIDEO PANJANG: ${cfg.seri}\n`
+          : `- BAGIAN DARI SERI: ${cfg.seri}\n  Video tetap harus bisa dinikmati sendiri (penonton baru tidak bingung), tidak mengulang isi episode lain, dan kalimat penutup menggoda episode berikutnya dengan menyebut topiknya (bukan ajakan umum). Episode terakhir menutup seri dengan kesimpulan singkat.\n`) +
     efekInfo(cfg)
   );
 };
@@ -464,13 +468,37 @@ Aturan:
 - Fakta harus benar dan umum diterima; hindari topik sensitif, menakut-nakuti, atau saran medis/keuangan/hukum pribadi.
 - Sesuaikan dengan target penonton dan bahasa video.`;
 
-export async function rencanaSeri(cfg: VideoConfig, jumlah: number, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<Seri> {
+const PANJANG_SYSTEM = `Kamu adalah perencana konten YouTube untuk kanal animasi edukatif. Ubah satu topik besar menjadi SATU video YouTube panjang (16:9) yang dibagi menjadi beberapa BAB berurutan. Tiap bab diproduksi terpisah lalu disambung tanpa jeda menjadi satu video, dan tiap bab menjadi chapter YouTube. Field "episode" berisi bab-bab itu.
+Aturan:
+- Bab 1 adalah pembuka seluruh video: hook kuat + janji apa yang akan didapat penonton sampai akhir. Bab terakhir adalah klimaks/kesimpulan + 1 ajakan singkat.
+- Tiap bab satu sub-pertanyaan yang jelas dengan payoff sendiri, tetapi alurnya menanjak: dari yang paling memancing ke yang paling dalam/mengejutkan, supaya penonton bertahan (jam tonton).
+- Tidak ada dua bab yang membahas hal yang sama; tidak ada bab "pengantar" yang kosong.
+- "hook" = kalimat pembuka bab. "teaser" = kalimat jembatan di akhir bab yang membuat penasaran pada bab berikutnya (sebut topiknya; jangan memakai kata "bab", pakai mis. "setelah ini"); kosong untuk bab terakhir.
+- Judul bab singkat (cocok untuk chapter YouTube). Fakta harus benar dan umum diterima; hindari topik sensitif dan saran medis/keuangan/hukum pribadi.
+- Sesuaikan dengan target penonton dan bahasa video.`;
+
+export async function rencanaSeri(cfg: VideoConfig, jumlah: number, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE, jenis: "shorts" | "panjang" = "shorts"): Promise<Seri> {
   const n = Math.max(3, Math.min(10, Math.round(jumlah) || 5));
-  const input = `TOPIK BESAR:\n${cfg.topik}\n\nJumlah episode: tepat ${n}.\nDurasi tiap video: ${cfg.durasi} detik.\nTarget penonton: ${cfg.audiens}.\nGaya narasi: ${cfg.gayaNarasi}.\nTulis semua teks dalam bahasa video: ${BAHASA_LABEL[cfg.bahasa]}.${cfg.sudutPandang ? `\nSudut pandang kreator: ${cfg.sudutPandang}` : ""}`;
-  const r = await structured(SeriSchema, SERI_SYSTEM, input, "low", "seri", onUsage, mode, 6000);
+  const panjang = jenis === "panjang";
+  const input = `TOPIK BESAR:\n${cfg.topik}\n\nJumlah ${panjang ? "bab" : "episode"}: tepat ${n}.\nDurasi tiap ${panjang ? `bab: ${cfg.durasi} detik (total video ±${Math.round((n * cfg.durasi) / 60)} menit)` : `video: ${cfg.durasi} detik`}.\nTarget penonton: ${cfg.audiens}.\nGaya narasi: ${cfg.gayaNarasi}.\nTulis semua teks dalam bahasa video: ${BAHASA_LABEL[cfg.bahasa]}.${cfg.sudutPandang ? `\nSudut pandang kreator: ${cfg.sudutPandang}` : ""}`;
+  const r = await structured(SeriSchema, panjang ? PANJANG_SYSTEM : SERI_SYSTEM, input, "low", "seri", onUsage, mode, 6000);
   r.episode = r.episode.slice(0, n);
   if (r.episode.length) r.episode[r.episode.length - 1].teaser = "";
   return r;
+}
+
+/** Konteks bab video panjang (16:9) untuk config.seri. */
+export function konteksBab(s: Seri, k: number): string {
+  const ep = s.episode[k - 1], prev = s.episode[k - 2], next = s.episode[k], n = s.episode.length;
+  return `BAB ${k} dari ${n} dalam SATU video YouTube panjang "${s.nama}" (${s.deskripsi}). Semua bab disambung langsung tanpa jeda menjadi satu video, jadi: ${
+    k === 1 ? "bab ini adalah pembuka seluruh video (hook kuat + janji isi video sampai akhir), tanpa salam panjang" : `JANGAN memberi salam, pengantar, atau judul video lagi; langsung lanjut dari bab sebelumnya ("${prev?.judul}")`
+  }; ${k === n ? "ini bab terakhir: beri kesimpulan seluruh video lalu SATU ajakan singkat (subscribe/komentar)" : `JANGAN memberi ajakan subscribe/komentar; kalimat terakhir menjembatani ke bab berikutnya ("${next?.judul}"), semangatnya: "${ep.teaser}"`}. Judul bab: "${ep.judul}". Kalimat pembuka bab yang disarankan: "${ep.hook}". Jangan menyebut kata "bab" di narasi (penonton melihatnya sebagai satu video; pakai "setelah ini", "berikutnya").`;
+}
+
+/** Konteks Short (9:16) yang diambil dari satu bab video panjang: berdiri sendiri, lalu mengarahkan ke versi lengkap. */
+export function konteksShortBab(s: Seri, k: number): string {
+  const ep = s.episode[k - 1];
+  return `Short ini adalah cuplikan berdiri sendiri dari bab ${k} ("${ep.judul}") video YouTube panjang "${s.nama}". Ambil fakta paling mengejutkan dari bab itu, buka dengan hook kuat, beri payoff singkat, lalu kalimat penutup mengajak menonton versi lengkapnya ("versi lengkapnya ada di video panjang, tautannya di deskripsi"). Jangan menyebut nomor bab.`;
 }
 
 /** Konteks seri untuk config.seri saat episode ke-k (1-based) dipakai. */
@@ -756,6 +784,7 @@ Yang menahan penonton:
 - Kalimat pendek dan lisan; angka dan contoh konkret, bukan pernyataan abstrak.
 - Payoff yang memuaskan, lalu penutup singkat (ajakan maks 1 kalimat), idealnya menyambung kembali ke hook (loop).
 Titik rawan: kalimat panjang/berbelit (> 18 kata per scene), bagian tengah yang mengulang atau melambat, jawaban yang ditahan terlalu lama tanpa ketegangan baru, istilah sulit tanpa penjelasan, scene tanpa visual yang berubah, penutup bertele-tele setelah payoff, kecepatan bicara jauh di atas/bawah normal.
+Bila KONTEKS menyebut storyboard ini BAB dari video panjang: aturan hook 0-2 detik dan larangan pengantar hanya berlaku untuk bab 1; bab lain dinilai dari kelanjutan, informasi baru, dan kalimat jembatan ke bab berikutnya; ajakan hanya boleh di bab terakhir.
 Nilai secara jujur dan spesifik untuk storyboard ini; jangan memuji kosong. Saran harus bisa langsung diterapkan pada narasi/visual scene itu dan tidak boleh mengubah fakta.`;
 
 /** Kecepatan bicara TTS kira-kira (kata per detik), hanya untuk perkiraan waktu di statistik retensi. */
@@ -776,7 +805,7 @@ export function statistikRetensi(plan: Plan): string {
 }
 
 export async function cekRetensi(plan: Plan, cfg: VideoConfig, onUsage?: OnUsage, mode: AiMode = DEFAULT_MODE): Promise<HasilRetensi> {
-  const input = `Target penonton: ${cfg.audiens}. Bahasa video: ${BAHASA_LABEL[cfg.bahasa]}. Durasi target: ${cfg.durasi} detik.\n\nSTATISTIK (dihitung, akurat):\n${statistikRetensi(plan)}\n\nSTORYBOARD:\n${planRingkas(plan)}`;
+  const input = `Target penonton: ${cfg.audiens}. Bahasa video: ${BAHASA_LABEL[cfg.bahasa]}. Durasi target: ${cfg.durasi} detik.${cfg.seri ? `\nKONTEKS: ${cfg.seri}` : ""}\n\nSTATISTIK (dihitung, akurat):\n${statistikRetensi(plan)}\n\nSTORYBOARD:\n${planRingkas(plan)}`;
   const r = await structured(RetensiSchema, RETENSI_SYSTEM, input, "medium", "retensi", onUsage, mode, 8000);
   r.skor = Math.max(0, Math.min(100, Math.round(r.skor)));
   r.scene = r.scene.filter((s) => s.no >= 1 && s.no <= plan.scenes.length).map((s) => ({ ...s, skor: Math.max(1, Math.min(10, Math.round(s.skor))) }));

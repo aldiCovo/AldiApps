@@ -6,6 +6,7 @@ import { needsGl, render, typecheck, writeGenerated, type RenderProgress } from 
 import { blenderSystem, buatVariasiHook, cekVisual, nilaiHook, codeSystem, codeTimeoutMs, fixSceneCode, perbaikiVisual, reviseSceneCode, sessionMode, writeSceneCode, type CodeSession, type Plan } from "./claude";
 import { DEFAULT_CONFIG, engineOf, musikUntuk, normalizeConfig, SFX_IDS, size, SUARA, type VideoConfig } from "./config";
 import { env, ROOT } from "./env";
+import { bacaBab, denganTautanPanjang, tautanVersiPanjang } from "./panjang";
 import { ambilFrame, titikCek } from "./qa";
 import { bacaVarian, fileVarian, hookDir, hookTerpilihFile, jobScene1, nilaiFile, varianFile, type VarianHook } from "./hook";
 import { remoteRenderEnabled, renderRemote } from "./queue";
@@ -628,7 +629,7 @@ export async function uploadJob(id: string, names: string[], r: Reporter): Promi
   const thumb = path.join(jobDir, "thumbnail.jpg");
   const inputYoutube: UploadInput = {
     ...input,
-    ...(yt ? { title: yt.judulDipilih || yt.judul?.[0] || input.title, description: yt.deskripsiLengkap || input.description, tags: yt.tags?.length ? yt.tags : input.tags } : {}),
+    ...(yt ? { title: yt.judulDipilih || yt.judul?.[0] || input.title, description: denganTautanPanjang(jobDir, yt.deskripsiLengkap || input.description), tags: yt.tags?.length ? yt.tags : input.tags } : {}),
     ...(fs.existsSync(thumb) ? { thumbnail: thumb } : {}),
   };
   const resultsPath = path.join(jobDir, "uploads.json");
@@ -809,6 +810,8 @@ export function loadJob(id: string) {
     autopilot: readJson<{ laporan: string; ide: unknown } | null>(path.join(dir, "autopilot.json"), null),
     youtube: readJson<unknown>(path.join(dir, "youtube.json"), null),
     hasThumbnail: fs.existsSync(path.join(dir, "thumbnail.jpg")),
+    versiPanjang: tautanVersiPanjang(dir),
+    babGabungan: bacaBab(dir)?.bab ?? null,
     canHook: fs.existsSync(path.join(dir, "session.json")) && fs.existsSync(path.join(dir, "Scenes.tsx")) && fs.existsSync(path.join(dir, "video.mp4")),
     hook: {
       asli: fs.existsSync(path.join(hookDir(dir), "asli.mp4")),

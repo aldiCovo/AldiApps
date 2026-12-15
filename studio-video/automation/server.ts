@@ -5,12 +5,13 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
-import { apiKeyReady, arahanThumbnail, cekIklan, cekRetensi, retensiOtomatis, IklanSchema, konteksSeri, rencanaSeri, perbaikiIklan, perbaikiRetensi, RetensiSchema, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
+import { apiKeyReady, arahanThumbnail, cekIklan, cekRetensi, retensiOtomatis, IklanSchema, konteksBab, konteksSeri, konteksShortBab, rencanaSeri, perbaikiIklan, perbaikiRetensi, RetensiSchema, makeMasterPrompt, makePlan, MODE_LABEL, optimizePlan, optimizePrompt, optimizeScene, PlanSchema, type AiMode, type AspekScene } from "./claude";
 import { BAHASA_LABEL, DEFAULT_CONFIG, EFEK, FONTS, FORMAT, GAYA_LABEL, MASKOT, MUSIK, normalizeConfig, SFX, SUARA } from "./config";
 import { geminiReady } from "./tts";
 import { env, ROOT } from "./env";
 import { cuplikanMusik } from "./musik";
 import { srcHash } from "./srchash";
+import { denganTautanPanjang, gabungBab, statusSeri } from "./panjang";
 import { jobDetail, jobDirOf, jobOwner, jobSeconds, listJobs, logUpload, loadJob, monthlyUsage, PLATFORMS, usageEntries, buatHookAB, pakaiHook, produce, rerender, revise, trashJob, uploadJob, type Reporter, type Stage } from "./pipeline";
 import { appendLedger, cleanEntries, PRE_LANGKAH, recorder, thisMonth, type UsageEntry } from "./usage";
 import { clearCookie, sameOrigin, sessionCookie, sessionUser } from "./session";
@@ -836,9 +837,37 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     if (!cfg.topik.trim()) return json(res, 400, { error: "Tulis topik besar seri di kolom gagasan dulu." });
     return jsonKeepAlive(req, res, me.openId, async () => {
       const usage: UsageEntry[] = [];
-      const seri = await rencanaSeri(cfg, Number(body.jumlah) || 5, ledger(usage), mode);
-      return { seri, konteks: seri.episode.map((_, i) => konteksSeri(seri, i + 1)), usage };
+      const jenis = body.jenis === "panjang" ? "panjang" : "shorts";
+      const seri = await rencanaSeri(cfg, Number(body.jumlah) || 5, ledger(usage), mode, jenis);
+      const nomor = seri.episode.map((_, i) => i + 1);
+      return jenis === "panjang"
+        ? { seri, jenis, konteks: nomor.map((k) => konteksBab(seri, k)), konteksShort: nomor.map((k) => konteksShortBab(seri, k)), usage }
+        : { seri, jenis, konteks: nomor.map((k) => konteksSeri(seri, k)), usage };
     });
+  }
+
+  // Status seri: video yang sudah jadi per bab/episode/short + video panjang gabungan.
+  if (m === "GET" && p === "/api/seri/status") {
+    const id = String(url.searchParams.get("id") ?? "");
+    if (!/^[a-z0-9-]{4,40}$/.test(id)) return json(res, 400, { error: "id seri tidak valid" });
+    return json(res, 200, statusSeri(id, mine));
+  }
+
+  // Gabungkan semua bab (16:9) menjadi satu video panjang dengan chapter per bab (tanpa render ulang, tanpa AI).
+  if (m === "POST" && p === "/api/seri/gabung") {
+    if (creatorGate()) return;
+    if (busy(me.openId)) return json(res, 409, { error: "Masih ada proses berjalan. Tunggu sampai selesai." });
+    const body = await readBody(req);
+    const id = String(body.seriId ?? "");
+    const jumlah = Number(body.jumlah);
+    const judul = String(body.judul ?? "").trim().slice(0, 100);
+    if (!/^[a-z0-9-]{4,40}$/.test(id) || !Number.isInteger(jumlah) || jumlah < 2 || jumlah > 20 || !judul) return json(res, 400, { error: "Data seri tidak valid." });
+    const st = statusSeri(id, mine);
+    const kosong = Array.from({ length: jumlah }, (_, i) => i + 1).filter((k) => !st.bab[k]);
+    if (kosong.length) return json(res, 400, { error: `Bab ${kosong.join(", ")} belum punya video. Produksi dulu semua bab.` });
+    const ownerId = me.openId === LOCAL_ID ? null : me.openId;
+    startTask(me, "produksi", null, (r, t) => gabungBab(id, { judul, deskripsi: String(body.deskripsi ?? "").slice(0, 2000), jumlah }, mine, ownerId, r, (jid) => (t.jobId = jid)));
+    return json(res, 202, { ok: true });
   }
 
   if (m === "POST" && p === "/api/plan") {
@@ -978,7 +1007,7 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
         const out = await uploadYouTubeUser(yt.refreshToken, {
           file,
           title: judul,
-          description: paket?.deskripsiLengkap || plan?.deskripsi || "",
+          description: denganTautanPanjang(dir, paket?.deskripsiLengkap || plan?.deskripsi || ""),
           caption: plan?.caption || "",
           tags: paket?.tags?.length ? paket.tags : plan?.tags || [],
           ...(fs.existsSync(thumb) ? { thumbnail: thumb } : {}),

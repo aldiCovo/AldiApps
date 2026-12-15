@@ -303,6 +303,9 @@
   .seri-ep { display: grid; grid-template-columns: 34px 1fr auto; gap: 10px; align-items: start; padding: 10px 0; border-top: 1px solid var(--line); }
   .seri-ep .no { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 700; background: var(--line); }
   .seri-ep.dipakai .no { background: var(--accent); color: #fff; }
+  .seri-btn { display: flex; flex-direction: column; gap: 6px; }
+  .seri-gabung { display: flex; flex-direction: column; gap: 6px; padding: 12px 0; border-top: 1px solid var(--line); }
+  .seri-gabung .btn { align-self: flex-start; }
   .seri-ep small { display: block; color: var(--muted); line-height: 1.4; margin-top: 2px; }
   .ideas { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0 4px; }
   .ideas > span { font-size: 13px; color: var(--muted); margin-right: 2px; }
@@ -550,8 +553,9 @@
       </div>
       <div class="seri-bar">
         <button type="button" class="btn ghost" id="seriMake" title="Pecah gagasan di atas menjadi beberapa episode yang saling menyambung; tiap penutup menggoda episode berikutnya">📚 Jadikan seri</button>
-        <select id="seriJumlah" aria-label="Jumlah episode"><option value="3">3 episode</option><option value="5" selected>5 episode</option><option value="7">7 episode</option><option value="10">10 episode</option></select>
-        <span class="opt">Tulis topik besar di atas, mis. "fakta luar angkasa"</span>
+        <select id="seriJenis" aria-label="Jenis seri"><option value="shorts">Seri Shorts (9:16)</option><option value="panjang">Video panjang 16:9 (per bab)</option></select>
+        <select id="seriJumlah" aria-label="Jumlah episode/bab"><option value="3">3</option><option value="5" selected>5</option><option value="7">7</option><option value="10">10</option></select>
+        <span class="opt" id="seriHint">Tulis topik besar di atas, mis. "fakta luar angkasa"</span>
       </div>
       <div id="seriAktif" class="seri-aktif hidden"></div>
       <div id="seriBox" class="seri-box hidden"></div>
@@ -687,6 +691,7 @@
           </div>
           <div class="box hidden" id="ytBox">
             <h3>Paket YouTube</h3>
+            <p class="meter hidden" id="ytPanjang" style="margin:0 0 8px"></p>
             <p class="meter" id="ytInfo" style="margin:0">Pilihan judul, deskripsi (dengan chapter untuk video panjang), tags, komentar untuk disematkan, dan thumbnail.</p>
             <div class="row"><button class="btn" id="ytMake">✨ Buat paket YouTube</button></div>
             <div id="ytOut" class="hidden">
@@ -889,7 +894,7 @@ function getConfig() {
     gaya: $("#gaya").value, bahasa: $("#bahasa").value || "id", audiens: $("#audiens").value, gayaNarasi: $("#gayaNarasi").value, suara: $("#suara").value, catatan: $("#catatan").value,
     format: $("#format").value, sudutPandang: $("#sudutPandang").value,
     maskot: cfgMaskotPakai ? cfgMaskot : "none", font: $("#font").value || "poppins",
-    efek: cfgEfekPakai ? cfgEfek : [], musik: cfgMusik, cekVisual: $("#cekVisual").checked, cekRetensi: $("#cekRetensiAuto").checked, seri: seriAktif?.konteks || "" };
+    efek: cfgEfekPakai ? cfgEfek : [], musik: cfgMusik, cekVisual: $("#cekVisual").checked, cekRetensi: $("#cekRetensiAuto").checked, seri: seriAktif?.konteks || "", seriRef: seriAktif?.ref || null };
 }
 function setConfig(c) {
   if (!c) return;
@@ -1122,38 +1127,87 @@ $("#cekRetensi").onclick = (e) => busyBtn(e.currentTarget, "Claude menganalisis�
   retensiHasil = r.hasil; renderRetensi();
 });
 
-/* ---------- Mode seri ---------- */
-let seriData = store.get("seri"); // { seri, konteks[], dipakai[] }
-let seriAktif = store.get("seriAktif"); // { k, total, nama, judul, konteks } | null
-function renderSeri() {
+/* ---------- Mode seri & video panjang ---------- */
+// seriData: { id, jenis: "shorts"|"panjang", seri, konteks[], konteksShort[], dipakai[] }
+// seriAktif: { k, total, nama, judul, konteks, ref: { id, k, jenis } } | null
+let seriData = store.get("seri"); let seriAktif = store.get("seriAktif"); let seriStatus = null;
+if (seriData && !seriData.id) { seriData.id = "s" + Date.now().toString(36); seriData.jenis = "shorts"; store.set("seri", seriData); }
+const seriHint = () => { $("#seriHint").textContent = $("#seriJenis").value === "panjang" ? "Tiap bab ±90 detik 16:9, lalu digabung jadi satu video panjang (jumlah = bab). Contoh: 7 bab ≈ 10 menit" : 'Tulis topik besar di atas, mis. "fakta luar angkasa" (jumlah = episode)'; };
+$("#seriJenis").onchange = seriHint; seriHint();
+async function muatStatusSeri() {
+  if (!seriData?.id) { seriStatus = null; return; }
+  try { seriStatus = await api("/api/seri/status?id=" + encodeURIComponent(seriData.id)); } catch { seriStatus = null; }
+  renderSeri(false);
+}
+function pakaiSeri(k, jenis) {
+  const s = seriData.seri, e = s.episode[k - 1];
+  const short = jenis === "short";
+  $("#topik").value = e.gagasan; $("#judul").value = short ? "" : e.judul;
+  if (seriData.jenis === "panjang") {
+    setRasio(short ? "9:16" : "16:9");
+    const d = Number($("#durasi").value);
+    setConfig({ durasi: short ? 45 : (d >= 60 && d <= 180 ? d : 90) });
+  }
+  const konteks = short ? seriData.konteksShort[k - 1] : seriData.konteks[k - 1];
+  seriAktif = { k, total: s.episode.length, nama: s.nama, judul: e.judul, konteks, ref: { id: seriData.id, k, jenis: seriData.jenis === "panjang" ? (short ? "short" : "bab") : "episode" } };
+  seriData.dipakai = [...new Set([...(seriData.dipakai || []), k])];
+  store.set("seri", seriData); store.set("seriAktif", seriAktif); renderSeri(); saveDraft();
+  $("#topik").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+function renderSeri(muat = true) {
   const box = $("#seriBox"), akt = $("#seriAktif");
   akt.classList.toggle("hidden", !seriAktif);
   if (seriAktif) {
-    akt.innerHTML = `📚 Episode <b>${seriAktif.k}/${seriAktif.total}</b> dari seri <b>${esc(seriAktif.nama)}</b>: penutup video akan menggoda episode berikutnya. <button class="link" data-lepas>Lepas dari seri</button>`;
+    const jenis = seriAktif.ref?.jenis;
+    const ket = jenis === "bab" ? `Bab <b>${seriAktif.k}/${seriAktif.total}</b> video panjang <b>${esc(seriAktif.nama)}</b> (16:9): tanpa salam/ajakan di tengah, ditutup jembatan ke bab berikutnya.`
+      : jenis === "short" ? `Short dari bab <b>${seriAktif.k}</b> video panjang <b>${esc(seriAktif.nama)}</b>: penutup mengajak menonton versi lengkap; tautannya ditambahkan otomatis saat upload YouTube.`
+      : `Episode <b>${seriAktif.k}/${seriAktif.total}</b> dari seri <b>${esc(seriAktif.nama)}</b>: penutup video akan menggoda episode berikutnya.`;
+    akt.innerHTML = `📚 ${ket} <button class="link" data-lepas>Lepas dari seri</button>`;
     akt.querySelector("[data-lepas]").onclick = () => { seriAktif = null; store.set("seriAktif", null); renderSeri(); saveDraft(); };
   }
   if (!seriData?.seri) { box.classList.add("hidden"); return; }
-  const s = seriData.seri, dip = seriData.dipakai || [];
-  box.innerHTML = `<h4>📚 ${esc(s.nama)}</h4><small class="opt">${esc(s.deskripsi)}</small>` +
-    s.episode.map((e, i) => `<div class="seri-ep ${dip.includes(i + 1) ? "dipakai" : ""}"><span class="no">${i + 1}</span><div><b>${esc(e.judul)}</b><small>${esc(e.gagasan)}</small><small>🎣 ${esc(e.hook)}${e.teaser ? `<br>➡️ ${esc(e.teaser)}` : ""}</small></div><button class="btn ghost" data-ep="${i + 1}">${dip.includes(i + 1) ? "Buat lagi" : "Buat episode ini"}</button></div>`).join("") +
-    `<button class="link" data-hapus>Hapus rencana seri</button>`;
+  const s = seriData.seri, dip = seriData.dipakai || [], panjang = seriData.jenis === "panjang", st = seriStatus || {};
+  const buka = (x, label) => x ? `<button class="link" data-buka="${esc(x.jobId)}">✓ ${label}</button>` : "";
+  const baris = s.episode.map((e, i) => {
+    const k = i + 1, bab = st.bab?.[k], sh = st.short?.[k], ep = st.episode?.[k];
+    const status = panjang ? [buka(bab, `bab jadi (${bab?.durasi ?? 0} dtk)`), buka(sh, "short jadi")].filter(Boolean).join(" · ") : buka(ep, "video jadi");
+    const tombol = panjang
+      ? `<div class="seri-btn"><button class="btn ghost" data-ep="${k}" data-j="bab">${bab ? "Buat ulang bab" : "Buat bab ini"}</button><button class="btn ghost" data-ep="${k}" data-j="short" title="Short 9:16 dari bab ini, mengarahkan penonton ke video panjang">${sh ? "Short lagi" : "+ Short 9:16"}</button></div>`
+      : `<button class="btn ghost" data-ep="${k}" data-j="episode">${dip.includes(k) ? "Buat lagi" : "Buat episode ini"}</button>`;
+    return `<div class="seri-ep ${(panjang ? bab : ep) || dip.includes(k) ? "dipakai" : ""}"><span class="no">${k}</span><div><b>${esc(e.judul)}</b><small>${esc(e.gagasan)}</small><small>🎣 ${esc(e.hook)}${e.teaser ? `<br>➡️ ${esc(e.teaser)}` : ""}</small>${status ? `<small>${status}</small>` : ""}</div>${tombol}</div>`;
+  }).join("");
+  let gabung = "";
+  if (panjang) {
+    const jadi = s.episode.filter((_, i) => st.bab?.[i + 1]).length, total = s.episode.reduce((a, _, i) => a + (st.bab?.[i + 1]?.durasi || 0), 0);
+    const g = st.gabungan;
+    gabung = `<div class="seri-gabung"><button class="btn primary" data-gabung ${jadi === s.episode.length ? "" : "disabled"}>🎬 Gabungkan ${s.episode.length} bab jadi video panjang</button>
+      <span class="opt">${jadi}/${s.episode.length} bab jadi${jadi ? ` · ±${Math.floor(total / 60)} menit ${total % 60} detik` : ""}. Chapter YouTube dibuat otomatis per bab.</span>
+      ${g ? `<div>${buka(g, `video panjang: ${esc(g.judul)} (${Math.floor(g.durasi / 60)}:${String(g.durasi % 60).padStart(2, "0")})`)}${g.youtube ? ` · <a href="${esc(g.youtube)}" target="_blank" rel="noopener">YouTube</a>` : " · belum diunggah (Short dari seri ini mendapat tautannya setelah video panjang diunggah)"}</div>` : ""}</div>`;
+  }
+  box.innerHTML = `<h4>${panjang ? "🎬" : "📚"} ${esc(s.nama)} <small class="opt">${panjang ? "video panjang 16:9" : "seri Shorts"}</small></h4><small class="opt">${esc(s.deskripsi)}</small>` + baris + gabung +
+    `<button class="link" data-segar>↻ Perbarui status</button> · <button class="link" data-hapus>Hapus rencana</button>`;
   box.classList.remove("hidden");
-  box.querySelectorAll("[data-ep]").forEach(b => b.onclick = () => {
-    const k = Number(b.dataset.ep), e = s.episode[k - 1];
-    $("#topik").value = e.gagasan; $("#judul").value = e.judul;
-    seriAktif = { k, total: s.episode.length, nama: s.nama, judul: e.judul, konteks: seriData.konteks[k - 1] };
-    seriData.dipakai = [...new Set([...(seriData.dipakai || []), k])];
-    store.set("seri", seriData); store.set("seriAktif", seriAktif); renderSeri(); saveDraft();
-    $("#topik").scrollIntoView({ behavior: "smooth", block: "center" });
+  box.querySelectorAll("[data-ep]").forEach(b => b.onclick = () => pakaiSeri(Number(b.dataset.ep), b.dataset.j));
+  box.querySelectorAll("[data-buka]").forEach(b => b.onclick = () => openJob(b.dataset.buka));
+  box.querySelector("[data-segar]").onclick = () => muatStatusSeri();
+  box.querySelector("[data-hapus]").onclick = () => { seriData = null; seriAktif = null; seriStatus = null; store.set("seri", null); store.set("seriAktif", null); renderSeri(); saveDraft(); };
+  const gb = box.querySelector("[data-gabung]");
+  if (gb) gb.onclick = (e) => busyBtn(e.currentTarget, "Memulai…", async () => {
+    clearBanner(); resetProgress();
+    await api("/api/seri/gabung", { seriId: seriData.id, jumlah: s.episode.length, judul: s.nama, deskripsi: s.deskripsi });
+    unlock(4); $("#s4").scrollIntoView({ behavior: "smooth" });
   });
-  box.querySelector("[data-hapus]").onclick = () => { seriData = null; seriAktif = null; store.set("seri", null); store.set("seriAktif", null); renderSeri(); saveDraft(); };
+  if (muat) muatStatusSeri();
 }
-$("#seriMake").onclick = (e) => busyBtn(e.currentTarget, "AI menyusun seri…", async () => {
-  if (!$("#topik").value.trim()) throw new Error("Tulis topik besar seri di kolom gagasan dulu.");
+$("#seriMake").onclick = (e) => busyBtn(e.currentTarget, "AI menyusun rencana…", async () => {
+  if (!$("#topik").value.trim()) throw new Error("Tulis topik besar di kolom gagasan dulu.");
   clearBanner();
-  const r = await api("/api/seri", { config: { ...getConfig(), seri: "" }, jumlah: Number($("#seriJumlah").value) });
+  const jenis = $("#seriJenis").value;
+  const cfg = { ...getConfig(), seri: "", seriRef: null };
+  if (jenis === "panjang" && !(cfg.durasi >= 60 && cfg.durasi <= 180)) cfg.durasi = 90;
+  const r = await api("/api/seri", { config: cfg, jumlah: Number($("#seriJumlah").value), jenis });
   preUsage.push(...(r.usage || []));
-  seriData = { seri: r.seri, konteks: r.konteks, dipakai: [] }; seriAktif = null;
+  seriData = { id: "s" + Date.now().toString(36), jenis: r.jenis || jenis, seri: r.seri, konteks: r.konteks, konteksShort: r.konteksShort || [], dipakai: [] }; seriAktif = null; seriStatus = null;
   store.set("seri", seriData); store.set("seriAktif", null); renderSeri(); saveDraft();
   $("#seriBox").scrollIntoView({ behavior: "smooth", block: "start" });
 });
@@ -1403,6 +1457,11 @@ function thFont() {
 }
 function renderYt(j) {
   yt = j.youtube || null;
+  const vp = $("#ytPanjang");
+  vp.classList.toggle("hidden", !(j.config?.seriRef?.jenis === "short"));
+  vp.innerHTML = j.versiPanjang
+    ? `▶ Short ini otomatis diberi tautan ke video panjangnya di baris pertama deskripsi saat diunggah. Setelah tayang, buka YouTube Studio → Short ini → <b>Video terkait</b> dan pilih: <a href="${esc(j.versiPanjang)}" target="_blank" rel="noopener">${esc(j.versiPanjang)}</a>`
+    : "▶ Short ini dari video panjang. Unggah video panjangnya ke YouTube dulu, supaya tautannya otomatis masuk ke deskripsi Short ini.";
   $("#ytBox").classList.toggle("hidden", !j.hasVideo);
   if (!j.hasVideo) return;
   $("#ytMake").textContent = yt ? "↻ Buat ulang paket" : "✨ Buat paket YouTube";
@@ -1838,6 +1897,7 @@ function showUsage(u) {
 
 async function loadJobs() {
   const jobs = await api("/api/jobs");
+  if (seriData?.id) muatStatusSeri();
   const TH = [["#8b5dff","#ff8fb1"],["#3d7bff","#a084ff"],["#ff6a3d","#ffd23f"],["#1f8a4c","#7be0a8"],["#c040ff","#3d7bff"]];
   const play = `<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>`;
   $("#jobs").innerHTML = jobs.map((j, n) => `<button class="job" data-id="${j.id}"><span class="th ${j.rasio === "16:9" ? "h" : ""} ${j.hasVideo ? "" : "no"}" style="--h1:${TH[n % 5][0]};--h2:${TH[n % 5][1]}">${play}</span><div class="t">${j.judul.replace(/</g,"&lt;")}</div>

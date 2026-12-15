@@ -6,6 +6,7 @@ import path from "node:path";
 import type { JobData } from "../src/auto/types";
 import { makePaketYoutube, type AiMode, type PaketYoutube, type Plan } from "./claude";
 import { normalizeConfig, type VideoConfig } from "./config";
+import { bacaBab } from "./panjang";
 import { jobDirOf } from "./pipeline";
 import type { OnUsage } from "./usage";
 
@@ -61,6 +62,21 @@ export function segmenChapter(job: JobData, rasio: string): { mulai: number; nar
   return seg.map((x, i) => ({ mulai: i === 0 ? 0 : x.mulai, narasi: x.narasi.join(" ").slice(0, 400) }));
 }
 
+/** Video panjang gabungan: satu chapter per bab (awal bab + narasinya). null bila bukan video gabungan. */
+function segmenBab(dir: string, plan: Plan): { mulai: number; narasi: string }[] | null {
+  const b = bacaBab(dir);
+  if (!b || b.bab.length < 3) return null;
+  const narasi = new Map(b.bab.map((x) => [x.k, ""]));
+  // plan.scenes berurutan per bab; pecah ulang memakai jumlah scene tiap bab dari job asal.
+  let i = 0;
+  for (const x of b.bab) {
+    const n = readJson<{ scenes?: unknown[] }>(path.join(jobDirOf(x.jobId), "plan.json"), {}).scenes?.length ?? 0;
+    narasi.set(x.k, plan.scenes.slice(i, i + n).map((s) => s.narasi).join(" "));
+    i += n;
+  }
+  return b.bab.map((x, k) => ({ mulai: k === 0 ? 0 : x.mulai, narasi: `${x.judul}: ${narasi.get(x.k) ?? ""}`.slice(0, 400) }));
+}
+
 export function deskripsiLengkap(p: PaketYoutube, chapters: Chapter[]): string {
   const bab = chapters.length ? `\n\n${chapters.map((c) => `${mmss(c.mulai)} ${c.judul}`).join("\n")}` : "";
   const tag = p.hashtag.length ? `\n\n${p.hashtag.map((h) => (h.startsWith("#") ? h : `#${h}`).replace(/\s+/g, "")).join(" ")}` : "";
@@ -91,7 +107,7 @@ export async function buatPaket(id: string, onUsage: OnUsage, mode: AiMode): Pro
   if (!plan) throw new Error("Video ini tidak punya storyboard.");
   const cfg: VideoConfig = normalizeConfig(readJson<Partial<VideoConfig>>(path.join(dir, "config.json"), {}));
   const job = readJson<JobData | null>(path.join(dir, "job.json"), null);
-  const segmen = job ? segmenChapter(job, cfg.rasio) : [];
+  const segmen = segmenBab(dir, plan) ?? (job ? segmenChapter(job, cfg.rasio) : []);
   const p = await makePaketYoutube(plan, cfg, segmen, onUsage, mode);
   const chapters = segmen.map((s, i) => ({ mulai: s.mulai, judul: (p.chapter[i] || `Bagian ${i + 1}`).trim() }));
   const out: PaketTersimpan = { ...p, at: new Date().toISOString(), chapters, deskripsiLengkap: deskripsiLengkap(p, chapters) };

@@ -377,9 +377,9 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   if (m === "GET" && (p === "/" || p === "/index.html")) return sendFile(req, res, path.join(WEB, me ? "index.html" : "landing.html"));
   if (m === "GET" && (p === "/terms" || p === "/privacy")) return sendFile(req, res, path.join(WEB, `${p.slice(1)}.html`));
   // Gambar contoh maskot pemandu (galeri di form Studio).
-  // Gambar contoh efek sinematik gaya 2D (galeri di form Studio) dan ikon tab browser.
-  const ef = p.match(/^\/efek\/([a-z0-9-]+\.(?:jpg|mp4))$/);
-  if ((m === "GET" || m === "HEAD") && ef) return sendFile(req, res, path.join(WEB, "efek", ef[1]), false, "public, max-age=86400");
+  // Klip contoh gaya animasi & efek sinematik (galeri di form Studio) dan ikon tab browser.
+  const ef = p.match(/^\/(efek|gaya)\/([a-z0-9-]+\.(?:jpg|mp4))$/);
+  if ((m === "GET" || m === "HEAD") && ef) return sendFile(req, res, path.join(WEB, ef[1], ef[2]), false, "public, max-age=86400");
   if ((m === "GET" || m === "HEAD") && (p === "/favicon.svg" || p === "/favicon.ico")) return sendFile(req, res, path.join(WEB, "favicon.svg"), false, "public, max-age=86400");
   const mk = p.match(/^\/maskot\/([a-z0-9-]+\.jpg)$/);
   if ((m === "GET" || m === "HEAD") && mk) return sendFile(req, res, path.join(WEB, "maskot", mk[1]), false, "public, max-age=3600");

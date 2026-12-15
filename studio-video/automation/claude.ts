@@ -324,6 +324,10 @@ function planSystemFull(cfg: VideoConfig): string {
     cfg.gaya === "pixel"
       ? `\n\nGAYA PIXEL RETRO\n- Video bernuansa game 8-bit/16-bit: latar game berpita (malam berbintang, senja, siang, gua), huruf piksel tebal, sprite pixel art sederhana (tokoh/benda/ikon dari kotak-kotak piksel), kotak dialog seperti RPG, dan lapisan layar CRT.\n- Efek pixel art siap pakai: api, ledakan kartun & kembang api, air (gelembung, air terjun, ombak, percikan), es, petir, sci-fi (hologram, inti energi, sinar penarik), cuaca layar penuh (hujan, salju, badai, aurora, kunang-kunang, bintang jatuh, kabut, daun gugur, sakura), UI game (koin terkumpul, konfeti, hitung mundur, combo, achievement, quest complete, nyawa berkurang), item (peti harta, koin, permata, hati, kunci, ramuan, bintang), makhluk kecil (kelelawar, burung, kupu-kupu, ikan, katak, hantu, ubur-ubur, slime, ular), dan transisi (iris, pixel dissolve, CRT mati, glitch).\n- Bingkai cerita seperti game: level, misi, skor, nyawa, bos, hadiah. Tetap edukatif dan akurat.\n- Deskripsikan per shot: latar, sprite/efek yang tampil, teks layar, dan kata pemicu potongan.`
       : "";
+  const ringan3d =
+    cfg.gaya === "ringan3d"
+      ? `\n\nGAYA 3D RINGAN\n- Tiap shot boleh berupa panggung 3D sederhana yang dibuat dari kode (bukan dunia realistis): benda geometris berwarna cerah (kubus, bola, tabung, kerucut, piramida, cincin, torus), benda yang jatuh lalu memantul & bertumpuk (fisika), grafik batang 3D yang tumbuh, bola dunia bergaris dengan penanda lokasi & label, lintasan/orbit yang tergambar, partikel (debu, salju, bintang), benda bercahaya (glow).\n- Tema panggung: night (gelap ungu, lantai bergaris), day (langit cerah), studio (krem terang), space (bintang, tanpa lantai). Kamera bergerak halus (mendekat, mengitari, naik).\n- Teks layar besar 2D tetap di atas adegan 3D (judul, angka kunci).\n- Representasikan konsep dengan benda sederhana (mis. tumpukan kubus = jumlah, bola bercahaya = matahari/energi, orbit = siklus). Tidak ada manusia/hewan realistis.\n- Deskripsikan per shot: tema panggung, benda 3D & geraknya, gerak kamera, teks layar, dan kata pemicu potongan.`
+      : "";
   const tiga =
     cfg.gaya === "3d"
       ? `\n\nGAYA 3D (BLENDER) - menggantikan aturan VISUAL di atas\n- Video dirender sebagai dunia 3D sinematik (Blender), bukan kartu UI. Tiap scene = satu shot 3D dengan gerakan kamera yang halus (dolly, orbit, crane, push-in, tracking).\n- Bahan yang tersedia: langit/cahaya HDRI (siang, senja, malam berbintang, hutan, studio), tekstur tanah/batu/kayu/rumput, model alam & benda umum (pohon, batu, semak, pakis, kayu tumbang, peti, kursi, lampu, tong), kabut, cahaya sorot, teks 3D tebal, dan bentuk dasar (bola, kubus, silinder, kerucut, torus).\n- Manusia dibuat proporsional seperti orang dewasa sungguhan (kepala oval, leher, bahu, siku, lutut; pakaian: kasual, formal, jas lab, pekerja dengan helm proyek, atau baju astronot), bukan maskot bulat. Hewan dibuat sebagai maskot kartun 3D lucu yang utuh (badan telur/bulat/tinggi/gemuk, kepala besar, lengan & kaki pendek bersendi). Variasi yang tersedia: telinga bulat/runcing/panjang/tanpa, moncong/paruh/tanpa (manusia), ekor, topi safari/pet/pesta, warna badan-perut-kulit. Aksi: melambai, berjalan, melompat, menunjuk, menoleh, bersorak, berkedip, memegang benda. Jaga warna & bentuknya konsisten antar scene.\n- Tiap scene boleh punya 1 teks 3D besar (1-3 kata) yang muncul di kata penting; angka memakai field angka.\n- Deskripsikan per scene: lokasi/suasana, cahaya & waktu, objek utama, aksi, gerakan kamera, dan kata pemicu potongan.`
@@ -353,7 +357,7 @@ function planSystemFull(cfg: VideoConfig): string {
         : "\n- Tanpa maskot pemandu: jangan menulis karakter pemandu."
       : "";
   const PLAN_SYSTEM =
-    planSystem(cfg) + "\n" + (cfg.gaya === "3d" || cfg.gaya === "diorama" ? PLAN_RULES.split("\n\nVISUAL")[0] : PLAN_RULES) + kartun + pixel + tiga + diorama.replace(
+    planSystem(cfg) + "\n" + (cfg.gaya === "3d" || cfg.gaya === "diorama" ? PLAN_RULES.split("\n\nVISUAL")[0] : PLAN_RULES) + kartun + pixel + ringan3d + tiga + diorama.replace(
       "\n- Robo (maskot robot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.",
       mk ? `\n- ${mk.nama} (maskot pemandu) berdiri kecil di bagian depan diorama, menunjuk ke bagian yang sedang dijelaskan. Bukan karakter utama.` : "",
     ).replace(", dan aksi Robo.", mk ? `, dan aksi ${mk.nama}.` : ".") + sinematik + pemandu + musikInfo + bahasaRule(cfg);
@@ -445,7 +449,7 @@ ${blender
     ? `- Visual: animasi 3D Blender (Eevee) yang dibuat AI dari kode: objek dirakit dari bentuk dasar (lathe, extrude, tabung, kotak berbevel, panel, lampu), maskot kartun bersendi, pohon low-poly, aset alam Poly Haven (batu, semak, tekstur tanah, langit HDRI), langit gradasi, luar angkasa berbintang, planet (Bumi berawan & beratmosfer, Bulan berkawah, Mars), permukaan berkawah, potongan tanah berlapis (diorama), air, partikel mengalir, api mesin berkedip, kepulan debu/asap. Kamera bergerak halus (dolly, orbit, crane, tracking, push-in, low-angle). Tidak ada simulasi fisika/fluida, rambut, video/foto asli, atau tokoh nyata yang mirip aslinya; manusia/astronaut = orang berproporsi dewasa yang generik (wajah sederhana, pakaian kasual/formal/jas lab/pekerja/baju astronot), hewan = maskot kartun.
 - Teks layar: angka besar beranimasi hitung (maks 1 per scene, mis. "384.000 KM"), subtitle karaoke otomatis${cfg.gaya === "diorama" ? ", label + judul pendek di kiri atas, dan judul tahap + keterangan (TAHAP 01 / 05) di bawah" : " (dan 1 judul 3D pendek per scene)"}. Huruf: ${FONTS.find((f) => f.id === cfg.font)?.label ?? cfg.font}.
 - Maskot pemandu: ${mk ? `${mk.nama} (${mk.ket})` : "tidak dipakai"}.`
-    : `- Visual: motion graphics 2D (Remotion): teks kinetik besar, kartu UI, angka berjalan, ikon, diagram SVG, progress bar${cfg.gaya === "kartun" ? ", karakter kartun flat SVG" : ""}${cfg.gaya === "pixel" ? ", gaya game 8-bit: huruf piksel, sprite pixel art, 117 efek pixel art (api, ledakan, air, cuaca, UI game, item, makhluk kecil, transisi), kotak dialog RPG, layar CRT" : ""}; potongan shot cepat 1,5-3 detik; subtitle karaoke otomatis. Tidak ada foto/video asli.`}`;
+    : `- Visual: motion graphics 2D (Remotion): teks kinetik besar, kartu UI, angka berjalan, ikon, diagram SVG, progress bar${cfg.gaya === "kartun" ? ", karakter kartun flat SVG" : ""}${cfg.gaya === "ringan3d" ? ", panggung 3D sederhana dari kode (benda geometris, fisika jatuh & bertumpuk, grafik batang 3D, bola dunia bergaris + penanda, orbit/lintasan, partikel, glow, kamera bergerak)" : ""}${cfg.gaya === "pixel" ? ", gaya game 8-bit: huruf piksel, sprite pixel art, 117 efek pixel art (api, ledakan, air, cuaca, UI game, item, makhluk kecil, transisi), kotak dialog RPG, layar CRT" : ""}; potongan shot cepat 1,5-3 detik; subtitle karaoke otomatis. Tidak ada foto/video asli.`}`;
 }
 
 const OptimizedPromptSchema = z.object({
@@ -824,6 +828,18 @@ const PIXEL_STYLE = `\n\nPIXEL RETRO STYLE (requested): an 8-bit / 16-bit video 
 PIXELFX EFFECTS (id (size or fill, loop/once): what it is):
 ${PIXELFX_KATALOG}`;
 
+const RINGAN3D_STYLE = `\n\n3D RINGAN STYLE (requested): simple 3D stages built in code (three.js via @remotion/three). ALSO import from "../auto/kit3d" (allowed in this style):
+- <Stage3D theme="night|day|studio|space" camera={{ from: [x,y,z], to?: [x,y,z], look?: [x,y,z], lookTo?, orbit?: radians, fov? }} floor? glow?> ...3D children... </Stage3D> one full-frame 3D stage. Put it FIRST in a shot's content; kit 2D text (Kinetic, Counter, Card) goes AFTER it, on top. Use <Shots> shots with grid: false. ONLY kit3d components (and plain three JSX like <group>, <mesh>) may be children of Stage3D; never put HTML/kit 2D components inside it. Units: the floor is y = 0; objects ~0.5-2 units; a good camera is from [0, 3.5, 11] looking at [0, 1, 0]. In a vertical canvas the view is narrow: keep the subject within x = -2.5..2.5.
+- <Obj shape="box|sphere|cylinder|cone|pyramid|torus|ring|ico|capsule" color pos={[x,y,z]} rot size={1 or [x,y,z]} at? spin? bob? glow? metal? opacity? /> one object; at = frame it pops in (springy), spin = rad/s around Y, glow 1-4 = emissive (blooms). Objects rest ON the floor when pos y = half their height. Can wrap other kit3d children (they move with it).
+- <Drop items={[{ shape: "box"|"sphere", color, size, x, z, y?, at? }]} bounce? /> real physics: items fall from height y (default 6), bounce and pile up on the floor. Use for "jumlah / tumpukan / menumpuk" moments (5-20 items); time each item's at to narration words.
+- <Bars3D values={[{ label, value, color? }]} height? gap? delay? stagger? unit? decimals? labelColor? /> 3D bar chart growing one by one with counting value labels. Max ~6 bars. Use labelColor="#1b1b2f" on day/studio themes.
+- <Globe pos? radius? color? line? spin? focus={[lat, lon]} markers={[{ lat, lon, label?, color?, at? }]} /> hologram-style globe with lat/long lines (no continent map); focus rotates the globe so that point faces the camera. Use real coordinates (e.g. Jakarta -6.2, 106.8).
+- <Path3D points={[[x,y,z], ...]} color? width? at? dur? closed? glow? /> a glowing tube that draws itself from at to at+dur. orbitPoints(r, center?, tilt?) makes a circle; useOrbit(r, periodSeconds, center?, tilt?, phase?) returns the moving [x,y,z] on that orbit (for a planet/electron).
+- <Label3D text pos size? color? pill? at? /> text floating in 3D, always facing the camera (short labels only, 1-3 words).
+- <Particles count? area? center? color? size? speed? fall? /> drifting dust/stars or falling snow/rain.
+- Kit components (Shots, Safe, At, Kinetic, Counter, Card, Sfx, wordAt, useBeat, cinematic recipes) still work as 2D overlays. Keep 1-2 big 2D text elements per shot so the message reads instantly, placed in the TOP third (vertical: <At x={540} y={330}>; landscape: <At x={960} y={180}>) so they never cover the 3D subject in the middle/lower part; aim the camera so the subject sits below the headline (look slightly above it).
+- Render cost: keep each stage light (<= 40 objects, <= 1 Drop, <= 1 Globe per shot). Don't create many Stage3D at the same time: exactly one per shot.`;
+
 /** Prompt sistem penulis kode, disesuaikan dengan rasio & gaya video. */
 export function codeSystem(cfg: VideoConfig = DEFAULT_CONFIG): string {
   const { width: w, height: h } = size(cfg.rasio);
@@ -836,7 +852,9 @@ export function codeSystem(cfg: VideoConfig = DEFAULT_CONFIG): string {
       ? `\n\nCARTOON STYLE (requested)\n- Besides kinetic text, build flat 2D cartoon characters and objects in inline SVG as reusable React components (e.g. const Mascot: React.FC<{ mood: "happy" | "think" }>): simple round shapes, dot eyes, consistent colors across scenes.\n- Animate them: blinking (eye scaleY), bouncing walk cycles (sin-based), waving arms (rotate around shoulder), head tilts, squash & stretch on landing, objects sliding/rotating. Characters must stay on-model in every scene.\n- Friendly faces ARE allowed in this style.`
       : cfg.gaya === "pixel"
         ? PIXEL_STYLE
-        : "";
+        : cfg.gaya === "ringan3d"
+          ? RINGAN3D_STYLE
+          : "";
   const efek = efekPilihan(cfg);
   const wajib = efek.length
     ? `\n\nCREATOR-CHOSEN RECIPES (required): use each of these at least once, where the storyboard fits best: ${efek.map((e) => `<${e.kit}>`).join(", ")}. Do not use the other cinematic recipes.`

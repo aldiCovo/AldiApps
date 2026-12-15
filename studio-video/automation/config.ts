@@ -1,7 +1,7 @@
 // Konfigurasi satu video (diisi dari form Studio atau default CLI).
 
 export type Rasio = "9:16" | "16:9";
-export type Gaya = "kinetic" | "kartun" | "pixel" | "3d" | "diorama";
+export type Gaya = "kinetic" | "kartun" | "pixel" | "ringan3d" | "3d" | "diorama";
 export type Bahasa = "id" | "en";
 
 export type VideoConfig = {
@@ -117,6 +117,7 @@ export const GAYA_LABEL: Record<Gaya, string> = {
   kinetic: "Motion graphics / explainer kinetik (teks besar, kartu UI, angka berjalan, potongan cepat)",
   kartun: "Kartun 2D flat (karakter & benda SVG sederhana yang bergerak, tetap dengan teks kinetik)",
   pixel: "Pixel Retro (gaya game 8-bit: huruf piksel, sprite & efek pixel art, layar CRT)",
+  ringan3d: "3D Ringan (adegan 3D sederhana: benda geometris, fisika jatuh-bertumpuk, grafik batang 3D, bola dunia, cahaya glow; dirender cepat tanpa Blender)",
   "3d": "3D (Blender): dunia 3D dengan kamera bergerak, dirender di laptop (lebih lama)",
   diorama: "Diorama 3D (Blender): infografis 3D low-poly berlapis seperti diagram proses, teks tahap rapi, dirender di laptop",
 };
@@ -187,7 +188,7 @@ export function normalizeConfig(c: Partial<VideoConfig>): VideoConfig {
     judul: d.judul?.trim() || undefined,
     durasi: Math.min(300, Math.max(15, Number(d.durasi) || 45)),
     rasio: d.rasio === "16:9" ? "16:9" : "9:16",
-    gaya: d.gaya === "kartun" || d.gaya === "pixel" || d.gaya === "3d" || d.gaya === "diorama" ? d.gaya : "kinetic",
+    gaya: d.gaya === "kartun" || d.gaya === "pixel" || d.gaya === "ringan3d" || d.gaya === "3d" || d.gaya === "diorama" ? d.gaya : "kinetic",
     bahasa: d.bahasa === "en" ? "en" : "id",
     // Suara Edge Indonesia tidak bisa membaca bahasa Inggris dengan baik (dan sebaliknya): ganti ke suara bawaan bahasanya.
     suara: SUARA.some((s) => s.id === d.suara) && suaraCocok(d.suara, d.bahasa === "en" ? "en" : "id") ? d.suara : d.bahasa === "en" ? "en-US-AndrewMultilingualNeural" : DEFAULT_CONFIG.suara,

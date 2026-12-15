@@ -2,7 +2,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import type { JobData, SceneWord } from "../src/auto/types";
-import { render, typecheck, writeGenerated, type RenderProgress } from "./build";
+import { needsGl, render, typecheck, writeGenerated, type RenderProgress } from "./build";
 import { blenderSystem, codeSystem, codeTimeoutMs, fixSceneCode, reviseSceneCode, writeSceneCode, type CodeSession, type Plan } from "./claude";
 import { DEFAULT_CONFIG, engineOf, musikUntuk, normalizeConfig, SFX_IDS, size, SUARA, type VideoConfig } from "./config";
 import { ROOT } from "./env";
@@ -149,7 +149,7 @@ async function buildVideo(
         error = out.error;
         onUsage?.(renderEntry(out.seconds));
       } else {
-        error = await render(outFile, r.progress);
+        error = await render(outFile, r.progress, undefined, needsGl(code));
         onUsage?.(renderEntry((Date.now() - started) / 1000));
       }
     }

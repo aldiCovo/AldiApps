@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 
-// Sidik jari kode render bersama (kit, wrapper, pixelfx). Worker di laptop merender dengan folder src miliknya sendiri,
+// Sidik jari kode render bersama (kit, wrapper, pixelfx) + daftar paket (package.json). Worker di laptop merender dengan folder src miliknya sendiri,
 // jadi bila berbeda dengan server (laptop belum `git pull`), kode yang memakai komponen baru bisa gagal dirender.
 const DIRS = ["src/auto", "src/pixelfx"];
 
@@ -18,6 +18,11 @@ let cache: { root: string; hash: string } | null = null;
 export function srcHash(root: string): string {
   if (cache?.root === root) return cache.hash;
   const h = crypto.createHash("sha256");
+  const pkg = path.join(root, "package.json");
+  if (fs.existsSync(pkg)) {
+    const j = JSON.parse(fs.readFileSync(pkg, "utf8")) as { dependencies?: object; devDependencies?: object };
+    h.update(JSON.stringify([j.dependencies ?? {}, j.devDependencies ?? {}]));
+  }
   for (const f of DIRS.flatMap((d) => files(path.join(root, d))).sort()) {
     h.update(path.relative(root, f).replace(/\\/g, "/"));
     h.update(fs.readFileSync(f, "utf8").replace(/\r\n/g, "\n")); // Windows checkout (CRLF) = isi sama

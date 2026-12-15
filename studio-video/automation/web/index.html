@@ -244,6 +244,29 @@
   .maskot-card span { display: block; margin: 0 4px 4px; font-size: 12px; line-height: 1.35; color: var(--muted); }
   .maskot-card:hover { border-color: var(--ink); }
   .maskot-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 12px 26px -14px rgba(123,77,255,0.7); }
+  .gaya-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; margin-top: 4px; }
+  .gaya-card { position: relative; border: 1px solid rgba(28,20,70,0.13); background: rgba(255,255,255,0.9); border-radius: 16px; padding: 7px; cursor: pointer; text-align: left; transition: all .25s var(--ease); font: inherit; color: var(--ink); }
+  .gaya-card video { width: 100%; aspect-ratio: 9 / 13; object-fit: cover; object-position: center 35%; border-radius: 11px; display: block; background: #0c0c10; }
+  .gaya-card b { display: block; margin: 8px 4px 2px; font-size: 15px; }
+  .gaya-card span { display: block; margin: 0 4px 4px; font-size: 12px; line-height: 1.35; color: var(--muted); }
+  .gaya-card i { position: absolute; top: 14px; left: 14px; font-style: normal; font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 999px; background: rgba(12,12,16,0.72); color: #fff; }
+  .gaya-card:hover { border-color: var(--ink); }
+  .gaya-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 12px 26px -14px rgba(123,77,255,0.7); }
+  .gaya-card.on::after { content: "✓"; position: absolute; top: 14px; right: 14px; width: 26px; height: 26px; border-radius: 13px; background: var(--accent); color: #fff; font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center; }
+  .font-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; margin-top: 4px; }
+  .font-card { border: 1px solid rgba(28,20,70,0.13); background: rgba(255,255,255,0.9); border-radius: 16px; padding: 0; overflow: hidden; cursor: pointer; text-align: left; transition: all .25s var(--ease); font: inherit; color: var(--ink); }
+  .font-card .sample { background: linear-gradient(170deg, #0c0c10, #1d1b27); color: #fff; padding: 18px 14px; text-align: center; line-height: 1.05; }
+  .font-card .sample div:first-child { white-space: nowrap; font-size: 21px; font-weight: 700; letter-spacing: -0.01em; }
+  .font-card .sample div:last-child { white-space: nowrap; font-size: 12px; margin-top: 6px; opacity: .8; font-weight: 500; }
+  .font-card b { display: block; margin: 9px 12px 2px; font-size: 14px; }
+  .font-card span { display: block; margin: 0 12px 10px; font-size: 12px; color: var(--muted); }
+  .font-card:hover { border-color: var(--ink); }
+  .font-card.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent), 0 12px 26px -14px rgba(123,77,255,0.7); }
+  @font-face { font-family: "SPoppins"; src: url(/fonts/Poppins-Bold.ttf); font-weight: 700; }
+  @font-face { font-family: "SPoppins"; src: url(/fonts/Poppins-Medium.ttf); font-weight: 500; }
+  @font-face { font-family: "SInter"; src: url(/fonts/Inter-Variable.ttf); font-weight: 100 900; }
+  @font-face { font-family: "SMontserrat"; src: url(/fonts/Montserrat-Variable.ttf); font-weight: 100 900; }
+  @font-face { font-family: "SManrope"; src: url(/fonts/Manrope-Variable.ttf); font-weight: 100 900; }
   .efek-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 12px; margin-top: 10px; }
   .efek-card { position: relative; border: 1px solid rgba(28,20,70,0.13); background: rgba(255,255,255,0.9); border-radius: 16px; padding: 7px; cursor: pointer; text-align: left; transition: all .25s var(--ease); font: inherit; color: var(--ink); }
   .efek-card video { width: 100%; aspect-ratio: 9 / 13; object-fit: cover; object-position: center 40%; border-radius: 11px; display: block; background: #0c0c10; }
@@ -503,8 +526,8 @@
         </div>
         <div><label for="bahasa">Bahasa video</label><select id="bahasa"></select></div>
         <div><label for="suara">Suara narator</label><select id="suara"></select></div>
-        <div class="wide"><label for="gaya">Gaya animasi</label><select id="gaya"></select><small id="gaya3d" class="hidden" style="display:block;margin-top:6px;color:var(--muted)">Gaya 3D dirender Blender di laptop render: laptop harus menyala dan menjalankan worker. Render bisa 20-60 menit.</small></div>
-        <div class="hidden" id="fontBox"><label for="font">Huruf teks layar</label><select id="font"></select></div>
+        <div class="wide" style="grid-column: 1 / -1"><label>Gaya animasi</label><select id="gaya" class="hidden" aria-hidden="true"></select><div class="gaya-grid" id="gayaGrid"></div><small id="gaya3d" class="hidden" style="display:block;margin-top:6px;color:var(--muted)">Gaya 3D dirender Blender di laptop render: laptop harus menyala dan menjalankan worker. Render bisa 20-60 menit.</small></div>
+        <div class="hidden" id="fontBox" style="grid-column: 1 / -1"><label>Huruf teks layar</label><select id="font" class="hidden" aria-hidden="true"></select><div class="font-grid" id="fontGrid"></div></div>
         <div class="wide hidden" id="maskotBox" style="grid-column: 1 / -1">
           <label>Maskot pemandu</label>
           <div class="seg" id="maskotPakai" style="max-width:320px"><button data-v="1" class="on">Pakai maskot</button><button data-v="0">Tanpa maskot</button></div>
@@ -1018,7 +1041,47 @@ $("#bahasa").addEventListener("change", () => {
   if (!suaraCocok(sel.value, b)) { const o = [...sel.options].find(o => suaraCocok(o.value, b) && !o.value.startsWith("gemini:")); if (o) sel.value = o.value; }
   saveDraft();
 });
+/* ---------- gaya animasi & huruf sebagai kartu bergambar (select asli disembunyikan, tetap sumber nilai) ---------- */
+const GAYA_INFO = {
+  kinetic: { nama: "Kinetik", ket: "Teks besar, kartu UI, angka berjalan, potongan cepat" },
+  kartun: { nama: "Kartun 2D", ket: "Karakter & benda flat yang bergerak, plus teks kinetik" },
+  "3d": { nama: "3D", ket: "Dunia 3D dengan kamera bergerak", laptop: true },
+  diorama: { nama: "Diorama 3D", ket: "Infografis 3D low-poly bertahap, teks tahap rapi", laptop: true },
+};
+const FONT_FAM = { poppins: "SPoppins", inter: "SInter", montserrat: "SMontserrat", manrope: "SManrope" };
+function renderGaya() {
+  const sel = $("#gaya"), grid = $("#gayaGrid");
+  const ids = [...sel.options].map(o => o.value);
+  if (grid.dataset.n !== ids.join(",")) {
+    grid.dataset.n = ids.join(",");
+    grid.innerHTML = ids.map(id => {
+      const g = GAYA_INFO[id] || { nama: sel.querySelector(`option[value="${id}"]`).textContent, ket: "" };
+      return `<button type="button" class="gaya-card" data-id="${id}" title="${sel.querySelector(`option[value="${id}"]`).textContent}">
+        <video src="/gaya/${id}.mp4" poster="/gaya/${id}.jpg" muted loop playsinline autoplay preload="none" aria-label="${g.nama}"></video>${g.laptop ? "<i>Render di laptop</i>" : ""}<b>${g.nama}</b><span>${g.ket}</span></button>`;
+    }).join("");
+    grid.querySelectorAll(".gaya-card").forEach(b => b.onclick = () => {
+      if (sel.value === b.dataset.id) return;
+      sel.value = b.dataset.id;
+      sel.dispatchEvent(new Event("change")); saveDraft();
+    });
+  }
+  grid.querySelectorAll(".gaya-card").forEach(b => b.classList.toggle("on", b.dataset.id === sel.value));
+}
+function renderFont() {
+  const sel = $("#font"), grid = $("#fontGrid");
+  const opts = [...sel.options];
+  if (grid.dataset.n !== opts.map(o => o.value).join(",")) {
+    grid.dataset.n = opts.map(o => o.value).join(",");
+    grid.innerHTML = opts.map(o => {
+      const m = o.textContent.match(/^(.*?)\s*\((.*)\)$/) || [, o.textContent, ""];
+      return `<button type="button" class="font-card" data-id="${o.value}"><div class="sample" style="font-family:${FONT_FAM[o.value] || "inherit"}, sans-serif"><div>Gunung Merapi</div><div>384.000 KM · Tahap 01</div></div><b>${m[1]}</b><span>${m[2]}</span></button>`;
+    }).join("");
+    grid.querySelectorAll(".font-card").forEach(b => b.onclick = () => { sel.value = b.dataset.id; renderFont(); saveDraft(); });
+  }
+  grid.querySelectorAll(".font-card").forEach(b => b.classList.toggle("on", b.dataset.id === sel.value));
+}
 function sync3d() {
+  renderGaya(); renderFont();
   const blender = ["3d", "diorama"].includes($("#gaya").value);
   $("#gaya3d").classList.toggle("hidden", !blender);
   $("#maskotBox").classList.toggle("hidden", !blender);

@@ -2,14 +2,14 @@
 
 | | |
 |---|---|
-| Status | In progress |
+| Status | Done |
 | Application | `ecommerce/chat-service` |
 | Size | Normal |
 | Requested by | Aldi (owner) |
 | Created | 2026-12-23 |
 | Approved | 2026-12-23, by the owner |
 | Spec affected | `ecommerce/SPEC.md` FR on the chat bot; `ecommerce/assistant-service/SPEC.md` FR-7, D-5 |
-| PR | # |
+| PR | #165, AldiDevOps #48 (env) |
 
 ## 1. Background
 
@@ -113,9 +113,10 @@ Rollback: delete the `chat-assistant-token` Secret, or remove `ASSISTANT_URL` fr
 | Prompt rule only with the tool | Unit: `TestPromptMentionsKnowledgeOnlyWhenOffered` | Pass |
 | Gemini declares the tool and reads its result in the next turn | Unit: `TestGeminiSeesKnowledgeTool` | Pass |
 | Existing suite, unchanged, with `TEST_DATABASE_URL` (Claude and Gemini harness) | Unit / Integration | Pass (2026-12-23) |
-| In the cluster: "berapa lama batas waktu bayar?" answers from FAQ without handoff; "stok gamis alya ukuran L?" still uses get_product | Manual | After deploy |
+| In the cluster: "Berapa lama batas waktu bayar?" answered from the FAQ (`pesanan-batas-bayar`: 15 minutes, matches order-service's `defaultPaymentWindow`) without handoff; assistant-service logged `POST /v1/retrieve` 200 in 520 ms at that moment. A stock question about a product not in the catalog was handed off honestly instead of guessed | Manual | Pass (2026-12-23) |
 
 ## 9. Deploy record
 
 | Commit | Image tag | Deployed | Verified by |
 |---|---|---|---|
+| 6b477f2 | `6b477f2` | 2026-12-23 16:30 WIB | Owner, in the shop's chat, with assistant-service's request log |

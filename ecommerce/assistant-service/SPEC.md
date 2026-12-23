@@ -259,7 +259,7 @@ Rollback: revert the tag commit in AldiDevOps.
 
 ## 17. Open questions
 
-- [ ] Q1 FAQ content: the shop's real policies for returns, exchanges, shipping couriers, payment methods, size charts and fabric care. Owner to write them or approve a draft.
+- [ ] Q1 FAQ content: draft in `knowledge/faq/` (55 questions). Still needed from the owner: returns policy, size chart, common materials, care advice check, payment fees (marked PERLU DIISI PEMILIK).
 - [ ] Q2 Confirm the embedding model name and dimensions against the Gemini docs when building.
 - [ ] Q3 Jenkins RAM: measure after install, and decide whether the controller stays up all the time.
 - [ ] Q4 Certification: AI-300 or AWS ML Engineer Associate, depending on the job ads in January.

@@ -1,0 +1,260 @@
+// assistant-service's pipeline (SPEC §12), run by Jenkins in AldiServer's cluster.
+// Jenkins itself, its job and credentials: AldiDevOps k8s/jenkins.
+//
+//   test     unit tests, and the jar
+//   eval     the jar against a throwaway pgvector and the real Gemini; the gate in
+//            eval/questions.yaml must pass, or nothing is released
+//   build    Kaniko builds the image and pushes ghcr.io/aldicovo/assistant-service:<commit>
+//   release  writes that tag in AldiDevOps, which ArgoCD deploys
+//   smoke    waits for the rollout, then asks the running service
+//
+// The tag is the last commit that touched this folder, as build.sh makes it, so a build from
+// Jenkins and one from a laptop name the same code the same way.
+
+def podYaml = '''
+apiVersion: v1
+kind: Pod
+spec:
+  serviceAccountName: jenkins-agent
+  containers:
+    - name: maven
+      image: maven:3.9-eclipse-temurin-25
+      command: ["sleep"]
+      args: ["infinity"]
+      env:
+        # The Secrets are in the jenkins namespace, created by hand (AldiDevOps k8s/jenkins/README.md).
+        - name: GEMINI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: jenkins-gemini
+              key: api-key
+        - name: ASSISTANT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: jenkins-assistant-token
+              key: token
+        # Maven, its test JVMs and the service run side by side in this container.
+        - name: MAVEN_OPTS
+          value: "-Xmx384m"
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+        limits:
+          memory: 2Gi
+      volumeMounts:
+        - name: maven-cache
+          mountPath: /root/.m2
+    # The eval's database, gone with the Pod. Same image as AldiDevOps apps/ecommerce/assistant-postgresql.
+    - name: pgvector
+      image: pgvector/pgvector@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+      env:
+        - name: POSTGRES_USER
+          value: assistant
+        - name: POSTGRES_DB
+          value: assistant
+        - name: POSTGRES_PASSWORD
+          value: assistant
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          memory: 384Mi
+    # kaniko v1.29.4 (osscontainertools, the maintained fork), debug variant for its shell.
+    - name: kaniko
+      image: ghcr.io/osscontainertools/kaniko:v1.29.4-debug@sha256:7530b84d61662a85932d563bfc100cfa81918ec50d3ec6c779b87c30caa660df
+      command: ["/busybox/sleep"]
+      args: ["infinity"]
+      resources:
+        requests:
+          cpu: 500m
+          memory: 512Mi
+        limits:
+          memory: 2Gi
+      volumeMounts:
+        - name: ghcr
+          mountPath: /kaniko/.docker
+  volumes:
+    - name: maven-cache
+      persistentVolumeClaim:
+        claimName: jenkins-maven-cache
+    - name: ghcr
+      secret:
+        secretName: jenkins-ghcr
+        items:
+          - key: .dockerconfigjson
+            path: config.json
+'''
+
+pipeline {
+  agent none
+  parameters {
+    booleanParam(name: 'FORCE', defaultValue: false, description: 'Run every stage even when ecommerce/assistant-service did not change.')
+  }
+  options {
+    disableConcurrentBuilds()
+    timeout(time: 45, unit: 'MINUTES')
+  }
+  environment {
+    APP = 'ecommerce/assistant-service'
+    IMAGE = 'ghcr.io/aldicovo/assistant-service'
+  }
+  stages {
+    stage('assistant-service') {
+      // Polling sees every commit to main; only this folder's start a Pod.
+      when {
+        beforeAgent true
+        anyOf {
+          changeset 'ecommerce/assistant-service/**'
+          expression { params.FORCE }
+        }
+      }
+      agent {
+        kubernetes {
+          yaml podYaml
+          defaultContainer 'maven'
+        }
+      }
+      stages {
+        stage('test') {
+          steps {
+            // The workspace belongs to the agent's user; Maven's container runs as root.
+            sh 'git config --global --add safe.directory "$WORKSPACE"'
+            script {
+              env.TAG = sh(script: 'git log -1 --format=%h --abbrev=7 -- "$APP"', returnStdout: true).trim()
+            }
+            echo "Image tag: ${env.TAG}"
+            dir(env.APP) {
+              sh 'mvn -B -q package'
+            }
+          }
+          post {
+            always {
+              junit allowEmptyResults: true, testResults: 'ecommerce/assistant-service/target/surefire-reports/TEST-*.xml'
+            }
+          }
+        }
+
+        stage('eval') {
+          steps {
+            container('pgvector') {
+              sh 'until pg_isready -q -h 127.0.0.1 -U assistant; do sleep 1; done'
+            }
+            dir(env.APP) {
+              // A token made here, for this run only. The catalog is the fixed fixture, so the
+              // questions' expected answers hold; the FAQ is the real one from this commit.
+              sh '''
+                set +x
+                INTERNAL_TOKEN=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n')
+                export INTERNAL_TOKEN
+                DATABASE_URL=jdbc:postgresql://127.0.0.1:5432/assistant \
+                DATABASE_USER=assistant DATABASE_PASSWORD=assistant \
+                ASSISTANT_CATALOG_FIXTURE=eval/fixtures/catalog.json \
+                  nohup java -Xmx384m -jar target/assistant-service.jar > target/eval-service.log 2>&1 &
+                echo "service started, pid $!"
+                EVAL_BASE_URL=http://127.0.0.1:8080 EVAL_TOKEN="$INTERNAL_TOKEN" mvn -B -q -Peval test
+              '''
+            }
+          }
+          post {
+            always {
+              junit allowEmptyResults: true, testResults: 'ecommerce/assistant-service/target/eval-reports/TEST-*.xml'
+              archiveArtifacts allowEmptyArchive: true, artifacts: 'ecommerce/assistant-service/target/eval-reports/*.md, ecommerce/assistant-service/target/eval-service.log'
+            }
+          }
+        }
+
+        stage('build') {
+          steps {
+            container('kaniko') {
+              // The dependency layer is cached in its own GHCR package, so a code-only change
+              // doesn't download Maven's dependencies again.
+              sh '''
+                /kaniko/executor \
+                  --context "dir://$WORKSPACE/$APP" \
+                  --dockerfile "$WORKSPACE/$APP/Dockerfile" \
+                  --destination "$IMAGE:$TAG" \
+                  --cache=true --cache-repo "$IMAGE-cache" \
+                  --snapshot-mode=redo --use-new-run \
+                  --label "org.opencontainers.image.source=https://github.com/aldiCovo/AldiApps" \
+                  --label "org.opencontainers.image.revision=$GIT_COMMIT"
+              '''
+            }
+          }
+        }
+
+        stage('release') {
+          steps {
+            withCredentials([usernamePassword(credentialsId: 'github-aldidevops', usernameVariable: 'GH_USER', passwordVariable: 'GH_TOKEN')]) {
+              // The token reaches git through a helper, so it never appears in a command line.
+              sh '''
+                rm -rf devops
+                git clone -q --depth 20 https://github.com/aldiCovo/AldiDevOps.git devops
+                cd devops
+                git config user.name "Jenkins (AldiServer)"
+                git config user.email "jenkins@aldiserver.invalid"
+                git config credential.helper '!f() { echo "username=$GH_USER"; echo "password=$GH_TOKEN"; }; f'
+                FILE=apps/ecommerce/assistant-service/kustomization.yaml
+                for attempt in 1 2 3; do
+                  sed -i "s/^\\( *newTag:\\).*/\\1 \\"$TAG\\"/" "$FILE"
+                  if git diff --quiet; then
+                    echo "assistant-service:$TAG is already released."
+                    exit 0
+                  fi
+                  git commit -q -m "Deploy assistant-service image $TAG" -m "Jenkins build $BUILD_NUMBER, AldiApps commit $GIT_COMMIT" "$FILE"
+                  git push -q origin HEAD:main && exit 0
+                  # Someone pushed first: take theirs and write the tag again.
+                  git fetch -q --depth 20 origin main
+                  git reset -q --hard origin/main
+                done
+                echo "Could not push the tag after 3 attempts." >&2
+                exit 1
+              '''
+            }
+          }
+        }
+
+        stage('smoke') {
+          steps {
+            // ArgoCD reads AldiDevOps every 3 minutes, then the new Pod indexes before it is
+            // ready. The Deployment is read with the agent's own account (AldiDevOps k8s/jenkins/rbac.yaml).
+            timeout(time: 15, unit: 'MINUTES') {
+              sh '''
+                set +x
+                SA=/var/run/secrets/kubernetes.io/serviceaccount
+                URL=https://kubernetes.default.svc/apis/apps/v1/namespaces/assistant/deployments/assistant-service
+                number() { echo "$1" | grep -Eo "\\"$2\\": *[0-9]+" | head -1 | grep -Eo '[0-9]+$' || echo 0; }
+                while true; do
+                  d=$(curl -sS --cacert "$SA/ca.crt" -H "Authorization: Bearer $(cat "$SA/token")" "$URL" || true)
+                  if echo "$d" | grep -Eq "\\"image\\": *\\"$IMAGE:$TAG\\""; then
+                    gen=$(number "$d" generation); seen=$(number "$d" observedGeneration)
+                    want=$(number "$d" replicas); updated=$(number "$d" updatedReplicas); ready=$(number "$d" availableReplicas)
+                    echo "tag $TAG: generation $gen/$seen, replicas $want, updated $updated, available $ready"
+                    if [ "$seen" -ge "$gen" ] && [ "$updated" -eq "$want" ] && [ "$ready" -eq "$want" ] && [ "$want" -gt 0 ]; then
+                      break
+                    fi
+                  else
+                    echo "waiting for ArgoCD to deploy $TAG"
+                  fi
+                  sleep 20
+                done
+              '''
+            }
+            // A live-data question takes the tools route: no Gemini call, no cost.
+            sh '''
+              set +x
+              BASE=http://assistant-service.assistant.svc:8080
+              curl -sSf "$BASE/readyz"
+              echo
+              answer=$(curl -sSf -X POST "$BASE/v1/ask" -H "Authorization: Bearer $ASSISTANT_TOKEN" \
+                -H 'Content-Type: application/json' -d '{"question":"Pesanan saya sudah dikirim belum?"}')
+              echo "$answer"
+              echo "$answer" | grep -q '"route":"tools"'
+            '''
+          }
+        }
+      }
+    }
+  }
+}

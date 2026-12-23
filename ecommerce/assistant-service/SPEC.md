@@ -4,7 +4,7 @@
 |---|---|
 | Status | Approved (2026-12-23), in progress |
 | Owner | Aldi |
-| Version | 0.4 |
+| Version | 0.5 |
 | Created | 2026-12-23 |
 | Last updated | 2026-12-23 |
 | Folder | `ecommerce/assistant-service` |
@@ -212,13 +212,15 @@ The eval uses a fixture catalog (`eval/fixtures/catalog.json`), not the live sho
 
 ## 12. Delivery
 
-Jenkins in namespace `jenkins`, configured as code (JCasC), with a `Jenkinsfile` in this folder. It polls GitHub every 5 minutes for commits that touch `ecommerce/assistant-service/**`. Polling means Jenkins needs no public webhook.
+Jenkins in namespace `jenkins` (Helm chart, everything configured as code in `AldiDevOps/k8s/jenkins/values.yaml`), with the [`Jenkinsfile`](Jenkinsfile) in this folder. The job polls GitHub's `main` every 5 minutes, so Jenkins needs no public webhook. A Pod starts only when the commits touch `ecommerce/assistant-service/**`, or when the build runs with `FORCE`. The first build after an install has no changelog to compare, so it needs `FORCE`.
 
-1. **Test**: `./mvnw verify` in a Maven agent pod with a pgvector sidecar.
-2. **Eval**: start the jar in the pod, index the fixture data, run the eval, publish JUnit. Fails below the gate.
-3. **Build**: Kaniko builds and pushes `ghcr.io/aldicovo/assistant-service:<commit>`.
-4. **Deploy**: commit the new tag to `AldiDevOps/apps/ecommerce/assistant-service/kustomization.yaml`. ArgoCD syncs it.
-5. **Smoke**: wait for `/readyz`, then ask one question through the cluster.
+Each build is one Pod with three containers: Maven (also runs the service for the eval), a throwaway pgvector, and Kaniko. The tag is the last commit that touched this folder, as `build.sh` makes it.
+
+1. **Test**: `mvn package`: unit tests, JUnit report, the jar.
+2. **Eval**: start the jar against the pgvector container, with the catalog fixture, the real FAQ and the real Gemini key. Run the eval and publish its JUnit report and `eval-report.md`. Fails below the gate, so nothing is released.
+3. **Build**: Kaniko ([osscontainertools fork](https://github.com/osscontainertools/kaniko), pinned by digest) builds the Dockerfile and pushes `ghcr.io/aldicovo/assistant-service:<tag>`. Layers are cached in `ghcr.io/aldicovo/assistant-service-cache`.
+4. **Release**: commit the tag to `AldiDevOps/apps/ecommerce/assistant-service/kustomization.yaml`, retrying if someone pushed first. ArgoCD syncs it.
+5. **Smoke**: wait (15 minutes at most) until the Deployment runs the new tag with every replica available, then `/readyz` and one live-data question on `/v1/ask`. That takes the tools route, so it costs nothing.
 
 Rollback: revert the tag commit in AldiDevOps.
 
@@ -236,8 +238,8 @@ Rollback: revert the tag commit in AldiDevOps.
 
 | Milestone | Scope | Target date | Status |
 |---|---|---|---|
-| M1 RAG works | FR-1 to FR-8 and FR-11, local runs, first 40 eval questions | 2027-01-20 | In progress: index, `/v1/retrieve`, `/v1/ask` and the 40-question eval coded; first eval run with a real key pending |
-| M2 Production ops | Jenkins, pipeline and gates, manifests, dashboard, alerts, chat-service tool live | 2027-02-03 | Not started |
+| M1 RAG works | FR-1 to FR-8 and FR-11, local runs, first 40 eval questions | 2027-01-20 | Done 2026-12-23: first real eval 40/40 ([report](eval/reports/2026-12-23.md)) |
+| M2 Production ops | Jenkins, pipeline and gates, manifests, dashboard, alerts, chat-service tool live | 2027-02-03 | In progress: manifests, alerts, dashboard (AldiDevOps #48), chat-service tool (CR-001), Jenkins and Jenkinsfile written; install and first run pending |
 | M3 Portfolio | README, architecture diagram, 2-minute demo video, CV entry | 2027-02-10 | Not started |
 | M4 Certification | Study for and take AI-300 (MLOps), or AWS ML Engineer Associate if job ads ask for AWS | 2027-03-17 | Not started |
 
@@ -252,6 +254,7 @@ Rollback: revert the tag commit in AldiDevOps.
 | D-5 | 2026-12-23 | The bot calls `/v1/retrieve`, not `/v1/ask` | The bot calls `/v1/ask` | One LLM call per customer message instead of two, which saves quota. `/v1/ask` stays for the eval, the demo and other callers |
 | D-6 | 2026-12-23 | Customers use it through the existing chat bot as a tool | A separate widget | One chat for the customer |
 | D-7 | 2026-12-23 | FAQ as markdown in git | Admin edits it in web-admin | Reviewed, versioned and tested by the eval. Moving it into web-admin can come later as a CR |
+| D-8 | 2026-12-23 | Kaniko from the osscontainertools fork | Google's Kaniko (archived June 2025), BuildKit rootless, Buildah | Same tool as D-4 and still maintained; BuildKit and Buildah need relaxed Pod security on this node |
 
 ## 16. Deviations from STANDARDS.md
 

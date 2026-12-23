@@ -89,3 +89,9 @@ docker run --rm -p 8080:8080 \
   -e DATABASE_USER=assistant -e DATABASE_PASSWORD=assistant \
   -e CATALOG_URL=http://host.docker.internal:8081 assistant-service
 ```
+
+## Pipeline
+
+Jenkins in AldiServer's cluster runs the [`Jenkinsfile`](Jenkinsfile) when `main` changes under this folder: test, eval (the gate above, with the real Gemini key), Kaniko build to `ghcr.io/aldicovo/assistant-service:<tag>`, the tag written to AldiDevOps for ArgoCD, then a smoke test against the new Pod. Details in [SPEC §12](SPEC.md#12-delivery). Jenkins, its job and its Secrets are in AldiDevOps `k8s/jenkins`.
+
+`./build.sh ecommerce/assistant-service` from the repo root still works the same way, and makes the same tag.

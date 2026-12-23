@@ -8,6 +8,7 @@ import id.aldiab.prastika.assistant.knowledge.KnowledgeDocument.Source;
 import id.aldiab.prastika.assistant.knowledge.ProductDocuments;
 import id.aldiab.prastika.assistant.metrics.AssistantMetrics;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.EnumSet;
@@ -35,6 +36,8 @@ public class IndexService {
 	private static final Logger log = LoggerFactory.getLogger(IndexService.class);
 	/** Documents per call to the embedding model, which takes at most 100. */
 	static final int BATCH = 50;
+	/** How soon a sync that failed, or left a source out, is tried again (BUG-001). */
+	static final Duration RETRY = Duration.ofMinutes(1);
 
 	/** What one sync did, for the log and {@code GET /v1/index}. */
 	public record SyncReport(Instant finishedAt, int embedded, int removed, int unchanged,
@@ -49,6 +52,8 @@ public class IndexService {
 	private final Clock clock;
 	private final AtomicBoolean running = new AtomicBoolean();
 	private final AtomicReference<SyncReport> last = new AtomicReference<>();
+	/** When the scheduler runs the next sync: at once after startup. */
+	private volatile Instant nextSyncAt = Instant.MIN;
 
 	public IndexService(Catalog catalog, VectorStore vectors, IndexStateRepository state,
 			AssistantMetrics metrics, AssistantProperties properties, Clock clock) {
@@ -60,10 +65,25 @@ public class IndexService {
 		this.clock = clock;
 	}
 
-	/** At startup, then every {@code assistant.sync-interval} after the previous one ends. */
-	@Scheduled(initialDelay = 0, fixedDelayString = "${assistant.sync-interval:PT15M}")
+	/**
+	 * Checks every 30 seconds whether a sync is due: at startup, {@code assistant.sync-interval}
+	 * after a full sync, and {@link #RETRY} after one that failed or left a source out. Before
+	 * BUG-001 a failed first sync kept the service unready for the whole interval.
+	 */
+	@Scheduled(initialDelay = 0, fixedDelay = 30_000)
 	public void scheduledSync() {
-		sync(false);
+		if (!clock.instant().isBefore(nextSyncAt)) {
+			try {
+				sync(false);
+			} catch (RuntimeException e) {
+				// sync() logged it and set the retry; a stack trace per minute adds nothing.
+			}
+		}
+	}
+
+	/** When the scheduler will run the next sync. */
+	public Instant nextSyncAt() {
+		return nextSyncAt;
 	}
 
 	/**
@@ -79,9 +99,12 @@ public class IndexService {
 		try {
 			SyncReport report = doSync(force);
 			last.set(report);
+			nextSyncAt = clock.instant().plus(report.failedSources().isEmpty() ? properties.syncInterval() : RETRY);
 			return report;
 		} catch (RuntimeException e) {
 			metrics.syncFailed("index");
+			nextSyncAt = clock.instant().plus(RETRY);
+			log.error("index sync failed, retrying in {}s: {}", RETRY.toSeconds(), e.toString());
 			throw e;
 		} finally {
 			running.set(false);

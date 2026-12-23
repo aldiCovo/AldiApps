@@ -170,4 +170,74 @@ class IndexServiceTest {
 			return Map.of();
 		}
 	}
+
+	/** BUG-001: a failed sync is tried again in a minute, not after the whole interval. */
+	@Test
+	void retriesSoonAfterAFailedSync() {
+		MutableClock clock = new MutableClock(Instant.parse("2026-12-23T10:00:00Z"));
+		IndexService retrying = new IndexService(catalog, vectors, state, new AssistantMetrics(registry),
+				new AssistantProperties("0123456789abcdef0123456789abcdef", "http://catalog", null, faqDir, 4, 0.55,
+						Duration.ofMinutes(15), null, null),
+				clock);
+		org.mockito.Mockito.doThrow(new IllegalStateException("UnknownHostException"))
+				.doNothing()
+				.when(vectors).add(anyList());
+
+		retrying.scheduledSync();
+		assertThat(retrying.ready()).isFalse();
+		assertThat(retrying.nextSyncAt()).isEqualTo(clock.instant().plus(IndexService.RETRY));
+
+		clock.advance(Duration.ofSeconds(30));
+		retrying.scheduledSync();
+		verify(vectors, org.mockito.Mockito.times(1)).add(anyList());
+
+		clock.advance(Duration.ofSeconds(30));
+		retrying.scheduledSync();
+		assertThat(retrying.ready()).isTrue();
+		assertThat(retrying.nextSyncAt()).isEqualTo(clock.instant().plus(Duration.ofMinutes(15)));
+	}
+
+	/** A source that can't be read is tried again soon too, while the rest is indexed. */
+	@Test
+	void retriesSoonWhenASourceFailed() {
+		MutableClock clock = new MutableClock(Instant.parse("2026-12-23T10:00:00Z"));
+		IndexService retrying = new IndexService(catalog, vectors, state, new AssistantMetrics(registry),
+				new AssistantProperties("0123456789abcdef0123456789abcdef", "http://catalog", null, faqDir, 4, 0.55,
+						Duration.ofMinutes(15), null, null),
+				clock);
+		catalog.down = true;
+
+		retrying.scheduledSync();
+		assertThat(retrying.ready()).isTrue();
+		assertThat(retrying.lastReport().failedSources()).containsExactly("product");
+		assertThat(retrying.nextSyncAt()).isEqualTo(clock.instant().plus(IndexService.RETRY));
+	}
+
+	static final class MutableClock extends Clock {
+		private Instant now;
+
+		MutableClock(Instant now) {
+			this.now = now;
+		}
+
+		void advance(Duration by) {
+			now = now.plus(by);
+		}
+
+		@Override
+		public Instant instant() {
+			return now;
+		}
+
+		@Override
+		public java.time.ZoneId getZone() {
+			return ZoneOffset.UTC;
+		}
+
+		@Override
+		public Clock withZone(java.time.ZoneId zone) {
+			return this;
+		}
+	}
+
 }

@@ -7,7 +7,6 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
@@ -53,13 +52,18 @@ public class CatalogClient implements Catalog {
 	/** Category names by id. */
 	@Override
 	public Map<Long, String> categoryNames() {
-		Category[] categories = http.get().uri("/categories").retrieve().body(Category[].class);
-		if (categories == null) {
+		CategoryList body = http.get().uri("/categories").retrieve().body(CategoryList.class);
+		if (body == null || body.categories() == null) {
 			return Map.of();
 		}
-		return Stream.of(categories).collect(Collectors.toMap(Category::id, Category::name, (a, b) -> a));
+		return body.categories().stream().collect(Collectors.toMap(Category::id, Category::name, (a, b) -> a));
 	}
 
+	/** {@code GET /products}: {@code {"products": [...]}}. */
 	record ProductPage(List<Product> products) {
+	}
+
+	/** {@code GET /categories}: {@code {"categories": [...]}}, not a bare array (BUG-001). */
+	record CategoryList(List<Category> categories) {
 	}
 }

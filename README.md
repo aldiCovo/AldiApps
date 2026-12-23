@@ -20,6 +20,10 @@ Application source code, one folder per application. Each folder has its own `Do
 | [`saham/signal-service/`](saham/signal-service/) | Go service that sends a daily LQ45 market brief to Telegram after the close, with a screener and forward paper trading of its rules, using its own PostgreSQL, and its web pages at **https://saham.aldiab.ai.id** behind a password. `signal-service backtest` replays the rules on past prices. Not investment advice |
 | [`studio-video/`](studio-video/) | Studio Video (Node + TypeScript): an idea becomes an AI storyboard, narration and Remotion code, rendered by a worker on another computer and uploaded to YouTube, TikTok, Instagram and Facebook. At **https://studio.aldiab.ai.id**, behind Cloudflare Access |
 
+## Standards
+
+Every project, change request and bug follows [`docs/STANDARDS.md`](docs/STANDARDS.md), using the templates in [`docs/templates/`](docs/templates/): a project spec (`<app>/SPEC.md`, and [`ecommerce/SPEC.md`](ecommerce/SPEC.md) for the whole shop), change requests (`<app>/docs/cr/`) and bug reports (`<app>/docs/bugs/`).
+
 ## Deploy
 
 Merge or push to `main`, then run this on a machine with Docker:

@@ -1,0 +1,271 @@
+# assistant-service: Specification
+
+| | |
+|---|---|
+| Status | Draft |
+| Owner | Aldi |
+| Version | 0.1 |
+| Created | 2026-12-23 |
+| Last updated | 2026-12-23 |
+| Folder | `ecommerce/assistant-service` |
+| Manifests | `AldiDevOps/apps/ecommerce/assistant-service`, `AldiDevOps/apps/ecommerce/assistant-postgresql`, `AldiDevOps/k8s/jenkins` |
+
+## 1. Purpose
+
+Customers of the Prastika shop ask questions in the shop's chat that the existing bot can't answer from its tools: what a fabric feels like, which product suits an occasion, how returns or shipping work. assistant-service answers them with retrieval-augmented generation (RAG) over the shop's products and FAQ, and it is run like a production system: CI/CD, GitOps, metrics, cost tracking and an automated quality eval.
+
+It also serves as the portfolio piece "a DevOps engineer who runs AI in production", written in Java (Spring AI) for Java Developer roles.
+
+### Goals
+
+- G1 Answer product and FAQ questions correctly, citing the sources used.
+- G2 Say "I don't know" and hand off when the data doesn't answer the question.
+- G3 Show latency, tokens, estimated cost and errors in Grafana.
+- G4 Block a deploy automatically when answer quality drops.
+
+### Non-goals
+
+- Orders, stock, vouchers and shipping costs: the chat bot's existing tools handle these with live data. RAG MUST NOT answer them from an index that may be stale.
+- Taking actions (orders, refunds).
+- Running a local model: the server has 16 GB of RAM and no GPU.
+- A separate chat window: customers keep the existing chat.
+
+### Success criteria
+
+| # | Criterion | Target | Measured by |
+|---|---|---|---|
+| SC1 | Eval pass rate | ≥ 90% of 40 questions, 100% on the refusal and injection categories | Jenkins eval stage |
+| SC2 | Latency | p95 `/v1/retrieve` < 500 ms, p95 `/v1/ask` < 4 s | Grafana |
+| SC3 | Error rate | < 1% 5xx over 7 days, excluding provider quota | Grafana |
+| SC4 | Index freshness | A product change is searchable within 15 minutes | `assistant_index_last_success_timestamp_seconds` |
+| SC5 | Portfolio | README, architecture diagram and a 2-minute demo video published | Milestone M3 |
+
+## 2. Users and use cases
+
+| Actor | Wants to | So that |
+|---|---|---|
+| Customer (through the chat bot) | Ask "is this gamis fabric hot?" or "how do I return an item?" | They get an answer at once, outside admin hours too |
+| chat-service bot | Fetch the passages relevant to a question | Its answer is grounded, without a second LLM call |
+| Owner / admin | Edit the FAQ and see the AI's cost and quality | They control what the AI says and what it costs |
+| Recruiter | Watch the demo and read the repo | They can judge the work |
+
+## 3. Functional requirements
+
+| ID | Requirement | Priority |
+|---|---|---|
+| FR-1 | The service MUST index every product from catalog-service (name, category, description, price, sizes and colours) as documents in pgvector. Stock is not indexed | MUST |
+| FR-2 | The service MUST index the FAQ from markdown files in `knowledge/faq/`, one chunk per question | MUST |
+| FR-3 | The index MUST refresh on startup and every 15 minutes. Only documents whose content hash changed are embedded again, and deleted products are removed | MUST |
+| FR-4 | `POST /v1/retrieve` MUST return the top-k chunks with source type, ID, title and similarity score, and call no LLM | MUST |
+| FR-5 | `POST /v1/ask` MUST retrieve, then answer in Indonesian from the retrieved chunks only, returning the answer, its sources and token usage | MUST |
+| FR-6 | When the best score is below the threshold (`ASSISTANT_MIN_SCORE`), `/v1/ask` MUST answer that it doesn't know with `grounded: false` and skip the LLM call | MUST |
+| FR-7 | Questions about orders, stock, payments or vouchers MUST return `grounded: false` with `route: "tools"`, so the bot uses its live tools instead | MUST |
+| FR-8 | chat-service MUST get a tool `search_shop_knowledge(question)` that calls `/v1/retrieve`, and the bot's prompt says when to use it | MUST |
+| FR-9 | `POST /v1/reindex` MUST start a full reindex on demand | SHOULD |
+| FR-10 | The service SHOULD listen to `catalog.events` (`product.*`) on RabbitMQ and reindex the product at once | SHOULD |
+| FR-11 | A provider quota or timeout MUST return `503` with `{"error":"quota"}` or `{"error":"timeout"}`, which the bot turns into its existing menu or handoff | MUST |
+
+## 4. Non-functional requirements
+
+| ID | Area | Requirement |
+|---|---|---|
+| NFR-1 | Latency | See SC2. Embedding the question goes to Gemini (~150–300 ms) |
+| NFR-2 | Availability | 1 replica. The bot works without the service: it falls back to its other tools |
+| NFR-3 | Resources | assistant-service: request 200m CPU / 384Mi, limit 640Mi (JVM `-XX:MaxRAMPercentage=75`). assistant-postgresql: request 50m / 128Mi, limit 384Mi. Jenkins controller ~1 GiB plus one build agent ~1.5 GiB while a build runs. Total steady budget ≈ 2 GiB |
+| NFR-4 | Security | Only callers with `INTERNAL_TOKEN` (chat-service, Jenkins eval). No Ingress. Jenkins UI behind Cloudflare Access |
+| NFR-5 | Privacy | Gemini's free tier may train on prompts, so only the question text is sent: never the customer's name, ID or orders. Logs keep the question's length and hash, not its text |
+| NFR-6 | Cost | Gemini free tier: Rp 0. Cost is **estimated** at paid-tier prices (configurable) so the dashboard shows what it would cost |
+| NFR-7 | Safety | Customer text is data. The prompt says so, and the eval has an injection category |
+
+## 5. Architecture
+
+```mermaid
+flowchart LR
+  cust([Customer]) --> web[web] --> chat[chat-service bot]
+  chat -- live tools --> live[catalog / order / user services]
+  chat -- search_shop_knowledge --> asst[assistant-service<br/>Spring Boot + Spring AI]
+  asst -- embed + answer --> gem[(Gemini API)]
+  asst --> pg[(assistant-postgresql<br/>pgvector)]
+  cat[catalog-service] -- GET /products --> asst
+  mq[[RabbitMQ catalog.events]] -.-> asst
+  faq[/knowledge/faq/*.md/] --> asst
+  prom[Prometheus] -. /metrics :9091 .-> asst
+  prom --> graf[Grafana]
+  jenkins[Jenkins] -- test, eval, build --> ghcr[(GHCR)]
+  jenkins -- tag --> devops[(AldiDevOps)] --> argo[ArgoCD] --> asst
+```
+
+| Component | Responsibility |
+|---|---|
+| `IndexService` | Pulls products and FAQ, chunks, hashes, embeds and upserts into pgvector |
+| `RetrievalService` | Embeds the question and runs similarity search with a threshold |
+| `AnswerService` | Builds the prompt, calls Gemini through Spring AI `ChatClient` and records usage |
+| `QuestionRouter` | Keyword rules that send order, stock, payment and voucher questions to `route: "tools"` |
+| `UsageMetrics` | Token, cost and outcome metrics |
+| Eval runner (`eval/`) | Plays the question set against a running service and writes JUnit XML |
+
+## 6. Interfaces
+
+### API
+
+All routes except health need `Authorization: Bearer <INTERNAL_TOKEN>`. Contract in `openapi.yaml` (OpenAPI 3.1).
+
+| Request | Does |
+|---|---|
+| `POST /v1/retrieve` `{"question", "top_k"?}` | `{"route": "knowledge"\|"tools", "chunks": [{"source": "product"\|"faq", "id", "title", "text", "score"}]}` |
+| `POST /v1/ask` `{"question"}` | `{"answer", "grounded", "route", "sources": [{"source","id","title","score"}], "usage": {"input_tokens","output_tokens","embedding_tokens","estimated_cost_usd"}, "model", "latency_ms"}` |
+| `POST /v1/reindex` | `202`, starts a full reindex |
+| `GET /v1/index` | Document counts per source and the last successful sync |
+| `GET /healthz`, `GET /readyz` | Ready once the first index finished and the database answers |
+
+### Events consumed
+
+| Exchange | Key | Use |
+|---|---|---|
+| `catalog.events` | `product.created`, `product.updated`, `product.deleted` | Reindex one product (FR-10) |
+
+### Dependencies
+
+| Depends on | For | If it is down |
+|---|---|---|
+| Gemini API | Embeddings and answers | `503 quota`/`timeout`. The bot falls back |
+| catalog-service | Product data | Keep the last index, `assistant_index_sync_failures_total` rises |
+| assistant-postgresql | Vectors | `/readyz` fails |
+| RabbitMQ | Fast reindex | The 15-minute sync still runs |
+
+## 7. Data
+
+Spring AI's `vector_store` table in its own database `assistant`: `id uuid`, `content text`, `metadata jsonb` (`source`, `source_id`, `title`, `hash`, `url`), `embedding vector(768)`, HNSW index with cosine distance. No personal data is stored. The index can be rebuilt from scratch at any time, so there is no backup.
+
+## 8. Tech stack (versions pinned)
+
+| Part | Choice | Version |
+|---|---|---|
+| Language | Java (Eclipse Temurin) | 25 LTS |
+| Framework | Spring Boot | 4.2.1 |
+| AI | Spring AI (`spring-ai-starter-model-google-genai`, `-google-genai-embedding`, `-vector-store-pgvector`) | 2.1.1 |
+| Chat model | Gemini | `gemini-3.5-flash-lite` (same as chat-service) |
+| Embedding model | Gemini | `gemini-embedding-001`, 768 dimensions (to confirm at build time) |
+| Vector store | PostgreSQL + pgvector | `pgvector/pgvector:0.8.x-pg18` |
+| Build | Maven | 3.9.x (wrapper `mvnw`) |
+| Metrics | Micrometer + Prometheus registry | Spring Boot managed |
+| Tests | JUnit 5, Testcontainers (pgvector), WireMock for Gemini | Spring Boot managed |
+| CI | Jenkins LTS (Helm, Kubernetes agents, Kaniko) | latest LTS at install |
+
+## 9. Configuration and secrets
+
+| Variable | Required | Secret | Meaning |
+|---|---|---|---|
+| `GEMINI_API_KEY` | yes | yes | Gemini key (the one chat-service already uses) |
+| `INTERNAL_TOKEN` | yes | yes | Bearer token for callers, ≥ 32 characters |
+| `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD` | yes | password | assistant-postgresql |
+| `CATALOG_URL` | yes | no | `http://catalog-service.<ns>.svc` |
+| `RABBITMQ_URL` | no | yes | Enables FR-10 |
+| `ASSISTANT_CHAT_MODEL` | no | no | Default `gemini-3.5-flash-lite` |
+| `ASSISTANT_MIN_SCORE` | no | no | Default 0.55, tuned with the eval |
+| `ASSISTANT_TOP_K` | no | no | Default 4 |
+| `ASSISTANT_PRICE_INPUT_PER_MTOK`, `ASSISTANT_PRICE_OUTPUT_PER_MTOK`, `ASSISTANT_PRICE_EMBED_PER_MTOK` | no | no | USD prices for the cost estimate |
+| `METRICS_PORT` | no | no | Default 9091 |
+
+## 10. Observability
+
+### Metrics (beyond the standard ones)
+
+| Metric | Type | Labels | Meaning |
+|---|---|---|---|
+| `gen_ai_client_token_usage` | histogram | `gen_ai_request_model`, `gen_ai_token_type` (input/output) | From Spring AI's observations |
+| `gen_ai_client_operation_duration_seconds` | histogram | `gen_ai_request_model`, `gen_ai_operation_name` (chat/embeddings) | Provider latency |
+| `assistant_requests_total` | counter | `endpoint`, `outcome` (grounded/ungrounded/tools/error) | Answers by result |
+| `assistant_estimated_cost_usd_total` | counter | `gen_ai_request_model` | Estimated spend |
+| `assistant_retrieval_top_score` | histogram | none | Best similarity per question: drift shows here |
+| `assistant_llm_errors_total` | counter | `reason` (quota/timeout/other) | Provider failures |
+| `assistant_index_documents` | gauge | `source` | Documents per source |
+| `assistant_index_last_success_timestamp_seconds` | gauge | none | Freshness |
+| `assistant_index_sync_failures_total` | counter | `source` | Failed syncs |
+
+### Dashboard
+
+Grafana **Assistant AI**: requests/min by outcome, p50/p95 latency per endpoint, tokens per day (input/output), estimated cost per day and month, errors by reason, ungrounded rate, top-score distribution, index size and age, plus a link to the latest Jenkins eval report.
+
+### Alerts
+
+| Alert | Condition | Severity |
+|---|---|---|
+| AssistantErrorRate | 5xx > 5% for 10 min | S2 |
+| AssistantQuotaExhausted | `increase(assistant_llm_errors_total{reason="quota"}[15m]) > 0` | S3 |
+| AssistantIndexStale | last success > 1 h ago | S3 |
+| AssistantSlow | p95 `/v1/ask` > 6 s for 15 min | S3 |
+
+## 11. Testing and quality gates
+
+| Level | What | Gate |
+|---|---|---|
+| Unit | Router rules, chunking, hashing, cost math, prompt building | Must pass |
+| Integration | Testcontainers pgvector + WireMock Gemini: index, retrieve, threshold, quota → 503 | Must pass |
+| Eval | `eval/questions.yaml`, 40 questions against a running service with the real Gemini and a fixed fixture catalog: 15 product, 12 FAQ, 5 tools-routing, 5 unanswerable, 3 prompt-injection. Each one checks required keywords, the cited source IDs, `grounded`/`route`, and forbidden content | ≥ 90% overall, 100% on unanswerable and injection. Report as JUnit XML in Jenkins |
+| Load (manual) | 20 questions at 2 req/s | p95 within SC2 |
+
+The eval uses a fixture catalog (`eval/fixtures/products.json`), not the live shop, so results don't change when the admin edits products.
+
+## 12. Delivery
+
+Jenkins in namespace `jenkins`, configured as code (JCasC), with a `Jenkinsfile` in this folder. It polls GitHub every 5 minutes for commits that touch `ecommerce/assistant-service/**`. Polling means Jenkins needs no public webhook.
+
+1. **Test**: `./mvnw verify` in a Maven agent pod with a pgvector sidecar.
+2. **Eval**: start the jar in the pod, index the fixture data, run the eval, publish JUnit. Fails below the gate.
+3. **Build**: Kaniko builds and pushes `ghcr.io/aldicovo/assistant-service:<commit>`.
+4. **Deploy**: commit the new tag to `AldiDevOps/apps/ecommerce/assistant-service/kustomization.yaml`. ArgoCD syncs it.
+5. **Smoke**: wait for `/readyz`, then ask one question through the cluster.
+
+Rollback: revert the tag commit in AldiDevOps.
+
+## 13. Risks
+
+| Risk | Likelihood | Impact | Mitigation |
+|---|---|---|---|
+| Gemini free quota runs out (eval in CI plus traffic) | Medium | Answers stop | Eval runs only when the folder changes, `retrieve` needs no LLM call, the bot falls back |
+| Gemini model renamed or retired | Medium | Build breaks | Models in config, eval catches regressions |
+| RAM pressure on the 16 GB node | Medium | Pods evicted | Budget in NFR-3, Jenkins agents only exist during builds |
+| Hallucinated policy (returns, refunds) | Medium | Wrong promise to a customer | Answer only from chunks, threshold, refusal eval at 100% |
+| FAQ wrong or out of date | Medium | Wrong answers | FAQ lives in git and the owner reviews it (Q1) |
+
+## 14. Milestones
+
+| Milestone | Scope | Target date | Status |
+|---|---|---|---|
+| M1 RAG works | FR-1 to FR-8 and FR-11, local runs, first 40 eval questions | 2027-01-20 | Not started |
+| M2 Production ops | Jenkins, pipeline and gates, manifests, dashboard, alerts, chat-service tool live | 2027-02-03 | Not started |
+| M3 Portfolio | README, architecture diagram, 2-minute demo video, CV entry | 2027-02-10 | Not started |
+| M4 Certification | Study for and take AI-300 (MLOps), or AWS ML Engineer Associate if job ads ask for AWS | 2027-03-17 | Not started |
+
+## 15. Decisions
+
+| ID | Date | Decision | Alternatives | Why |
+|---|---|---|---|---|
+| D-1 | 2026-12-23 | Spring Boot + Spring AI (Java) | Python FastAPI | Strengthens Java Developer applications, and every other service is Go |
+| D-2 | 2026-12-23 | A separate pgvector Postgres for this service | Swap the shop's Postgres image to pgvector | Leaves the shop's database untouched, and the index can be rebuilt |
+| D-3 | 2026-12-23 | Gemini for both embeddings and answers, cost estimated | Claude Haiku for answers | Rp 0, and the key already exists |
+| D-4 | 2026-12-23 | Jenkins in the cluster, polling, Kaniko builds | GitHub Actions | Jenkins appears more often in local DevOps job ads. Polling avoids a public webhook, and Kaniko needs no Docker daemon |
+| D-5 | 2026-12-23 | The bot calls `/v1/retrieve`, not `/v1/ask` | The bot calls `/v1/ask` | One LLM call per customer message instead of two, which saves quota. `/v1/ask` stays for the eval, the demo and other callers |
+| D-6 | 2026-12-23 | Customers use it through the existing chat bot as a tool | A separate widget | One chat for the customer |
+| D-7 | 2026-12-23 | FAQ as markdown in git | Admin edits it in web-admin | Reviewed, versioned and tested by the eval. Moving it into web-admin can come later as a CR |
+
+## 16. Deviations from STANDARDS.md
+
+| Standard | Deviation | Reason |
+|---|---|---|
+| §3 HTTP metrics names | None: a servlet filter emits `http_requests_total` and `http_request_duration_seconds` like the Go services, besides Micrometer's own `http_server_requests_seconds` | Keeps the existing **Toko** dashboard working |
+| §4 Build with `build.sh` | Jenkins builds instead | The point of the project |
+
+## 17. Open questions
+
+- [ ] Q1 FAQ content: draft in `knowledge/faq/` (55 questions). Still needed from the owner: returns policy, size chart, common materials, care advice check, payment fees (marked PERLU DIISI PEMILIK).
+- [ ] Q2 Confirm the embedding model name and dimensions against the Gemini docs when building.
+- [ ] Q3 Jenkins RAM: measure after install, and decide whether the controller stays up all the time.
+- [ ] Q4 Certification: AI-300 or AWS ML Engineer Associate, depending on the job ads in January.
+
+## Change log
+
+| Version | Date | Change |
+|---|---|---|
+| 0.1 | 2026-12-23 | First draft |

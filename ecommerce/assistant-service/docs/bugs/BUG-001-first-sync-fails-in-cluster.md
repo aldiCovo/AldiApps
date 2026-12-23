@@ -9,7 +9,7 @@
 | Found | 2026-12-23 15:30 WIB |
 | Fixed | 2026-12-23 |
 | Version where found | image tag `a82626f` |
-| PR | # |
+| PR | #167, AldiDevOps #51 |
 
 ## 1. Summary
 
@@ -96,3 +96,4 @@ The DNS part has no automated test: it needs the office router. The Pod's own re
 
 | Commit | Image tag | Deployed | Verified by |
 |---|---|---|---|
+| c3b8fe8 | `c3b8fe8` | 2026-12-23 15:55 WIB | Owner: Pod 1/1; `getent hosts generativelanguage.googleapis.com` resolves; first sync embedded 54 documents (45 FAQ, 9 products, 10 FAQ placeholders skipped) with no failed source; `/v1/ask` "Kurir apa saja yang tersedia?" grounded on `kirim-kurir` (0.876) |

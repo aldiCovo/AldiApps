@@ -157,11 +157,11 @@ footer span:last-child{font-family:var(--mono)}
   .summary{font-size:10.5px;line-height:1.6}
   .profile-points{display:none}
   .profile-point{padding:7px 9px;border-radius:8px}.profile-point b{font-size:10px}.profile-point span{font-size:9.5px;margin-top:1px}
-  .job{padding-bottom:14px}
+  .job{padding-bottom:10px}
   .job h3{font-size:13px}.when{font-size:9px;padding:2px 7px}.org{font-size:10px;margin-top:2px}
   .job-head,.org,.lead-badge{break-after:avoid}
   .lead-badge{margin-top:6px;font-size:9px;padding:3px 7px}
-  .job ul{margin-top:7px;gap:3px}.job li{font-size:10px;line-height:1.5;break-inside:avoid}
+  .job ul{margin-top:7px;gap:3px}.job li{font-size:10px;line-height:1.4;break-inside:avoid}
   .tags{margin-top:7px}.tags span{font-size:8.5px;padding:1px 5px}
   .earlier-list{gap:3px;margin-top:6px}.earlier-item{padding:0 0 0 2px;border:0;background:none;break-inside:avoid}.earlier-item span{display:inline}.earlier-item b+span:before{content:" — "}.earlier-item b{font-size:10px}.earlier-item span{font-size:9.5px}
   .edu-item,.profile-point,.skill-group{break-inside:avoid}
@@ -218,7 +218,7 @@ footer span:last-child{font-family:var(--mono)}
         <div class="skill-group"><h3 data-i18n="g2">CI/CD & source control</h3><div class="chips"><span class="chip teal">Jenkins</span><span class="chip teal">Bitbucket Pipelines</span><span class="chip teal">Git</span><span class="chip teal">ArgoCD (GitOps)</span><span class="chip teal">Sealed Secrets</span><span class="chip teal">Nexus</span><span class="chip teal">GHCR</span></div></div>
         <div class="skill-group"><h3 data-i18n="g3">Cloud & operating systems</h3><div class="chips"><span class="chip gold">BytePlus</span><span class="chip gold">Linux</span><span class="chip gold">Bash</span><span class="chip gold">Cloudflare (Tunnel · Access · DNS)</span><span class="chip gold">MetalLB</span></div></div>
         <div class="skill-group"><h3 data-i18n="g7">Observability</h3><div class="chips"><span class="chip">Prometheus</span><span class="chip">Grafana</span><span class="chip">Loki</span><span class="chip">Alertmanager</span></div></div>
-        <div class="skill-group"><h3 data-i18n="g8">AI & media</h3><div class="chips"><span class="chip">Claude API</span><span class="chip">LLM automation</span><span class="chip">Remotion</span><span class="chip">Blender (Python)</span><span class="chip">TikTok API</span></div></div>
+        <div class="skill-group"><h3 data-i18n="g8">AI & media</h3><div class="chips"><span class="chip">RAG</span><span class="chip">Spring AI</span><span class="chip">pgvector</span><span class="chip">Gemini API</span><span class="chip">LLM evaluation</span><span class="chip">Claude API</span><span class="chip">LLM automation</span><span class="chip">Remotion</span><span class="chip">Blender (Python)</span><span class="chip">TikTok API</span></div></div>
         <div class="skill-group"><h3 data-i18n="g4">Databases</h3><div class="chips"><span class="chip">MySQL</span><span class="chip">PostgreSQL</span><span class="chip">MongoDB</span><span class="chip">Oracle</span><span class="chip">Elasticsearch</span><span class="chip">RabbitMQ</span><span class="chip">NATS</span></div></div>
         <div class="skill-group"><h3 data-i18n="g5">Software development</h3><div class="chips"><span class="chip">Java</span><span class="chip">Spring Boot</span><span class="chip">JavaScript</span><span class="chip">React JS</span><span class="chip">PHP</span><span class="chip">Go</span><span class="chip">TypeScript</span><span class="chip">Node.js</span><span class="chip">Python</span><span class="chip">SQL</span></div></div>
         <div class="skill-group"><h3 data-i18n="g6">Languages</h3><div class="chips"><span class="chip">Bahasa Indonesia</span><span data-i18n="english" class="chip">English</span></div></div>
@@ -237,7 +237,7 @@ footer span:last-child{font-family:var(--mono)}
     <div class="main">
       <section>
         <h2 data-i18n="tProfile" class="section-title">Professional Profile</h2>
-        <p data-i18n="summary" class="summary">DevOps Engineer at <strong>NEXSOFT</strong> with 7+ years in software engineering, built on five years as a Full Stack Java Developer for enterprise Distribution Management Systems (DMS), two of them leading the ND6 Bug Team. I now run containerized delivery end to end: Kubernetes operations, GitOps and CI/CD automation, observability, Linux administration, and production database reliability. Outside work I build and operate my own platform, from Go microservices to an AI video studio, using the same practices.</p>
+        <p data-i18n="summary" class="summary">DevOps Engineer at <strong>NEXSOFT</strong> with 7+ years in software engineering, built on five years as a Full Stack Java Developer for enterprise Distribution Management Systems (DMS), two of them leading the ND6 Bug Team. I now run containerized delivery end to end: Kubernetes operations, GitOps and CI/CD automation, observability, Linux administration, and production database reliability. Outside work I build and operate my own platform, from Go microservices to a RAG shopping assistant and an AI video studio, using the same practices.</p>
         <div class="profile-points">
           <div class="profile-point"><b data-i18n="pp0b">Automation & delivery</b><span data-i18n="pp0s">Build, package, deploy, and improve repeatable release workflows.</span></div>
           <div class="profile-point"><b data-i18n="pp1b">Production operations</b><span data-i18n="pp1s">Troubleshoot application and infrastructure issues with a stability-first mindset.</span></div>
@@ -299,6 +299,18 @@ footer span:last-child{font-family:var(--mono)}
       <section>
         <h2 data-i18n="tProj" class="section-title">Projects</h2>
         <div class="timeline">
+          <article class="job current">
+            <span class="dot" aria-hidden="true"></span>
+            <div class="job-head"><h3 data-i18n="p4t">AI Shopping Assistant — RAG in Production</h3><span data-i18n="p4w" class="when">DEC 2026 — PRESENT</span></div>
+            <div class="org" data-i18n="p4o">Personal project · Java & Spring AI · <a href="https://github.com/aldiCovo/AldiApps/tree/main/ecommerce/assistant-service" target="_blank" rel="noreferrer">source on GitHub</a></div>
+            <ul>
+              <li data-i18n="p4a">Built a retrieval-augmented (RAG) service with Spring Boot, Spring AI, Gemini and pgvector that the Prastika shop's chat bot uses to answer from the shop's own products and FAQ, and to hand over to an admin instead of guessing.</li>
+              <li data-i18n="p4b">Automated delivery with Jenkins on Kubernetes: unit tests, a 40-question LLM evaluation that blocks bad releases (including prompt injections), a Kaniko image build, an ArgoCD rollout, and a smoke test.</li>
+              <li data-i18n="p4c">Operate it with Grafana dashboards and alerts for latency, tokens, cost, and errors.</li>
+            </ul>
+            <div class="tags"><span>Java</span><span>Spring AI</span><span>Gemini</span><span>pgvector</span><span>Jenkins</span><span>Kubernetes</span><span>ArgoCD</span><span>Grafana</span></div>
+          </article>
+
           <article class="job current">
             <span class="dot" aria-hidden="true"></span>
             <div class="job-head"><h3 data-i18n="p1t">Homelab Kubernetes Platform</h3><span data-i18n="p1w" class="when">OCT 2026 — PRESENT</span></div>
@@ -374,7 +386,7 @@ footer span:last-child{font-family:var(--mono)}
  "e1": "Program Mobile & Web Developer · Jakarta",
  "e2": "Program Sarjana (S1) · Yogyakarta",
  "e3": "Diploma (D3) Teknik Telekomunikasi · Yogyakarta",
- "summary": "DevOps Engineer di <strong>NEXSOFT</strong> dengan pengalaman lebih dari 7 tahun di software engineering, berbekal lima tahun sebagai Full Stack Java Developer untuk Distribution Management System (DMS) skala enterprise, dua tahun di antaranya memimpin ND6 Bug Team. Kini saya menangani delivery berbasis container dari ujung ke ujung: operasional Kubernetes, GitOps dan otomasi CI/CD, observability, administrasi Linux, dan keandalan database produksi. Di luar pekerjaan, saya membangun dan mengoperasikan platform sendiri, dari microservice Go hingga studio video AI, dengan praktik yang sama.",
+ "summary": "DevOps Engineer di <strong>NEXSOFT</strong> dengan pengalaman lebih dari 7 tahun di software engineering, berbekal lima tahun sebagai Full Stack Java Developer untuk Distribution Management System (DMS) skala enterprise, dua tahun di antaranya memimpin ND6 Bug Team. Kini saya menangani delivery berbasis container dari ujung ke ujung: operasional Kubernetes, GitOps dan otomasi CI/CD, observability, administrasi Linux, dan keandalan database produksi. Di luar pekerjaan, saya membangun dan mengoperasikan platform sendiri, dari microservice Go hingga asisten belanja RAG dan studio video AI, dengan praktik yang sama.",
  "pp0b": "Otomasi & delivery",
  "pp0s": "Membangun, mengemas, men-deploy, dan menyempurnakan alur rilis yang konsisten.",
  "pp1b": "Operasional produksi",
@@ -411,6 +423,12 @@ footer span:last-child{font-family:var(--mono)}
  "p1d": "Membangun stack monitoring: Prometheus, Alertmanager, Grafana, Loki dengan Grafana Alloy, serta exporter node, blackbox, PostgreSQL, NATS, dan kube-state-metrics.",
  "tagDb": "Database",
  "g8": "AI & media",
+ "p4t": "Asisten Belanja AI — RAG di Produksi",
+ "p4w": "DES 2026 — SEKARANG",
+ "p4o": "Proyek pribadi · Java & Spring AI · <a href=\"https://github.com/aldiCovo/AldiApps/tree/main/ecommerce/assistant-service\" target=\"_blank\" rel=\"noreferrer\">kode di GitHub</a>",
+ "p4a": "Membangun layanan retrieval-augmented generation (RAG) dengan Spring Boot, Spring AI, Gemini, dan pgvector yang dipakai bot chat toko Prastika untuk menjawab dari data produk dan FAQ toko, serta meneruskan ke admin alih-alih menebak.",
+ "p4b": "Mengotomatiskan delivery dengan Jenkins di Kubernetes: unit test, evaluasi LLM 40 pertanyaan yang menahan rilis buruk (termasuk prompt injection), build image dengan Kaniko, rollout ArgoCD, dan smoke test.",
+ "p4c": "Mengoperasikannya dengan dashboard dan alert Grafana untuk latensi, token, biaya, dan error.",
  "p2t": "Studio Video — Platform Produksi Video AI",
  "p2w": "NOV 2026 — SEKARANG",
  "p2o": "Proyek pribadi · Node.js & TypeScript · <a href=\"https://studio.aldiab.ai.id\" target=\"_blank\" rel=\"noreferrer\">studio.aldiab.ai.id</a>",

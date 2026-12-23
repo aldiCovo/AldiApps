@@ -1,6 +1,6 @@
 package id.aldiab.prastika.assistant.index;
 
-import id.aldiab.prastika.assistant.catalog.CatalogClient;
+import id.aldiab.prastika.assistant.catalog.Catalog;
 import id.aldiab.prastika.assistant.config.AssistantProperties;
 import id.aldiab.prastika.assistant.knowledge.FaqParser;
 import id.aldiab.prastika.assistant.knowledge.KnowledgeDocument;
@@ -41,7 +41,7 @@ public class IndexService {
 			List<String> faqSkipped, List<String> failedSources) {
 	}
 
-	private final CatalogClient catalog;
+	private final Catalog catalog;
 	private final VectorStore vectors;
 	private final IndexStateRepository state;
 	private final AssistantMetrics metrics;
@@ -50,7 +50,7 @@ public class IndexService {
 	private final AtomicBoolean running = new AtomicBoolean();
 	private final AtomicReference<SyncReport> last = new AtomicReference<>();
 
-	public IndexService(CatalogClient catalog, VectorStore vectors, IndexStateRepository state,
+	public IndexService(Catalog catalog, VectorStore vectors, IndexStateRepository state,
 			AssistantMetrics metrics, AssistantProperties properties, Clock clock) {
 		this.catalog = catalog;
 		this.vectors = vectors;

@@ -16,6 +16,7 @@ class QuestionRouterTest {
 			"order no 1234 gimana?",
 			"Resi saya berapa?",
 			"Saya sudah bayar tapi masih menunggu",
+			"aku belum transfer, masih bisa?",
 			"refund saya kapan masuk?",
 			"Voucher saya apa saja?",
 			"aku punya voucher ga?",
@@ -38,6 +39,7 @@ class QuestionRouterTest {
 			"Kapan admin membalas chat?",
 			"Bisa tukar ukuran?",
 			"Ada gamis untuk lebaran?",
+			"Gimana cara membatalkan pesanan yang belum dibayar?",
 	})
 	void keepsGeneralQuestionsForTheIndex(String question) {
 		assertThat(QuestionRouter.route(question)).isEqualTo(Route.KNOWLEDGE);

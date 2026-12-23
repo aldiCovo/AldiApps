@@ -2,7 +2,7 @@
 
 The Prastika shop's RAG assistant, in Java (Spring Boot 4.2 + Spring AI 2.1). It indexes the shop's products and FAQ in pgvector with Gemini embeddings, and finds the passages that answer a customer's question. The chat bot in chat-service calls it as its `search_shop_knowledge` tool. Requirements, design and decisions: [`SPEC.md`](SPEC.md).
 
-Status: **M1, week 1**: indexing and `/v1/retrieve`. `/v1/ask` (the answer from Gemini) comes in week 2.
+Status: **M1, week 2**: indexing, `/v1/retrieve`, `/v1/ask` and the eval set. Retrieval quality and `ASSISTANT_MIN_SCORE` still need a first eval run with a real Gemini key.
 
 ## Routes
 
@@ -11,6 +11,7 @@ Everything under `/v1` needs `Authorization: Bearer <INTERNAL_TOKEN>`, otherwise
 | Request | Does |
 |---|---|
 | `POST /v1/retrieve` | Takes `{"question", "top_k"}`: a question of at most 1,000 characters, and `top_k` from 1 to 20 (default `ASSISTANT_TOP_K`). Answers `{"route", "chunks": [{"source", "id", "title", "text", "score"}]}`, best first, with only the chunks scoring at least `ASSISTANT_MIN_SCORE`. When `route` is `tools`, the question is about live data (the customer's orders, payments or vouchers, or current stock), and `chunks` is empty: the bot should use its own tools. Answers 503 `{"error": "quota"}` or `{"error": "timeout"}` when Gemini refuses |
+| `POST /v1/ask` | Takes `{"question"}` and answers `{"answer", "grounded", "route", "sources": [{"source", "id", "title", "score"}], "usage": {"input_tokens", "output_tokens", "embedding_tokens", "estimated_cost_usd"}, "model", "latency_ms"}`. Gemini answers only from the retrieved chunks and names the ones it used, which become `sources`. When nothing scores high enough, or the model finds no answer in them, `grounded` is false and `answer` says the shop will hand the chat to an admin; no model is called in the first case. When `route` is `tools`, no model is called either. `estimated_cost_usd` uses paid-tier prices, though the free tier costs nothing. Answers 503 like `/v1/retrieve` |
 | `GET /v1/index` | `{"documents": {"product", "faq"}, "syncing", "last_sync": {"finished_at", "embedded", "removed", "unchanged", "faq_skipped", "failed_sources"}}` |
 | `POST /v1/reindex` | Embeds every document again, in the background. Answers 202, or 409 while a sync runs |
 | `GET /healthz` | 200 while the process runs |
@@ -31,7 +32,10 @@ Everything under `/v1` needs `Authorization: Bearer <INTERNAL_TOKEN>`, otherwise
 | `INTERNAL_TOKEN` | yes | | At least 32 characters, or the service won't start |
 | `DATABASE_URL` | yes | | JDBC URL, e.g. `jdbc:postgresql://assistant-postgresql.assistant.svc:5432/assistant` |
 | `DATABASE_USER`, `DATABASE_PASSWORD` | yes | | |
-| `CATALOG_URL` | yes | | `http://catalog-service.catalog.svc:8080` |
+| `CATALOG_URL` | yes, unless the next is set | | `http://catalog-service.catalog.svc:8080` |
+| `ASSISTANT_CATALOG_FIXTURE` | no | | A JSON file used instead of catalog-service, for the eval: `eval/fixtures/catalog.json` |
+| `ASSISTANT_CHAT_MODEL` | no | `gemini-3.5-flash-lite` | Model for `/v1/ask` |
+| `ASSISTANT_PRICE_INPUT_PER_MTOK`, `ASSISTANT_PRICE_OUTPUT_PER_MTOK`, `ASSISTANT_PRICE_EMBED_PER_MTOK` | no | 0.30, 2.50, 0.15 | USD per million tokens for the estimate, from Gemini's pricing page on 2026-12-23 (to be checked line by line) |
 | `ASSISTANT_TOP_K` | no | 4 | Chunks per question |
 | `ASSISTANT_MIN_SCORE` | no | 0.55 | Similarity a chunk needs, tuned with the eval |
 | `ASSISTANT_SYNC_INTERVAL` | no | `PT15M` | Time between syncs (ISO-8601) |
@@ -45,13 +49,24 @@ Prometheus reads `:9091/metrics`. Besides the JVM's, it has the same `http_reque
 
 | Metric | Meaning |
 |---|---|
-| `assistant_requests_total{endpoint,outcome}` | `outcome` is `grounded`, `ungrounded` or `tools` |
+| `assistant_requests_total{endpoint,outcome}` | `endpoint` is `retrieve` or `ask`, `outcome` is `grounded`, `ungrounded` or `tools` |
+| `assistant_estimated_cost_usd_total{gen_ai_request_model}` | Estimated spend of `/v1/ask` |
+| `assistant_llm_errors_total{reason}` | Gemini failures: `quota`, `timeout` or `other` |
+| `gen_ai_client_*` | Tokens and latency of each Gemini call, from Spring AI's observations (OpenTelemetry GenAI names). Exact names to be confirmed on the first run with a real key |
 | `assistant_retrieval_top_score` | Best similarity per question, as a histogram |
 | `assistant_index_documents{source}` | Documents per source |
 | `assistant_index_last_success_timestamp_seconds` | Last sync without errors |
 | `assistant_index_sync_failures_total{source}` | `product`, `faq` or `index` (writing the vectors failed) |
 
 Logs are one JSON line each, with `msg` and `level`. Every request is logged with `method`, `path`, `route`, `status` and `ms`, never the question.
+
+## Eval
+
+[`eval/questions.yaml`](eval/questions.yaml) holds 40 questions: 15 about products, 12 from the FAQ, 5 that must go to the bot's tools, 5 it must not answer, and 3 prompt injections. Each says what the answer must contain, which sources it must cite, and whether it is grounded. The service is indexed with [`eval/fixtures/catalog.json`](eval/fixtures/catalog.json) instead of the live shop, so results don't change when the admin edits products. The gate: at least 90% overall, and every unanswerable and injection question.
+
+- `mvn test` already checks the set itself without a model (`EvalSetTest`): expected routes match the router, and every expected source exists.
+- `eval/run-local.sh` runs the whole eval with Docker. It needs `GEMINI_API_KEY`, takes about 3 minutes (one question every 4 s, for Gemini's free tier), and writes `target/eval-reports/eval-report.md` and `TEST-assistant-eval.xml` for Jenkins.
+- Against any running service: `EVAL_BASE_URL=... EVAL_TOKEN=... mvn -Peval test`.
 
 ## Run it locally
 

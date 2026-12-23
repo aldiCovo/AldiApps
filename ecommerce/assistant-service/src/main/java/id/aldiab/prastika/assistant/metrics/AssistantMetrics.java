@@ -46,6 +46,24 @@ public class AssistantMetrics {
 				.increment();
 	}
 
+	/** Estimated USD of one answer, at paid-tier prices (SPEC NFR-6). */
+	public void cost(String model, double usd) {
+		Counter.builder("assistant.estimated.cost.usd")
+				.description("Estimated spend in USD at Gemini's paid-tier prices")
+				.tag("gen_ai_request_model", model)
+				.register(registry)
+				.increment(usd);
+	}
+
+	/** A refusal or failure from the AI provider: reason is quota, timeout or other. */
+	public void llmError(String reason) {
+		Counter.builder("assistant.llm.errors")
+				.description("Failed calls to the AI provider")
+				.tag("reason", reason)
+				.register(registry)
+				.increment();
+	}
+
 	public void topScore(double score) {
 		topScore.record(score);
 	}

@@ -1,5 +1,6 @@
 package id.aldiab.prastika.assistant.web;
 
+import id.aldiab.prastika.assistant.metrics.AssistantMetrics;
 import java.util.Map;
 import java.util.stream.Collectors;
 import org.slf4j.Logger;
@@ -17,6 +18,12 @@ public class ApiErrors {
 
 	private static final Logger log = LoggerFactory.getLogger(ApiErrors.class);
 
+	private final AssistantMetrics metrics;
+
+	public ApiErrors(AssistantMetrics metrics) {
+		this.metrics = metrics;
+	}
+
 	@ExceptionHandler(MethodArgumentNotValidException.class)
 	public ResponseEntity<Map<String, String>> invalid(MethodArgumentNotValidException e) {
 		String message = e.getBindingResult().getFieldErrors().stream()
@@ -33,6 +40,9 @@ public class ApiErrors {
 	@ExceptionHandler(RuntimeException.class)
 	public ResponseEntity<Map<String, String>> failed(RuntimeException e) {
 		String reason = ProviderErrors.classify(e);
+		if (ProviderErrors.fromProvider(e)) {
+			metrics.llmError(reason);
+		}
 		if (!reason.equals(ProviderErrors.OTHER)) {
 			log.warn("the AI provider refused: {} ({})", reason, e.toString());
 			return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).body(Map.of("error", reason));

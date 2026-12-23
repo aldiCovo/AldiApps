@@ -4,7 +4,7 @@
 |---|---|
 | Status | Approved (2026-12-23), in progress |
 | Owner | Aldi |
-| Version | 0.2 |
+| Version | 0.3 |
 | Created | 2026-12-23 |
 | Last updated | 2026-12-23 |
 | Folder | `ecommerce/assistant-service` |
@@ -159,7 +159,8 @@ Spring AI's `vector_store` table in its own database `assistant`: `id uuid`, `co
 | `GEMINI_API_KEY` | yes | yes | Gemini key (the one chat-service already uses) |
 | `INTERNAL_TOKEN` | yes | yes | Bearer token for callers, ≥ 32 characters |
 | `DATABASE_URL`, `DATABASE_USER`, `DATABASE_PASSWORD` | yes | password | assistant-postgresql |
-| `CATALOG_URL` | yes | no | `http://catalog-service.<ns>.svc` |
+| `CATALOG_URL` | yes, unless a fixture is set | no | `http://catalog-service.<ns>.svc` |
+| `ASSISTANT_CATALOG_FIXTURE` | no | no | JSON catalog used instead, for the eval |
 | `RABBITMQ_URL` | no | yes | Enables FR-10 |
 | `ASSISTANT_CHAT_MODEL` | no | no | Default `gemini-3.5-flash-lite` |
 | `ASSISTANT_MIN_SCORE` | no | no | Default 0.55, tuned with the eval |
@@ -233,7 +234,7 @@ Rollback: revert the tag commit in AldiDevOps.
 
 | Milestone | Scope | Target date | Status |
 |---|---|---|---|
-| M1 RAG works | FR-1 to FR-8 and FR-11, local runs, first 40 eval questions | 2027-01-20 | In progress: week 1 (index + `/v1/retrieve`) coded |
+| M1 RAG works | FR-1 to FR-8 and FR-11, local runs, first 40 eval questions | 2027-01-20 | In progress: index, `/v1/retrieve`, `/v1/ask` and the 40-question eval coded; first eval run with a real key pending |
 | M2 Production ops | Jenkins, pipeline and gates, manifests, dashboard, alerts, chat-service tool live | 2027-02-03 | Not started |
 | M3 Portfolio | README, architecture diagram, 2-minute demo video, CV entry | 2027-02-10 | Not started |
 | M4 Certification | Study for and take AI-300 (MLOps), or AWS ML Engineer Associate if job ads ask for AWS | 2027-03-17 | Not started |
@@ -270,3 +271,4 @@ Rollback: revert the tag commit in AldiDevOps.
 |---|---|---|
 | 0.1 | 2026-12-23 | First draft |
 | 0.2 | 2026-12-23 | Approved. FR-7 narrowed to live data, so general voucher and payment questions are answered from the FAQ |
+| 0.3 | 2026-12-23 | `ASSISTANT_CATALOG_FIXTURE` for the eval. Default prices 0.30 / 2.50 / 0.15 USD per million tokens (input / output / embedding), to be checked against the pricing page |

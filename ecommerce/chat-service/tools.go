@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -22,6 +24,31 @@ type Shop struct {
 	orderURL   string
 	userURL    string
 	client     *http.Client
+	// assistant-service's retrieve route and token (CR-001). Empty leaves the tool out.
+	knowledgeURL   string
+	knowledgeToken string
+	knowledge      *http.Client
+}
+
+// withKnowledge turns on search_shop_knowledge when both the URL and the token are set.
+func (s *Shop) withKnowledge(assistantURL, token string) *Shop {
+	if assistantURL != "" && token != "" {
+		s.knowledgeURL = strings.TrimRight(assistantURL, "/") + "/v1/retrieve"
+		s.knowledgeToken = token
+		// Short, so a slow assistant never holds up the answer.
+		s.knowledge = &http.Client{Timeout: knowledgeTimeout}
+	}
+	return s
+}
+
+func (s *Shop) knows() bool { return s.knowledgeURL != "" }
+
+// tools are the bot's tools, with search_shop_knowledge when assistant-service is set.
+func (s *Shop) tools() []tool {
+	if !s.knows() {
+		return botTools
+	}
+	return append(append([]tool{}, botTools...), knowledgeTool)
 }
 
 func newShop(searchURL, catalogURL, orderURL, userURL string) *Shop {
@@ -165,6 +192,82 @@ var botTools = []tool{
 
 const maxCardsPerAnswer = 3
 
+var knowledgeTool = tool{"search_shop_knowledge",
+	"Cari di FAQ dan info produk toko: cara pesan, pembayaran, batas waktu bayar, pengiriman umum, retur/tukar, ukuran, bahan, perawatan, akun, aturan voucher secara umum. Mengembalikan paling banyak 5 kutipan dengan sumbernya. Bukan untuk stok, harga terkini, pesanan, atau voucher milik pelanggan.",
+	map[string]any{"query": map[string]any{"type": "string", "description": "Pertanyaan pelanggan dengan kata-kata sendiri, misalnya \"berapa lama batas bayar\""}}, []string{"query"}}
+
+const (
+	knowledgeTimeout  = 3 * time.Second
+	maxKnowledgeQuery = 300
+	maxKnowledgeText  = 600
+	knowledgeTopK     = 5
+)
+
+// knowledgeRule is the prompt line for search_shop_knowledge, or nothing without the tool.
+func knowledgeRule(offered bool) string {
+	if !offered {
+		return ""
+	}
+	return "- Untuk pertanyaan cara belanja, pembayaran, pengiriman umum, retur, ukuran, bahan, perawatan, atau akun, cek dulu dengan search_shop_knowledge dan jawab sesuai kutipannya. Stok, harga terkini, pesanan, dan voucher milik pelanggan tetap dari alat data langsung. Kalau kutipan tidak menjawab, katakan jujur dan teruskan ke admin.\n"
+}
+
+type knowledgeChunk struct {
+	Source string  `json:"source"`
+	ID     string  `json:"id"`
+	Title  string  `json:"title"`
+	Text   string  `json:"text"`
+	Score  float64 `json:"score"`
+}
+
+// searchKnowledge asks assistant-service for the FAQ and product passages that answer query.
+// Only the query is sent: never the customer's token or anything else about them.
+func (s *Shop) searchKnowledge(ctx context.Context, query string) (string, bool) {
+	body, err := json.Marshal(map[string]any{"question": shorten(strings.TrimSpace(query), maxKnowledgeQuery), "top_k": knowledgeTopK})
+	if err != nil {
+		return "gagal", true
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.knowledgeURL, bytes.NewReader(body))
+	if err != nil {
+		return "gagal", true
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Authorization", "Bearer "+s.knowledgeToken)
+	resp, err := s.knowledge.Do(req)
+	if err != nil {
+		slog.Warn("assistant-service did not answer", "error", err)
+		return "gagal: layanan toko tidak menjawab", true
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		slog.Warn("assistant-service refused", "status", resp.StatusCode)
+		return "gagal: layanan toko tidak menjawab", true
+	}
+	var found struct {
+		Route  string           `json:"route"`
+		Chunks []knowledgeChunk `json:"chunks"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&found); err != nil {
+		return "gagal: layanan toko tidak menjawab", true
+	}
+	if found.Route == "tools" {
+		return "pakai alat data langsung (search_products, get_product, my_orders, get_order, shipping_options, my_vouchers)", false
+	}
+	if len(found.Chunks) == 0 {
+		return "tidak ada info di FAQ toko", false
+	}
+	if len(found.Chunks) > knowledgeTopK {
+		found.Chunks = found.Chunks[:knowledgeTopK]
+	}
+	for i := range found.Chunks {
+		found.Chunks[i].Text = shorten(found.Chunks[i].Text, maxKnowledgeText)
+	}
+	data, err := json.Marshal(found.Chunks)
+	if err != nil {
+		return "gagal", true
+	}
+	return string(data), false
+}
+
 // turn is what one answer collects from the tools besides text.
 type turn struct {
 	cards   []*Attachment
@@ -254,6 +357,11 @@ func (s *Shop) run(ctx context.Context, cards attacher, bearer, name string, raw
 		}
 		t.cards = append(t.cards, card)
 		return "kartu akan tampil di atas jawabanmu", false
+	case "search_shop_knowledge":
+		if !s.knows() {
+			return "alat tidak dikenal", true
+		}
+		return s.searchKnowledge(ctx, in.Query)
 	case "handoff_to_admin":
 		reason := strings.TrimSpace(in.Reason)
 		if reason == "" {

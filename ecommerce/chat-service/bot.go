@@ -210,9 +210,9 @@ func (a *Assistant) answer(ctx context.Context, userID int64, bearer string) {
 	if ai.private() {
 		firstName = a.shop.FirstName(ctx, bearer)
 	}
-	rules, moment := systemPrompt(settings, a.now(), firstName)
+	rules, moment := systemPrompt(settings, a.now(), firstName, a.shop.knows())
 	t := &turn{}
-	text, err := ai.think(ctx, rules, moment, history, func(ctx context.Context, name string, input json.RawMessage) (string, bool) {
+	text, err := ai.think(ctx, rules, moment, a.shop.tools(), history, func(ctx context.Context, name string, input json.RawMessage) (string, bool) {
 		return a.shop.run(ctx, a.cards, bearer, name, input, t)
 	})
 	text = cleanBotText(text)
@@ -425,7 +425,8 @@ func conversationTurns(messages []Message) []chatTurn {
 var dayNames = [...]string{"Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"}
 
 // systemPrompt is the bot's rules with the shop's info, and what changes with each answer.
-func systemPrompt(settings BotSettings, now time.Time, firstName string) (string, string) {
+// knowledge adds the rule for search_shop_knowledge, when that tool is offered.
+func systemPrompt(settings BotSettings, now time.Time, firstName string, knowledge bool) (string, string) {
 	var b strings.Builder
 	b.WriteString(`Kamu adalah Asisten Prastika, asisten chat toko online Prastika (fashion muslimah dan pakaian wanita) di prastika.aldiab.ai.id. Kamu menjawab chat pelanggan di aplikasi toko, sebelum admin.
 
@@ -434,7 +435,7 @@ Cara menjawab:
 - Tulis harga seperti "Rp 289.000".
 - Jawab hanya dari hasil alat dan info toko di bawah. Jangan mengarang stok, harga, ukuran, ongkir, nomor resi, atau kebijakan. Kalau tidak ada datanya, katakan jujur dan teruskan ke admin.
 - Cek dulu dengan alat sebelum menjawab soal produk, stok, pesanan, ongkir, atau voucher.
-- Setiap kali menyebut produk tertentu, panggil attach_product untuk produk itu (paling banyak 3) supaya kartunya tampil di chat. Jangan menulis "di bawah ini" atau "berikut kartunya" tanpa memanggil attach_product.
+` + knowledgeRule(knowledge) + `- Setiap kali menyebut produk tertentu, panggil attach_product untuk produk itu (paling banyak 3) supaya kartunya tampil di chat. Jangan menulis "di bawah ini" atau "berikut kartunya" tanpa memanggil attach_product.
 
 Yang tidak bisa kamu lakukan (teruskan ke admin dengan handoff_to_admin, lalu bilang ke pelanggan bahwa chat sudah diteruskan):
 - Membuat, membatalkan, atau mengubah pesanan, mengganti alamat, retur, tukar barang, refund, masalah pembayaran, komplain barang rusak/salah/kurang, pesanan khusus atau grosir.
@@ -472,6 +473,8 @@ type assistantConfig struct {
 	geminiModel    string
 	geminiURL      string
 	searchURL      string
+	assistantURL   string // assistant-service, for search_shop_knowledge; left out without
+	assistantToken string // both the URL and the token
 	catalogURL     string
 	orderURL       string
 	userURL        string
@@ -485,7 +488,8 @@ type assistantConfig struct {
 func newAssistant(store *Store, signals signaler, cards attacher, config assistantConfig) *Assistant {
 	a := &Assistant{
 		store: store, signals: signals, cards: cards, adminURL: config.adminURL,
-		shop:     newShop(config.searchURL, config.catalogURL, config.orderURL, config.userURL),
+		shop: newShop(config.searchURL, config.catalogURL, config.orderURL, config.userURL).
+			withKnowledge(config.assistantURL, config.assistantToken),
 		now:      time.Now,
 		debounce: config.debounce,
 		busy:     map[int64]*botJob{},

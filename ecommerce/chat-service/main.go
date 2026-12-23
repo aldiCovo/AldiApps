@@ -44,6 +44,8 @@ func run() error {
 		geminiKey:      os.Getenv("GEMINI_API_KEY"),
 		geminiModel:    os.Getenv("GEMINI_MODEL"),
 		searchURL:      os.Getenv("SEARCH_URL"),
+		assistantURL:   os.Getenv("ASSISTANT_URL"),
+		assistantToken: os.Getenv("ASSISTANT_TOKEN"),
 		catalogURL:     values["CATALOG_URL"],
 		orderURL:       values["ORDER_URL"],
 		userURL:        values["USER_URL"],

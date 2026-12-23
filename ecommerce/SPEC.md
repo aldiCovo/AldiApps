@@ -73,7 +73,7 @@ It is built as Go microservices on a self-built single-node Kubernetes cluster o
 | FR-13 | Realtime | The browser sees order and chat changes at once over WebSockets | realtime | SHOULD |
 | FR-14 | Notification | One email per order event in Indonesian, never sent twice for the same event | notification | MUST |
 | FR-15 | Chat | One conversation per customer with the admins: product/order cards, quick replies, unread counts, an email when an answer stays unread | chat | MUST |
-| FR-16 | Chat bot | AI bot (Gemini, Claude optional) with tools over live shop data, free menu buttons, handoff to an admin | chat | SHOULD |
+| FR-16 | Chat bot | AI bot (Gemini, Claude optional) with tools over live shop data and, when assistant-service is configured, the shop FAQ (`search_shop_knowledge`, [CR-001](chat-service/docs/cr/CR-001-search-shop-knowledge-tool.md)); free menu buttons; handoff to an admin | chat | SHOULD |
 | FR-17 | Admin | Admin pages with their own login, through admin-service only, with every change logged with the admin's id | admin, web-admin | MUST |
 | FR-18 | Admin | Product photos (4 per product) and category photos, stored as JPEG on the server | admin | MUST |
 | FR-19 | Legal | `/privasi` and `/syarat` pages, linked from Google's login screen | web | MUST |

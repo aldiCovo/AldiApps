@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
 # Runs the eval on this computer with Docker only: pgvector, the service indexed with the
-# fixture catalog, then the 40 questions against it. Needs GEMINI_API_KEY in the environment.
+# fixture catalog, then the 40 questions against it. Needs GEMINI_API_KEY in the environment
+# or in ~/.config/assistant/gemini.env.
 # Results: target/eval-reports/eval-report.md (readable) and TEST-assistant-eval.xml (JUnit).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
+# The key comes from the environment, or from a private file outside the repo.
+KEY_FILE=${ASSISTANT_ENV_FILE:-$HOME/.config/assistant/gemini.env}
+if [ -z "${GEMINI_API_KEY:-}" ] && [ -f "$KEY_FILE" ]; then
+  set -a; . "$KEY_FILE"; set +a
+fi
 if [ -z "${GEMINI_API_KEY:-}" ]; then
-  echo "Set GEMINI_API_KEY first." >&2
+  echo "Set GEMINI_API_KEY, or put GEMINI_API_KEY=... in $KEY_FILE (chmod 600)." >&2
   exit 1
 fi
 TOKEN=$(openssl rand -hex 32)

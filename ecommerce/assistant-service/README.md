@@ -2,7 +2,7 @@
 
 The Prastika shop's RAG assistant, in Java (Spring Boot 4.2 + Spring AI 2.1). It indexes the shop's products and FAQ in pgvector with Gemini embeddings, and finds the passages that answer a customer's question. The chat bot in chat-service calls it as its `search_shop_knowledge` tool. Requirements, design and decisions: [`SPEC.md`](SPEC.md).
 
-Status: **M1, week 2**: indexing, `/v1/retrieve`, `/v1/ask` and the eval set. Retrieval quality and `ASSISTANT_MIN_SCORE` still need a first eval run with a real Gemini key.
+Status: **M1, week 2**: indexing, `/v1/retrieve`, `/v1/ask` and the eval set. First eval with real Gemini: 40/40.
 
 ## Routes
 
@@ -37,7 +37,7 @@ Everything under `/v1` needs `Authorization: Bearer <INTERNAL_TOKEN>`, otherwise
 | `ASSISTANT_CHAT_MODEL` | no | `gemini-3.5-flash-lite` | Model for `/v1/ask` |
 | `ASSISTANT_PRICE_INPUT_PER_MTOK`, `ASSISTANT_PRICE_OUTPUT_PER_MTOK`, `ASSISTANT_PRICE_EMBED_PER_MTOK` | no | 0.30, 2.50, 0.15 | USD per million tokens for the estimate, from Gemini's pricing page on 2026-12-23 (to be checked line by line) |
 | `ASSISTANT_TOP_K` | no | 4 | Chunks per question |
-| `ASSISTANT_MIN_SCORE` | no | 0.55 | Similarity a chunk needs, tuned with the eval |
+| `ASSISTANT_MIN_SCORE` | no | 0.62 | Similarity a chunk needs. Set from the first eval: products and FAQ scored 0.67–0.94 and off-topic questions 0.57–0.80, so it only stops the clearly off-topic ones and the prompt's `TIDAK_TAHU` rule does the rest |
 | `ASSISTANT_SYNC_INTERVAL` | no | `PT15M` | Time between syncs (ISO-8601) |
 | `ASSISTANT_EMBEDDING_MODEL` | no | `gemini-embedding-001` | Changing it needs `POST /v1/reindex` |
 | `ASSISTANT_FAQ_DIR` | no | `knowledge/faq` | |
@@ -52,7 +52,8 @@ Prometheus reads `:9091/metrics`. Besides the JVM's, it has the same `http_reque
 | `assistant_requests_total{endpoint,outcome}` | `endpoint` is `retrieve` or `ask`, `outcome` is `grounded`, `ungrounded` or `tools` |
 | `assistant_estimated_cost_usd_total{gen_ai_request_model}` | Estimated spend of `/v1/ask` |
 | `assistant_llm_errors_total{reason}` | Gemini failures: `quota`, `timeout` or `other` |
-| `gen_ai_client_*` | Tokens and latency of each Gemini call, from Spring AI's observations (OpenTelemetry GenAI names). Exact names to be confirmed on the first run with a real key |
+| `gen_ai_client_token_usage_total{gen_ai_operation_name,gen_ai_request_model,gen_ai_token_type}` | Tokens per Gemini call, `gen_ai_token_type` is `input`, `output` or `total`, from Spring AI's observations |
+| `gen_ai_client_operation_seconds{gen_ai_operation_name,gen_ai_request_model,error}` | Latency of each Gemini call (`chat` or `embedding`) |
 | `assistant_retrieval_top_score` | Best similarity per question, as a histogram |
 | `assistant_index_documents{source}` | Documents per source |
 | `assistant_index_last_success_timestamp_seconds` | Last sync without errors |

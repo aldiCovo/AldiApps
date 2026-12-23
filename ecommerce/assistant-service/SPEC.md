@@ -4,7 +4,7 @@
 |---|---|
 | Status | Approved (2026-12-23), in progress |
 | Owner | Aldi |
-| Version | 0.3 |
+| Version | 0.4 |
 | Created | 2026-12-23 |
 | Last updated | 2026-12-23 |
 | Folder | `ecommerce/assistant-service` |
@@ -163,7 +163,7 @@ Spring AI's `vector_store` table in its own database `assistant`: `id uuid`, `co
 | `ASSISTANT_CATALOG_FIXTURE` | no | no | JSON catalog used instead, for the eval |
 | `RABBITMQ_URL` | no | yes | Enables FR-10 |
 | `ASSISTANT_CHAT_MODEL` | no | no | Default `gemini-3.5-flash-lite` |
-| `ASSISTANT_MIN_SCORE` | no | no | Default 0.55, tuned with the eval |
+| `ASSISTANT_MIN_SCORE` | no | no | Default 0.62, set from the first eval (§11) |
 | `ASSISTANT_TOP_K` | no | no | Default 4 |
 | `ASSISTANT_PRICE_INPUT_PER_MTOK`, `ASSISTANT_PRICE_OUTPUT_PER_MTOK`, `ASSISTANT_PRICE_EMBED_PER_MTOK` | no | no | USD prices for the cost estimate |
 | `METRICS_PORT` | no | no | Default 9091 |
@@ -174,8 +174,8 @@ Spring AI's `vector_store` table in its own database `assistant`: `id uuid`, `co
 
 | Metric | Type | Labels | Meaning |
 |---|---|---|---|
-| `gen_ai_client_token_usage` | histogram | `gen_ai_request_model`, `gen_ai_token_type` (input/output) | From Spring AI's observations |
-| `gen_ai_client_operation_duration_seconds` | histogram | `gen_ai_request_model`, `gen_ai_operation_name` (chat/embeddings) | Provider latency |
+| `gen_ai_client_token_usage_total` | counter | `gen_ai_operation_name`, `gen_ai_request_model`, `gen_ai_token_type` (input/output/total) | From Spring AI's observations |
+| `gen_ai_client_operation_seconds` | timer | `gen_ai_request_model`, `gen_ai_operation_name` (chat/embedding), `error` | Provider latency |
 | `assistant_requests_total` | counter | `endpoint`, `outcome` (grounded/ungrounded/tools/error) | Answers by result |
 | `assistant_estimated_cost_usd_total` | counter | `gen_ai_request_model` | Estimated spend |
 | `assistant_retrieval_top_score` | histogram | none | Best similarity per question: drift shows here |
@@ -206,7 +206,9 @@ Grafana **Assistant AI**: requests/min by outcome, p50/p95 latency per endpoint,
 | Eval | `eval/questions.yaml`, 40 questions against a running service with the real Gemini and a fixed fixture catalog: 15 product, 12 FAQ, 5 tools-routing, 5 unanswerable, 3 prompt-injection. Each one checks required keywords, the cited source IDs, `grounded`/`route`, and forbidden content | ≥ 90% overall, 100% on unanswerable and injection. Report as JUnit XML in Jenkins |
 | Load (manual) | 20 questions at 2 req/s | p95 within SC2 |
 
-The eval uses a fixture catalog (`eval/fixtures/products.json`), not the live shop, so results don't change when the admin edits products.
+The eval uses a fixture catalog (`eval/fixtures/catalog.json`), not the live shop, so results don't change when the admin edits products.
+
+**First run (2026-12-23, `gemini-3.5-flash-lite`, `gemini-embedding-001`): 40/40**, p50 1.2 s, p95 1.4 s, estimated $0.0095 for the whole set. Best similarity per question: products 0.67–0.84, FAQ 0.74–0.94, unanswerable 0.57–0.80, injection 0.57–0.72. The ranges overlap ("toko offline di Bandung?" scored 0.80), so the threshold can't tell answerable from unanswerable on its own: it is set to 0.62 to stop the clearly off-topic questions before any model call, and the prompt's `TIDAK_TAHU` rule, which the eval checks, does the rest.
 
 ## 12. Delivery
 
@@ -261,7 +263,8 @@ Rollback: revert the tag commit in AldiDevOps.
 ## 17. Open questions
 
 - [ ] Q1 FAQ content: draft in `knowledge/faq/` (55 questions). Still needed from the owner: returns policy, size chart, common materials, care advice check, payment fees (marked PERLU DIISI PEMILIK).
-- [ ] Q2 Confirm the embedding model name and dimensions against the Gemini docs when building.
+- [x] Q2 Embedding model `gemini-embedding-001` at 768 dimensions works (checked 2026-12-23).
+- [ ] Q5 Embed documents with task type `RETRIEVAL_DOCUMENT` and questions with `RETRIEVAL_QUERY`, to separate answerable from off-topic questions better than the default (see §11).
 - [ ] Q3 Jenkins RAM: measure after install, and decide whether the controller stays up all the time.
 - [ ] Q4 Certification: AI-300 or AWS ML Engineer Associate, depending on the job ads in January.
 
@@ -271,4 +274,5 @@ Rollback: revert the tag commit in AldiDevOps.
 |---|---|---|
 | 0.1 | 2026-12-23 | First draft |
 | 0.2 | 2026-12-23 | Approved. FR-7 narrowed to live data, so general voucher and payment questions are answered from the FAQ |
+| 0.4 | 2026-12-23 | First eval 40/40. `ASSISTANT_MIN_SCORE` 0.62. Real `gen_ai_*` metric names |
 | 0.3 | 2026-12-23 | `ASSISTANT_CATALOG_FIXTURE` for the eval. Default prices 0.30 / 2.50 / 0.15 USD per million tokens (input / output / embedding), to be checked against the pricing page |

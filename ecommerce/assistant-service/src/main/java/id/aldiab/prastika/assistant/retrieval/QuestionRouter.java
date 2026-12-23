@@ -29,7 +29,10 @@ public final class QuestionRouter {
 			Pattern.compile("\\bstatus (?:pesanan|order|orderan|paket)\\b"),
 			Pattern.compile("\\b(?:pesanan|order|invoice) (?:no(?:mor)?\\.?\\s*)?#?\\d{1,10}\\b"),
 			// Own payments and refunds.
-			Pattern.compile("\\b(?:sudah|udah|belum)\\s+(?:saya\\s+|aku\\s+)?(?:bayar|transfer|dibayar)\\b"),
+			// "Sudah bayar" is always about the customer's payment; "belum bayar" only with "saya", because
+			// "cara membatalkan pesanan yang belum dibayar" is a general question for the FAQ.
+			Pattern.compile("\\b(?:sudah|udah)\\s+(?:saya\\s+|aku\\s+)?(?:bayar|transfer|dibayar)\\b"),
+			Pattern.compile("\\b(?:saya|aku|sy)\\s+belum\\s+(?:bayar|transfer)\\b"),
 			Pattern.compile("\\b(?:pembayaran|uang|dana|refund|transferan)" + MINE + "\\b"),
 			// Own vouchers.
 			Pattern.compile("\\b(?:voucher|kupon|kode promo)" + MINE + "\\b"),

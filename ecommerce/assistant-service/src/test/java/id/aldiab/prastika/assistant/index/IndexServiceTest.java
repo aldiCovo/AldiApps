@@ -6,7 +6,7 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-import id.aldiab.prastika.assistant.catalog.CatalogClient;
+import id.aldiab.prastika.assistant.catalog.Catalog;
 import id.aldiab.prastika.assistant.catalog.Product;
 import id.aldiab.prastika.assistant.config.AssistantProperties;
 import id.aldiab.prastika.assistant.knowledge.KnowledgeDocument;
@@ -49,7 +49,7 @@ class IndexServiceTest {
 				JNE, J&T, atau SiCepat.
 				""");
 		AssistantProperties properties = new AssistantProperties("0123456789abcdef0123456789abcdef", "http://catalog",
-				faqDir, 4, 0.55, Duration.ofMinutes(15));
+				null, faqDir, 4, 0.55, Duration.ofMinutes(15), null, null);
 		index = new IndexService(catalog, vectors, state, new AssistantMetrics(registry), properties,
 				Clock.fixed(Instant.parse("2026-12-23T10:00:00Z"), ZoneOffset.UTC));
 	}
@@ -150,13 +150,9 @@ class IndexServiceTest {
 		}
 	}
 
-	static class FakeCatalog extends CatalogClient {
+	static class FakeCatalog implements Catalog {
 		List<Product> products = new ArrayList<>();
 		boolean down;
-
-		FakeCatalog() {
-			super(new AssistantProperties("0123456789abcdef0123456789abcdef", "http://catalog", null, 4, 0.55, null));
-		}
 
 		@Override
 		public List<Product> products() {

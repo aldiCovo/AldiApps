@@ -62,7 +62,7 @@ Keywords: **MUST** is required, **SHOULD** is expected unless the spec gives a r
 
 - Every service is scraped by Prometheus, its logs go to Loki, and it appears in a Grafana dashboard.
 - Metric names follow Prometheus rules: `snake_case`, a unit suffix (`_seconds`, `_bytes`, `_total`), and labels with few values (never IDs, emails or free text).
-- AI calls also follow the OpenTelemetry GenAI conventions: `gen_ai_client_token_usage` and `gen_ai_client_operation_duration_seconds`, with `gen_ai_request_model` and `gen_ai_token_type` labels.
+- AI calls also follow the OpenTelemetry GenAI conventions: `gen_ai_client_token_usage_total` and `gen_ai_client_operation_seconds` (the names Spring AI exports to Prometheus), with `gen_ai_request_model`, `gen_ai_operation_name` and `gen_ai_token_type` labels.
 - Every spec lists at least one alert, and alerts go to Telegram through Alertmanager.
 
 ## 6. AI features

@@ -19,7 +19,7 @@ class WebFiltersTest {
 
 	private static final String TOKEN = "0123456789abcdef0123456789abcdef";
 	private static final AssistantProperties PROPERTIES = new AssistantProperties(TOKEN, "http://catalog",
-			Path.of("knowledge/faq"), 4, 0.55, Duration.ofMinutes(15));
+			null, Path.of("knowledge/faq"), 4, 0.55, Duration.ofMinutes(15), null, null);
 
 	@Test
 	void refusesV1WithoutTheToken() throws ServletException, IOException {

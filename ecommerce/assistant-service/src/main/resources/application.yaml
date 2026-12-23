@@ -27,6 +27,13 @@ spring:
   ai:
     google:
       genai:
+        api-key: ${GEMINI_API_KEY}
+        chat:
+          options:
+            model: ${ASSISTANT_CHAT_MODEL:gemini-3.5-flash-lite}
+            # Low, so the same question gets the same grounded answer.
+            temperature: 0.2
+            max-output-tokens: 400
         embedding:
           api-key: ${GEMINI_API_KEY}
           text:
@@ -46,11 +53,21 @@ server:
 
 assistant:
   internal-token: ${INTERNAL_TOKEN}
-  catalog-url: ${CATALOG_URL}
+  # ASSISTANT_CATALOG_FIXTURE (a JSON file) replaces catalog-service, for the eval.
+  catalog-url: ${CATALOG_URL:}
   faq-dir: ${ASSISTANT_FAQ_DIR:knowledge/faq}
   top-k: ${ASSISTANT_TOP_K:4}
-  min-score: ${ASSISTANT_MIN_SCORE:0.55}
+  # From the first eval (2026-12-23): products and FAQ scored 0.67-0.94, off-topic questions 0.57-0.80.
+  # 0.62 drops the clearly off-topic ones before any model call; the prompt still guards the rest.
+  min-score: ${ASSISTANT_MIN_SCORE:0.62}
   sync-interval: ${ASSISTANT_SYNC_INTERVAL:PT15M}
+  chat-model: ${ASSISTANT_CHAT_MODEL:gemini-3.5-flash-lite}
+  # USD per million tokens on Gemini's paid tier, for the estimate: the free tier costs nothing.
+  # From aistudio.google.com/docs/pricing on 2026-12-23, not yet checked line by line: verify.
+  pricing:
+    input-per-mtok: ${ASSISTANT_PRICE_INPUT_PER_MTOK:0.30}
+    output-per-mtok: ${ASSISTANT_PRICE_OUTPUT_PER_MTOK:2.50}
+    embed-per-mtok: ${ASSISTANT_PRICE_EMBED_PER_MTOK:0.15}
 
 # Prometheus at :9091/metrics, a port no Service or Ingress reaches (STANDARDS §3).
 management:

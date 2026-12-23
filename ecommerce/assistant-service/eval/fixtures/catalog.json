@@ -1,0 +1,87 @@
+{
+  "categories": [
+    {"id": 1, "name": "Gamis"},
+    {"id": 2, "name": "Hijab"},
+    {"id": 3, "name": "Blouse & Tunik"},
+    {"id": 4, "name": "Rok"},
+    {"id": 5, "name": "Dress"},
+    {"id": 6, "name": "Outer"},
+    {"id": 7, "name": "Perlengkapan Ibadah"}
+  ],
+  "products": [
+    {
+      "id": 101, "category_id": 1, "name": "Gamis Alya",
+      "description": "Gamis harian dari bahan wolfis premium yang adem, jatuh, dan tidak menerawang. Resleting depan, jadi busui friendly. Panjang 140 cm, lingkar dada M 100 cm, L 106 cm, XL 112 cm.",
+      "price": 289000, "regular_price": 289000,
+      "variants": [{"size": "M", "color": "Hitam"}, {"size": "L", "color": "Hitam"}, {"size": "XL", "color": "Navy"}, {"size": "L", "color": "Mocca"}]
+    },
+    {
+      "id": 102, "category_id": 1, "name": "Gamis Syar'i Nadira",
+      "description": "Gamis syar'i dua lapis dari ceruty babydoll, satu set dengan khimar. Anggun untuk lebaran, kondangan, dan acara keluarga.",
+      "price": 399000, "regular_price": 459000,
+      "sale": {"price": 399000, "starts_at": "2026-12-15T00:00:00+07:00", "ends_at": "2027-01-10T23:59:00+07:00", "flash": false},
+      "variants": [{"size": "All Size", "color": "Sage"}, {"size": "All Size", "color": "Dusty Pink"}]
+    },
+    {
+      "id": 103, "category_id": 2, "name": "Hijab Segi Empat Voal Laila",
+      "description": "Hijab segi empat voal premium ukuran 115 x 115 cm. Mudah dibentuk, tegak di dahi, dan tidak mudah kusut.",
+      "price": 59000, "regular_price": 59000,
+      "variants": [{"size": "All Size", "color": "Hitam"}, {"size": "All Size", "color": "Milo"}, {"size": "All Size", "color": "Lilac"}]
+    },
+    {
+      "id": 104, "category_id": 2, "name": "Pashmina Ceruty Rania",
+      "description": "Pashmina ceruty babydoll ukuran 175 x 75 cm. Ringan dan jatuh, sedikit licin, cocok untuk gaya simpel.",
+      "price": 49000, "regular_price": 49000,
+      "variants": [{"size": "All Size", "color": "Cream"}, {"size": "All Size", "color": "Hitam"}]
+    },
+    {
+      "id": 105, "category_id": 2, "name": "Bergo Instan Jersey Salsa",
+      "description": "Bergo instan dari jersey yang lentur dan menyerap keringat, langsung pakai tanpa peniti. Nyaman untuk olahraga dan kegiatan sehari-hari.",
+      "price": 45000, "regular_price": 45000,
+      "variants": [{"size": "All Size", "color": "Hitam"}, {"size": "All Size", "color": "Abu"}]
+    },
+    {
+      "id": 106, "category_id": 3, "name": "Blouse Rara",
+      "description": "Blouse katun rayon motif bunga kecil yang adem. Kancing depan, panjang sampai pinggul.",
+      "price": 119000, "regular_price": 149000,
+      "sale": {"price": 119000, "starts_at": "2026-12-20T00:00:00+07:00", "ends_at": "2026-12-31T23:59:00+07:00", "flash": true, "quota": 50, "sold": 12},
+      "variants": [{"size": "M", "color": "Putih"}, {"size": "L", "color": "Putih"}, {"size": "L", "color": "Biru"}]
+    },
+    {
+      "id": 107, "category_id": 3, "name": "Tunik Kirana",
+      "description": "Tunik linen yang rapi untuk kerja dan ke kantor. Panjang selutut, ada saku di kedua sisi.",
+      "price": 189000, "regular_price": 189000,
+      "variants": [{"size": "M", "color": "Khaki"}, {"size": "L", "color": "Olive"}]
+    },
+    {
+      "id": 108, "category_id": 4, "name": "Rok Plisket Hana",
+      "description": "Rok plisket premium dengan pinggang karet, panjang 90 cm. Tidak perlu disetrika.",
+      "price": 99000, "regular_price": 99000,
+      "variants": [{"size": "All Size", "color": "Hitam"}, {"size": "All Size", "color": "Maroon"}]
+    },
+    {
+      "id": 109, "category_id": 4, "name": "Rok Span Denim Mira",
+      "description": "Rok span denim stretch dengan belahan di belakang, rapi untuk kerja.",
+      "price": 159000, "regular_price": 159000,
+      "variants": [{"size": "S", "color": "Biru Muda"}, {"size": "M", "color": "Biru Muda"}, {"size": "L", "color": "Biru Tua"}]
+    },
+    {
+      "id": 110, "category_id": 5, "name": "Dress Midi Ayla",
+      "description": "Dress midi moscrepe dengan tali serut di pinggang. Cocok untuk acara semi formal.",
+      "price": 229000, "regular_price": 229000,
+      "variants": [{"size": "M", "color": "Terracotta"}, {"size": "L", "color": "Navy"}]
+    },
+    {
+      "id": 111, "category_id": 6, "name": "Cardigan Rajut Zahra",
+      "description": "Cardigan rajut tebal yang hangat, cocok untuk musim hujan dan perjalanan.",
+      "price": 179000, "regular_price": 179000,
+      "variants": [{"size": "All Size", "color": "Oatmeal"}, {"size": "All Size", "color": "Coklat"}]
+    },
+    {
+      "id": 112, "category_id": 7, "name": "Mukena Travel Sakinah",
+      "description": "Mukena travel dari parasut yang sangat ringan, dengan tas kecil, mudah dilipat dan dibawa bepergian.",
+      "price": 169000, "regular_price": 169000,
+      "variants": [{"size": "All Size", "color": "Putih"}, {"size": "All Size", "color": "Sage"}]
+    }
+  ]
+}

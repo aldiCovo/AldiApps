@@ -8,13 +8,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnExpression;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestClient;
 
-/** Reads products and categories from catalog-service's open routes. */
+/** Reads products and categories from catalog-service's open routes. Off when a fixture file is set. */
 @Component
-public class CatalogClient {
+@ConditionalOnExpression("'${assistant.catalog-fixture:}'.isEmpty()")
+public class CatalogClient implements Catalog {
 
 	/** catalog-service's largest page. */
 	static final int PAGE_SIZE = 100;
@@ -31,6 +33,7 @@ public class CatalogClient {
 	}
 
 	/** Every product with its variants, page by page. */
+	@Override
 	public List<Product> products() {
 		List<Product> all = new ArrayList<>();
 		for (int page = 0; page < MAX_PAGES; page++) {
@@ -48,6 +51,7 @@ public class CatalogClient {
 	}
 
 	/** Category names by id. */
+	@Override
 	public Map<Long, String> categoryNames() {
 		Category[] categories = http.get().uri("/categories").retrieve().body(Category[].class);
 		if (categories == null) {

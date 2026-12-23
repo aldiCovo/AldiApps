@@ -14,6 +14,17 @@ public final class ProviderErrors {
 	private ProviderErrors() {
 	}
 
+	/** Whether the failure came from the AI provider's client (Gemini's SDK or Spring AI). */
+	public static boolean fromProvider(Throwable error) {
+		for (Throwable t = error; t != null; t = t.getCause() == t ? null : t.getCause()) {
+			String name = t.getClass().getName();
+			if (name.startsWith("com.google.genai.") || name.startsWith("org.springframework.ai.")) {
+				return true;
+			}
+		}
+		return false;
+	}
+
 	public static String classify(Throwable error) {
 		for (Throwable t = error; t != null; t = t.getCause() == t ? null : t.getCause()) {
 			if (t instanceof TimeoutException || t instanceof HttpTimeoutException

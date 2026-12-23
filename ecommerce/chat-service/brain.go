@@ -39,9 +39,9 @@ type toolRun func(ctx context.Context, name string, input json.RawMessage) (stri
 
 // brain is an AI that writes the bot's answers.
 type brain interface {
-	// think answers the conversation, which ends with the customer, calling run for each tool
-	// it uses. rules stay the same between customers; moment changes with each answer.
-	think(ctx context.Context, rules, moment string, history []chatTurn, run toolRun) (string, error)
+	// think answers the conversation, which ends with the customer, calling run for each of
+	// tools it uses. rules stay the same between customers; moment changes with each answer.
+	think(ctx context.Context, rules, moment string, tools []tool, history []chatTurn, run toolRun) (string, error)
 	// private says whether the customer's name may be sent: not where the provider may keep
 	// the conversation to train on.
 	private() bool
@@ -62,7 +62,7 @@ func newClaudeBrain(key, baseURL string) *claudeBrain {
 
 func (c *claudeBrain) private() bool { return true }
 
-func (c *claudeBrain) think(ctx context.Context, rules, moment string, history []chatTurn, run toolRun) (string, error) {
+func (c *claudeBrain) think(ctx context.Context, rules, moment string, offered []tool, history []chatTurn, run toolRun) (string, error) {
 	messages := make([]anthropic.MessageParam, len(history))
 	for i, t := range history {
 		blocks := make([]anthropic.ContentBlockParamUnion, len(t.texts))
@@ -75,8 +75,8 @@ func (c *claudeBrain) think(ctx context.Context, rules, moment string, history [
 			messages[i] = anthropic.NewAssistantMessage(blocks...)
 		}
 	}
-	tools := make([]anthropic.ToolUnionParam, len(botTools))
-	for i, t := range botTools {
+	tools := make([]anthropic.ToolUnionParam, len(offered))
+	for i, t := range offered {
 		tools[i] = anthropic.ToolUnionParam{OfTool: &anthropic.ToolParam{
 			Name:        t.name,
 			Description: anthropic.String(t.description),
@@ -167,7 +167,7 @@ type geminiPart struct {
 	} `json:"functionCall"`
 }
 
-func (g *geminiBrain) think(ctx context.Context, rules, moment string, history []chatTurn, run toolRun) (string, error) {
+func (g *geminiBrain) think(ctx context.Context, rules, moment string, offered []tool, history []chatTurn, run toolRun) (string, error) {
 	contents := make([]geminiContent, len(history))
 	for i, t := range history {
 		role := "model"
@@ -180,8 +180,8 @@ func (g *geminiBrain) think(ctx context.Context, rules, moment string, history [
 		}
 		contents[i] = geminiContent{Role: role, Parts: parts}
 	}
-	declarations := make([]map[string]any, len(botTools))
-	for i, t := range botTools {
+	declarations := make([]map[string]any, len(offered))
+	for i, t := range offered {
 		declaration := map[string]any{"name": t.name, "description": t.description}
 		if len(t.properties) > 0 {
 			parameters := map[string]any{"type": "object", "properties": t.properties}

@@ -50,6 +50,7 @@ Keywords: **MUST** is required, **SHOULD** is expected unless the spec gives a r
 | Shutdown | Handle SIGTERM: stop taking requests, finish the in-flight ones, then exit within 30 seconds |
 | Database | Migrations live in `migrations/` and run when the service starts. Each data store belongs to one service |
 | Resources | Every container sets CPU and memory requests and a memory limit. The server is one node with 16 GB, so the spec MUST state its budget |
+| DNS | The office router breaks DNS answers over 512 bytes for queries without EDNS. Go services are fine (Go always sends EDNS). Any other runtime (JVM, Node, Python) uses a glibc base image, not Alpine, and its Pod sets `dnsConfig.options: [{name: edns0}]`. See `ecommerce/assistant-service/docs/bugs/BUG-001` |
 
 ## 4. Delivery
 

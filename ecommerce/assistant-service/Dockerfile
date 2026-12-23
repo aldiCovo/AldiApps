@@ -6,9 +6,11 @@ RUN mvn -B -q dependency:go-offline
 COPY src src
 RUN mvn -B -q -DskipTests package && java -Djarmode=tools -jar target/assistant-service.jar extract --layers --launcher --destination /layers
 
-# Run: JRE only, as a non-root user.
-FROM eclipse-temurin:25-jre-alpine
-RUN addgroup -S app && adduser -S -G app -u 1000 app
+# Run: JRE only, as a non-root user. glibc, not Alpine's musl: musl can't send EDNS, and
+# without it the office router's DNS answers don't fit and Gemini can't be found (BUG-001).
+# The Deployment adds "options edns0" to resolv.conf.
+FROM eclipse-temurin:25-jre
+RUN userdel --remove ubuntu && useradd --system --uid 1000 --user-group --no-create-home app
 WORKDIR /app
 COPY --from=build /layers/dependencies/ ./
 COPY --from=build /layers/spring-boot-loader/ ./

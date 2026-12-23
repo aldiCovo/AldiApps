@@ -16,6 +16,11 @@ apiVersion: v1
 kind: Pod
 spec:
   serviceAccountName: jenkins-agent
+  # Java in the Maven container resolves through glibc, which sends EDNS only with this; without
+  # it the router's large answers (Gemini's among them) fail. See docs/bugs/BUG-001.
+  dnsConfig:
+    options:
+      - name: edns0
   containers:
     - name: maven
       image: maven:3.9-eclipse-temurin-25

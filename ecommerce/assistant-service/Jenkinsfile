@@ -71,12 +71,13 @@ spec:
       image: ghcr.io/osscontainertools/kaniko:v1.29.4-debug@sha256:7530b84d61662a85932d563bfc100cfa81918ec50d3ec6c779b87c30caa660df
       command: ["/busybox/sleep"]
       args: ["infinity"]
+      # The Dockerfile's Maven build runs in here too. 2Gi was OOMKilled on the first run.
       resources:
         requests:
           cpu: 500m
           memory: 512Mi
         limits:
-          memory: 2Gi
+          memory: 3Gi
       volumeMounts:
         - name: ghcr
           mountPath: /kaniko/.docker
@@ -174,13 +175,14 @@ pipeline {
           steps {
             container('kaniko') {
               // The dependency layer is cached in its own GHCR package, so a code-only change
-              // doesn't download Maven's dependencies again.
+              // doesn't download Maven's dependencies again. Cached layers are pushed uncompressed:
+              // compressing them happens in memory and got kaniko OOMKilled.
               sh '''
                 /kaniko/executor \
                   --context "dir://$WORKSPACE/$APP" \
                   --dockerfile "$WORKSPACE/$APP/Dockerfile" \
                   --destination "$IMAGE:$TAG" \
-                  --cache=true --cache-repo "$IMAGE-cache" \
+                  --cache=true --cache-repo "$IMAGE-cache" --compressed-caching=false \
                   --snapshot-mode=redo --use-new-run \
                   --label "org.opencontainers.image.source=https://github.com/aldiCovo/AldiApps" \
                   --label "org.opencontainers.image.revision=$GIT_COMMIT"

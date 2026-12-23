@@ -1,0 +1,15 @@
+# Local run: pgvector only. Start it with `docker compose up -d`, then run the service (README).
+services:
+  pgvector:
+    image: pgvector/pgvector:pg18
+    environment:
+      POSTGRES_DB: assistant
+      POSTGRES_USER: assistant
+      POSTGRES_PASSWORD: assistant
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - pgvector:/var/lib/postgresql
+
+volumes:
+  pgvector:

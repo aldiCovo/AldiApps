@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Status | Draft |
+| Status | Approved (2026-12-23), in progress |
 | Owner | Aldi |
-| Version | 0.1 |
+| Version | 0.2 |
 | Created | 2026-12-23 |
 | Last updated | 2026-12-23 |
 | Folder | `ecommerce/assistant-service` |
@@ -59,7 +59,7 @@ It also serves as the portfolio piece "a DevOps engineer who runs AI in producti
 | FR-4 | `POST /v1/retrieve` MUST return the top-k chunks with source type, ID, title and similarity score, and call no LLM | MUST |
 | FR-5 | `POST /v1/ask` MUST retrieve, then answer in Indonesian from the retrieved chunks only, returning the answer, its sources and token usage | MUST |
 | FR-6 | When the best score is below the threshold (`ASSISTANT_MIN_SCORE`), `/v1/ask` MUST answer that it doesn't know with `grounded: false` and skip the LLM call | MUST |
-| FR-7 | Questions about orders, stock, payments or vouchers MUST return `grounded: false` with `route: "tools"`, so the bot uses its live tools instead | MUST |
+| FR-7 | Questions about live data (the customer's own orders, payments and vouchers, and current stock) MUST return `route: "tools"` with no chunks, so the bot uses its live tools instead. General questions about these topics ("jenis voucher apa saja?") stay with the FAQ | MUST |
 | FR-8 | chat-service MUST get a tool `search_shop_knowledge(question)` that calls `/v1/retrieve`, and the bot's prompt says when to use it | MUST |
 | FR-9 | `POST /v1/reindex` MUST start a full reindex on demand | SHOULD |
 | FR-10 | The service SHOULD listen to `catalog.events` (`product.*`) on RabbitMQ and reindex the product at once | SHOULD |
@@ -233,7 +233,7 @@ Rollback: revert the tag commit in AldiDevOps.
 
 | Milestone | Scope | Target date | Status |
 |---|---|---|---|
-| M1 RAG works | FR-1 to FR-8 and FR-11, local runs, first 40 eval questions | 2027-01-20 | Not started |
+| M1 RAG works | FR-1 to FR-8 and FR-11, local runs, first 40 eval questions | 2027-01-20 | In progress: week 1 (index + `/v1/retrieve`) coded |
 | M2 Production ops | Jenkins, pipeline and gates, manifests, dashboard, alerts, chat-service tool live | 2027-02-03 | Not started |
 | M3 Portfolio | README, architecture diagram, 2-minute demo video, CV entry | 2027-02-10 | Not started |
 | M4 Certification | Study for and take AI-300 (MLOps), or AWS ML Engineer Associate if job ads ask for AWS | 2027-03-17 | Not started |
@@ -269,3 +269,4 @@ Rollback: revert the tag commit in AldiDevOps.
 | Version | Date | Change |
 |---|---|---|
 | 0.1 | 2026-12-23 | First draft |
+| 0.2 | 2026-12-23 | Approved. FR-7 narrowed to live data, so general voucher and payment questions are answered from the FAQ |

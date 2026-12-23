@@ -1,8 +1,68 @@
 # assistant-service
 
-The Prastika shop's RAG assistant, in Java (Spring Boot 4.2 + Spring AI 2.1). It indexes the shop's products and FAQ in pgvector with Gemini embeddings, and finds the passages that answer a customer's question. The chat bot in chat-service calls it as its `search_shop_knowledge` tool. Requirements, design and decisions: [`SPEC.md`](SPEC.md).
+**A RAG shopping assistant running in production**, in Java (Spring Boot 4.2 + Spring AI 2.1), with Gemini and pgvector. It answers customers of the [Prastika shop](https://prastika.aldiab.ai.id) from the shop's own products and FAQ, and says "I'll ask an admin" instead of making things up. I built it, ship it and run it: CI/CD with an LLM eval as a quality gate, GitOps deploys, and Grafana dashboards for latency, tokens, cost and errors.
 
-Status: **M1, week 2**: indexing, `/v1/retrieve`, `/v1/ask` and the eval set. First eval with real Gemini: 40/40.
+Requirements, design and every decision: [`SPEC.md`](SPEC.md).
+
+## In production
+
+- The shop's chat bot (Go, Gemini function calling in [chat-service](../chat-service/)) calls this service as its `search_shop_knowledge` tool. A customer asks *"Berapa lama batas waktu bayar?"*; the bot answers *15 minutes* from the FAQ, which matches the order service's code, and no admin is needed.
+- Questions about live data (orders, payments, stock) are routed back to the bot's own tools, never answered from the index. Questions the shop can't answer, and prompt injections, are refused.
+- The index (54 documents: products from the catalog service, FAQ from Markdown) re-syncs every 15 minutes and embeds only what changed.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  customer([Customer]) -->|chat| web[web]
+  web --> chat["chat-service<br/>Go, Gemini function calling"]
+  chat -->|"search_shop_knowledge<br/>POST /v1/retrieve"| asst["assistant-service<br/>Java, Spring AI"]
+  chat -->|orders, stock| tools[(shop services)]
+  asst -->|vectors, HNSW cosine| pg[(PostgreSQL + pgvector)]
+  asst -->|embeddings, answers| gemini{{Gemini API}}
+  asst -->|products every 15 min| catalog[catalog-service]
+  faq[/"knowledge/faq/*.md"/] --> asst
+  asst -. ":9091/metrics" .-> prom[Prometheus] --> grafana["Grafana: latency, tokens, cost, errors"]
+```
+
+```mermaid
+flowchart LR
+  dev([git push to main]) --> gh[GitHub AldiApps]
+  gh -->|polled every 5 min| jenkins
+  subgraph jenkins["Jenkins in Kubernetes: one build Pod"]
+    direction LR
+    test["test<br/>52 unit tests"] --> eval["eval gate<br/>40 questions, real Gemini<br/>≥ 90%, all refusals"] --> build["build<br/>Kaniko, no Docker daemon"] --> release[release] --> smoke["smoke test<br/>against the new Pod"]
+  end
+  build --> ghcr[(GHCR image)]
+  release -->|commits the image tag| devops[GitHub AldiDevOps]
+  devops --> argo[ArgoCD] -->|rolls out| k8s[[Kubernetes on AldiServer]]
+  smoke -.-> k8s
+```
+
+Everything runs on one self-hosted server (Kubernetes, ArgoCD, Traefik, Cloudflare Tunnel). The manifests, alerts and the Grafana dashboard are in [AldiDevOps](https://github.com/aldiCovo/AldiDevOps) (`apps/ecommerce/assistant-service`, `k8s/jenkins`).
+
+## Numbers
+
+| | |
+|---|---|
+| Eval | **40/40** on every build: 15 product, 12 FAQ, 5 routed to tools, 5 unanswerable, 3 prompt injections ([report](eval/reports/2026-12-23-bug-001.md)) |
+| `/v1/ask` latency | p50 1.4 s, p95 3.6 s (eval run) |
+| `/v1/retrieve` latency | 0.4–0.5 s in production, the bot's path |
+| Cost | about $0.0002 per answer at paid-tier prices; it runs on Gemini's free tier |
+| Pipeline | from `git push` to production with no manual step |
+
+## Problems solved on the way
+
+- **DNS that failed only for Java** ([BUG-001](docs/bugs/BUG-001-first-sync-fails-in-cluster.md)). The first deploy couldn't find Gemini's host, while every Go service could. `dig` and CoreDNS's logs showed why: the local router sends DNS answers over 512 bytes without the truncation flag, CoreDNS retries over TCP, and the router doesn't serve TCP. Go always sends EDNS; Alpine's musl can't, and glibc does only when asked. Fix: a glibc base image plus `dnsConfig: edns0`, now a house standard. The same fix later unblocked Jenkins' plugin downloads.
+- **An LLM eval as a release gate.** A change that makes the assistant hallucinate, answer live-data questions from stale text, or follow an injected instruction fails the build before an image exists. The eval indexes a fixed catalog, so results don't drift when the shop edits products.
+- **Kaniko OOMKilled** on the first Jenkins run: cached layers were compressed in memory. Fixed with `--compressed-caching=false` and a sized limit.
+- **Sync that heals itself**: a failed sync retries after a minute instead of waiting 15, and products keep their last index when the catalog is down.
+
+## Tech
+
+Java 25, Spring Boot 4.2, Spring AI 2.1, Gemini (`gemini-3.5-flash-lite`, `gemini-embedding-001`, 768 dimensions), PostgreSQL 18 + pgvector (HNSW), Flyway, Micrometer + Prometheus + Grafana, JUnit 5, Jenkins (Kubernetes agents, JCasC, Job DSL), Kaniko, GHCR, ArgoCD, Kustomize, Helm.
+
+# Reference
 
 ## Routes
 

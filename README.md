@@ -14,7 +14,7 @@ Application source code, one folder per application. Each folder has its own `Do
 | [`ecommerce/notification-service/`](ecommerce/notification-service/) | Go worker that emails customers when their order finishes. It has no public API |
 | [`ecommerce/cart-service/`](ecommerce/cart-service/) | Go API for each customer's cart, using PostgreSQL. Only reachable through `web` |
 | [`ecommerce/chat-service/`](ecommerce/chat-service/) | Go API for the chat between customers and the shop's admins, using PostgreSQL. Reachable through `web` and admin-service |
-| [`ecommerce/assistant-service/`](ecommerce/assistant-service/) | Java (Spring Boot + Spring AI) RAG assistant: indexes the shop's products and FAQ in pgvector with Gemini embeddings, for the chat bot. Only reachable inside the cluster. In progress, see its [SPEC](ecommerce/assistant-service/SPEC.md) |
+| [`ecommerce/assistant-service/`](ecommerce/assistant-service/) | Java (Spring Boot + Spring AI) RAG assistant: indexes the shop's products and FAQ in pgvector with Gemini embeddings, for the chat bot, with an LLM eval gating every Jenkins deploy. Only reachable inside the cluster. Portfolio overview in its [README](ecommerce/assistant-service/README.md) |
 | [`ecommerce/web/`](ecommerce/web/) | The shop's pages for customers, at **https://prastika.aldiab.ai.id** |
 | [`ecommerce/admin-service/`](ecommerce/admin-service/) | Go API for the admin pages. It lets in admins only and calls the other services' internal routes. Only reachable through `web-admin` |
 | [`ecommerce/web-admin/`](ecommerce/web-admin/) | The admin pages, with their own login, at **https://prastika.aldiab.ai.id/admin** |

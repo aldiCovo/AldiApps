@@ -1,0 +1,84 @@
+# Every value comes from the environment (STANDARDS §3). Variables are listed in README.md and SPEC.md §9.
+spring:
+  application:
+    name: assistant-service
+  main:
+    banner-mode: off
+  threads:
+    virtual:
+      enabled: true
+  lifecycle:
+    timeout-per-shutdown-phase: 25s
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+    default-property-inclusion: non_null
+  datasource:
+    url: ${DATABASE_URL}
+    username: ${DATABASE_USER}
+    password: ${DATABASE_PASSWORD}
+    hikari:
+      maximum-pool-size: 5
+  flyway:
+    locations: classpath:migrations
+  web:
+    resources:
+      # No static files: an unknown path is a 404 with route "unmatched", like the Go services.
+      add-mappings: false
+  ai:
+    google:
+      genai:
+        embedding:
+          api-key: ${GEMINI_API_KEY}
+          text:
+            options:
+              model: ${ASSISTANT_EMBEDDING_MODEL:gemini-embedding-001}
+              dimensions: 768
+    vectorstore:
+      pgvector:
+        initialize-schema: true
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        dimensions: 768
+
+server:
+  port: ${PORT:8080}
+  shutdown: graceful
+
+assistant:
+  internal-token: ${INTERNAL_TOKEN}
+  catalog-url: ${CATALOG_URL}
+  faq-dir: ${ASSISTANT_FAQ_DIR:knowledge/faq}
+  top-k: ${ASSISTANT_TOP_K:4}
+  min-score: ${ASSISTANT_MIN_SCORE:0.55}
+  sync-interval: ${ASSISTANT_SYNC_INTERVAL:PT15M}
+
+# Prometheus at :9091/metrics, a port no Service or Ingress reaches (STANDARDS §3).
+management:
+  server:
+    port: ${METRICS_PORT:9091}
+  endpoints:
+    access:
+      default: none
+    web:
+      base-path: /
+      exposure:
+        include: prometheus
+      path-mapping:
+        prometheus: metrics
+  endpoint:
+    prometheus:
+      access: read-only
+  metrics:
+    tags:
+      service: assistant-service
+
+# One JSON line per event, with "msg" and "level" like the Go services, so Alloy labels the level.
+logging:
+  structured:
+    format:
+      console: logstash
+    json:
+      rename:
+        message: msg
+  level:
+    root: INFO

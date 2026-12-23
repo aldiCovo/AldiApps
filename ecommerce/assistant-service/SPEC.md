@@ -239,7 +239,7 @@ Rollback: revert the tag commit in AldiDevOps.
 | Milestone | Scope | Target date | Status |
 |---|---|---|---|
 | M1 RAG works | FR-1 to FR-8 and FR-11, local runs, first 40 eval questions | 2027-01-20 | Done 2026-12-23: first real eval 40/40 ([report](eval/reports/2026-12-23.md)) |
-| M2 Production ops | Jenkins, pipeline and gates, manifests, dashboard, alerts, chat-service tool live | 2027-02-03 | In progress: service live in the cluster (`c3b8fe8`, after [BUG-001](docs/bugs/BUG-001-first-sync-fails-in-cluster.md)), dashboard and alerts live, chat bot uses it ([CR-001](../chat-service/docs/cr/CR-001-search-shop-knowledge-tool.md), done). Jenkins written; install and first run pending |
+| M2 Production ops | Jenkins, pipeline and gates, manifests, dashboard, alerts, chat-service tool live | 2027-02-03 | Done 2026-12-23: service live (after [BUG-001](docs/bugs/BUG-001-first-sync-fails-in-cluster.md)), dashboard and alerts live, chat bot uses it ([CR-001](../chat-service/docs/cr/CR-001-search-shop-knowledge-tool.md)). Jenkins on AldiServer: build #3 ran test, eval, kaniko build, release and smoke, and deployed `0c32158` |
 | M3 Portfolio | README, architecture diagram, 2-minute demo video, CV entry | 2027-02-10 | Not started |
 | M4 Certification | Study for and take AI-300 (MLOps), or AWS ML Engineer Associate if job ads ask for AWS | 2027-03-17 | Not started |
 

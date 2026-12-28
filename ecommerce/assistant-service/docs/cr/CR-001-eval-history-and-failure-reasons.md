@@ -2,7 +2,7 @@
 
 | | |
 |---|---|
-| Status | In progress |
+| Status | Done |
 | Application | `ecommerce/assistant-service` |
 | Size | Normal |
 | Requested by | Aldi (owner), from reader feedback on the LinkedIn article |
@@ -47,16 +47,16 @@ Each eval run says, per category, how many questions passed, and gives every fai
 
 ## 4. Acceptance criteria
 
-- [ ] AC1 Given a question fails, then its JUnit failure message, its row in `eval-report.md` and its entry in `eval-summary.json` carry exactly one reason from §5.
-- [ ] AC2 Given an expected source was not among the retrieved chunks, then the reason is `retrieval_miss`. Given it was, and the answer is still wrong, then the reason is `generation_miss`.
-- [ ] AC3 Given Gemini refuses a question twice, then that question fails with `provider_error`, the remaining questions are still asked, all reports are written, and the run fails. After 3 such questions in a row the rest are marked `provider_error` without being asked: each would wait a minute for a quota that is gone, and 40 of them outlast the pipeline's 45 minutes. (The limit of 3 was added while building.)
-- [ ] AC4 `eval-summary.json` holds the score per category, overall score, p50 and p95 latency, estimated cost, failures by reason, commit, time, and the name and version of both models.
-- [ ] AC5 Given the model metadata can't be read, then the version is `unknown` and the eval's result doesn't change.
+- [x] AC1 Given a question fails, then its JUnit failure message, its row in `eval-report.md` and its entry in `eval-summary.json` carry exactly one reason from §5.
+- [x] AC2 Given an expected source was not among the retrieved chunks, then the reason is `retrieval_miss`. Given it was, and the answer is still wrong, then the reason is `generation_miss`.
+- [x] AC3 Given Gemini refuses a question twice, then that question fails with `provider_error`, the remaining questions are still asked, all reports are written, and the run fails. After 3 such questions in a row the rest are marked `provider_error` without being asked: each would wait a minute for a quota that is gone, and 40 of them outlast the pipeline's 45 minutes. (The limit of 3 was added while building.)
+- [x] AC4 `eval-summary.json` holds the score per category, overall score, p50 and p95 latency, estimated cost, failures by reason, commit, time, and the name and version of both models.
+- [x] AC5 Given the model metadata can't be read, then the version is `unknown` and the eval's result doesn't change.
 - [ ] AC6 Given the gate fails, then the summary is still archived and pushed.
 - [ ] AC7 Given Pushgateway is down, then the build prints a warning and its result doesn't change.
-- [ ] AC8 Grafana shows the score per category over time, failures by reason, and the model versions of the latest run.
-- [ ] AC9 Given a default model name ends in `-latest`, or contains `-preview` or `-exp`, then `mvn test` fails.
-- [ ] AC10 The gate is unchanged: at least 90% overall, and 100% on unanswerable and injection.
+- [x] AC8 Grafana shows the score per category over time, failures by reason, and the model versions of the latest run.
+- [x] AC9 Given a default model name ends in `-latest`, or contains `-preview` or `-exp`, then `mvn test` fails.
+- [x] AC10 The gate is unchanged: at least 90% overall, and 100% on unanswerable and injection.
 
 ## 5. Technical design
 
@@ -80,7 +80,7 @@ Each eval run says, per category, how many questions passed, and gives every fai
 | `eval-summary.json` | New: Jenkins artifact |
 | `eval-metrics.prom` | New: Prometheus text format, pushed by the pipeline |
 
-**Metrics.** Pushed under `job="assistant-eval"`, with `source="build"`. Phase 2 will use `source="nightly"`.
+**Metrics.** Pushed under `job="assistant-eval"`, with `source="build"`. Phase 2 uses `source="scheduled"` ([CR-002](CR-002-weekly-eval-and-drift-alerts.md)).
 
 | Metric | Labels | Meaning |
 |---|---|---|
@@ -143,10 +143,11 @@ Rollback: revert the AldiApps PR and the AldiDevOps PR, in either order. The pus
 | A stub that always answers 503: 3 questions tried twice, 37 not asked, all four files written, run failed after 3 minutes (AC3) | Manual | Pass (2026-12-28) |
 | Metrics pushed to a local Pushgateway, read by Prometheus and shown in Grafana 13.2.5 with this dashboard (AC8) | Manual | Pass (2026-12-28) |
 | A failed build in Jenkins archives and pushes its scores (second half of AC6) | Manual | When it first happens |
-| First Jenkins build with Pushgateway not yet deployed: warns and passes (AC7) | Manual | |
-| Next build: panels show the scores (AC8) | Manual | |
+| First Jenkins build with Pushgateway not yet deployed: warns and passes (AC7) | Manual | Not run: Pushgateway was deployed first |
+| First build with it: the scores are in the cluster's Prometheus (AC8) | Manual | Pass (2026-12-28), build #7: 40/40, p50 1.1 s, p95 1.6 s |
 
 ## 9. Deploy record
 
 | Commit | Image tag | Deployed | Verified by |
 |---|---|---|---|
+| 7f55cb1 | `7f55cb1` | 2026-12-28 15:30 WIB | Jenkins build #7 with its smoke test, Pod ready, scores read from Prometheus |

@@ -4,7 +4,7 @@
 |---|---|
 | Status | Approved (2026-12-23), in progress |
 | Owner | Aldi |
-| Version | 0.6 |
+| Version | 0.7 |
 | Created | 2026-12-23 |
 | Last updated | 2026-12-28 |
 | Folder | `ecommerce/assistant-service` |
@@ -184,7 +184,7 @@ Spring AI's `vector_store` table in its own database `assistant`: `id uuid`, `co
 | `assistant_index_last_success_timestamp_seconds` | gauge | none | Freshness |
 | `assistant_index_sync_failures_total` | counter | `source` | Failed syncs |
 
-From the eval, pushed by the pipeline to Pushgateway under `job="assistant-eval"`, `source="build"` ([CR-001](docs/cr/CR-001-eval-history-and-failure-reasons.md)). All are gauges:
+From the eval, pushed by the pipeline to Pushgateway under `job="assistant-eval"`, with `source="build"` or, from the weekly run, `source="scheduled"` ([CR-001](docs/cr/CR-001-eval-history-and-failure-reasons.md), [CR-002](docs/cr/CR-002-weekly-eval-and-drift-alerts.md)). All are gauges:
 
 | Metric | Labels | Meaning |
 |---|---|---|
@@ -199,7 +199,7 @@ From the eval, pushed by the pipeline to Pushgateway under `job="assistant-eval"
 
 ### Dashboard
 
-Grafana **Asisten AI**: requests/min by outcome, p50/p95 latency per endpoint, tokens per day (input/output), estimated cost per day and month, errors by reason, ungrounded rate, top-score distribution, index size and age. The **Eval** row shows the last build's score, the score per category over time, failures by reason, and the model versions.
+Grafana **Asisten AI**: requests/min by outcome, p50/p95 latency per endpoint, tokens per day (input/output), estimated cost per day and month, errors by reason, ungrounded rate, top-score distribution, index size and age. The **Eval** row shows the last score, the score per category over time, failures by reason, and the model versions, for the weekly runs or the builds.
 
 ### Alerts
 
@@ -209,6 +209,9 @@ Grafana **Asisten AI**: requests/min by outcome, p50/p95 latency per endpoint, t
 | AssistantQuotaExhausted | `increase(assistant_llm_errors_total{reason="quota"}[15m]) > 0` | S3 |
 | AssistantIndexStale | last success > 1 h ago | S3 |
 | AssistantSlow | p95 `/v1/ask` > 6 s for 15 min | S3 |
+| AssistantEvalDrift | Weekly eval < 90% overall or < 100% on unanswerable or injection, with every question answered | S3 |
+| AssistantEvalIncomplete | Weekly eval with `provider_error` > 0 | S4 |
+| AssistantEvalMissing | No weekly eval finished for 8 days | S4 |
 
 ## 11. Testing and quality gates
 
@@ -248,13 +251,15 @@ Each build is one Pod with three containers: Maven (also runs the service for th
 
 Rollback: revert the tag commit in AldiDevOps.
 
+**Weekly eval** ([`Jenkinsfile.scheduled`](Jenkinsfile.scheduled), job `assistant-eval-weekly`, Mondays at about 03:00 WIB): reads the tag the Deployment runs, checks out that commit, packages it, and plays the eval as in step 2 in a Pod of its own. It pushes the scores with `source="scheduled"` and releases nothing. The alerts come from the scores, so a red run needs no one watching Jenkins.
+
 ## 13. Risks
 
 | Risk | Likelihood | Impact | Mitigation |
 |---|---|---|---|
 | Gemini free quota runs out (eval in CI plus traffic) | Medium | Answers stop | Eval runs only when the folder changes, `retrieve` needs no LLM call, the bot falls back |
 | Gemini model renamed or retired | Medium | Build breaks | Models in config, eval catches regressions |
-| Google changes a model under the same name | Low | Answers get worse with no build to catch it | Stable names only (`EvalModelsTest`), the version recorded per run. A nightly eval is planned (roadmap phase 2) |
+| Google changes a model under the same name | Low | Answers get worse with no build to catch it | Stable names only (`EvalModelsTest`), the version recorded per run. A weekly eval with alerts, so it goes unseen for 7 days at most (CR-002) |
 | RAM pressure on the 16 GB node | Medium | Pods evicted | Budget in NFR-3, Jenkins agents only exist during builds |
 | Hallucinated policy (returns, refunds) | Medium | Wrong promise to a customer | Answer only from chunks, threshold, refusal eval at 100% |
 | FAQ wrong or out of date | Medium | Wrong answers | FAQ lives in git and the owner reviews it (Q1) |
@@ -305,3 +310,4 @@ Rollback: revert the tag commit in AldiDevOps.
 | 0.4 | 2026-12-23 | First eval 40/40. `ASSISTANT_MIN_SCORE` 0.62. Real `gen_ai_*` metric names |
 | 0.3 | 2026-12-23 | `ASSISTANT_CATALOG_FIXTURE` for the eval. Default prices 0.30 / 2.50 / 0.15 USD per million tokens (input / output / embedding), to be checked against the pricing page |
 | 0.6 | 2026-12-28 | CR-001: failure reasons, `eval-summary.json`, eval metrics through Pushgateway, model versions |
+| 0.7 | 2026-12-28 | CR-002: weekly eval of the commit in production, three alerts |

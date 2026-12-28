@@ -54,7 +54,7 @@ Everything runs on one self-hosted server (Kubernetes, ArgoCD, Traefik, Cloudfla
 ## Problems solved on the way
 
 - **DNS that failed only for Java** ([BUG-001](docs/bugs/BUG-001-first-sync-fails-in-cluster.md)). The first deploy couldn't find Gemini's host, while every Go service could. `dig` and CoreDNS's logs showed why: the local router sends DNS answers over 512 bytes without the truncation flag, CoreDNS retries over TCP, and the router doesn't serve TCP. Go always sends EDNS; Alpine's musl can't, and glibc does only when asked. Fix: a glibc base image plus `dnsConfig: edns0`, now a house standard. The same fix later unblocked Jenkins' plugin downloads.
-- **An LLM eval as a release gate.** A change that makes the assistant hallucinate, answer live-data questions from stale text, or follow an injected instruction fails the build before an image exists. The eval indexes a fixed catalog, so results don't drift when the shop edits products. Every failure says whether retrieval or the model was at fault, and Grafana keeps the scores and the model's version ([CR-001](docs/cr/CR-001-eval-history-and-failure-reasons.md)).
+- **An LLM eval as a release gate.** A change that makes the assistant hallucinate, answer live-data questions from stale text, or follow an injected instruction fails the build before an image exists. The eval indexes a fixed catalog, so results don't drift when the shop edits products. Every failure says whether retrieval or the model was at fault, and Grafana keeps the scores and the model's version ([CR-001](docs/cr/CR-001-eval-history-and-failure-reasons.md)). A weekly run of the same eval against production's commit alerts Telegram when Gemini itself changes ([CR-002](docs/cr/CR-002-weekly-eval-and-drift-alerts.md)).
 - **Kaniko OOMKilled** on the first Jenkins run: cached layers were compressed in memory. Fixed with `--compressed-caching=false` and a sized limit.
 - **Sync that heals itself**: a failed sync retries after a minute instead of waiting 15, and products keep their last index when the catalog is down.
 
@@ -147,7 +147,11 @@ A failed question has one reason, the first that applies:
 | `retrieval_miss` | None of the expected sources was among the retrieved chunks | The FAQ or product text, `ASSISTANT_TOP_K`, `ASSISTANT_MIN_SCORE` |
 | `generation_miss` | The right chunks were there but the answer is wrong, or it should have been a refusal | The prompt, the model, or the question's keywords |
 
-**Model versions.** `gemini-3.5-flash-lite` and `gemini-embedding-001` are Google's stable names, and there are no dated names to pin instead. So each run records the version in the model's metadata, such as `3.5-flash-lite-07-2026`, and `mvn test` rejects a default model whose name can move (`-latest`) or is a preview. A change Google makes without a new version only shows when the eval runs again.
+**Model versions.** `gemini-3.5-flash-lite` and `gemini-embedding-001` are Google's stable names, and there are no dated names to pin instead. So each run records the version in the model's metadata, such as `3.5-flash-lite-07-2026`, and `mvn test` rejects a default model whose name can move (`-latest`) or is a preview. A change Google makes without a new version only shows when the eval runs again, which is what the weekly run is for.
+
+**Weekly eval** ([CR-002](docs/cr/CR-002-weekly-eval-and-drift-alerts.md)). Every Monday at about 03:00 WIB, Jenkins' job `assistant-eval-weekly` ([`Jenkinsfile.scheduled`](Jenkinsfile.scheduled)) plays the same questions against the commit in production, in a throwaway Pod with its own database and the fixture catalog. It never touches the live service or customers' chats. Telegram gets `AssistantEvalDrift` when the gate would fail, `AssistantEvalIncomplete` when Gemini left questions unanswered, and `AssistantEvalMissing` after 8 days without a run. To run it now, press **Build Now** on the job; it uses about 40 calls of the free Gemini quota the chat bot shares.
+
+Because that run reads its settings from the commit, change the model, `ASSISTANT_MIN_SCORE` or `ASSISTANT_TOP_K` in `application.yaml`, not in the Deployment: neither eval would see the difference.
 
 ## Run it locally
 
@@ -172,6 +176,6 @@ docker run --rm -p 8080:8080 \
 
 ## Pipeline
 
-Jenkins in AldiServer's cluster runs the [`Jenkinsfile`](Jenkinsfile) when `main` changes under this folder: test, eval (the gate above, with the real Gemini key), Kaniko build to `ghcr.io/aldicovo/assistant-service:<tag>`, the tag written to AldiDevOps for ArgoCD, then a smoke test against the new Pod. Details in [SPEC §12](SPEC.md#12-delivery). Jenkins, its job and its Secrets are in AldiDevOps `k8s/jenkins`.
+Jenkins in AldiServer's cluster runs the [`Jenkinsfile`](Jenkinsfile) when `main` changes under this folder: test, eval (the gate above, with the real Gemini key), Kaniko build to `ghcr.io/aldicovo/assistant-service:<tag>`, the tag written to AldiDevOps for ArgoCD, then a smoke test against the new Pod. A second job, [`Jenkinsfile.scheduled`](Jenkinsfile.scheduled), repeats the eval weekly and releases nothing. Details in [SPEC §12](SPEC.md#12-delivery). Jenkins, its job and its Secrets are in AldiDevOps `k8s/jenkins`.
 
 `./build.sh ecommerce/assistant-service` from the repo root still works the same way, and makes the same tag.

@@ -1,0 +1,149 @@
+// Plays assistant-service's eval against the code that is in production, on a schedule, because
+// Google can change how a model answers without any push here (CR-002, SPEC §12). Jenkins' job
+// assistant-eval-weekly runs it: AldiDevOps k8s/jenkins/values.yaml has the schedule.
+//
+// It builds no image, releases nothing and never calls the live service: the commit in production
+// runs in this Pod, with its own database and the fixture catalog, as in the Jenkinsfile's eval.
+// A red run means the gate failed. Alerts come from the pushed scores, not from Jenkins.
+
+def podYaml = '''
+apiVersion: v1
+kind: Pod
+spec:
+  serviceAccountName: jenkins-agent
+  # See the Jenkinsfile and docs/bugs/BUG-001.
+  dnsConfig:
+    options:
+      - name: edns0
+  containers:
+    - name: maven
+      image: maven:3.9-eclipse-temurin-25
+      command: ["sleep"]
+      args: ["infinity"]
+      env:
+        - name: GEMINI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: jenkins-gemini
+              key: api-key
+        - name: MAVEN_OPTS
+          value: "-Xmx384m"
+      resources:
+        requests:
+          cpu: 500m
+          memory: 1Gi
+        limits:
+          memory: 2Gi
+      volumeMounts:
+        - name: maven-cache
+          mountPath: /root/.m2
+    # Same image as the Jenkinsfile's.
+    - name: pgvector
+      image: pgvector/pgvector@sha256:63e9cea029fb69c2afb405eadc3e39e40d0619028d7745d203c04fd3352d3f2d
+      env:
+        - name: POSTGRES_USER
+          value: assistant
+        - name: POSTGRES_DB
+          value: assistant
+        - name: POSTGRES_PASSWORD
+          value: assistant
+      resources:
+        requests:
+          cpu: 50m
+          memory: 128Mi
+        limits:
+          memory: 384Mi
+  volumes:
+    - name: maven-cache
+      persistentVolumeClaim:
+        claimName: jenkins-maven-cache
+'''
+
+pipeline {
+  agent {
+    kubernetes {
+      yaml podYaml
+      defaultContainer 'maven'
+    }
+  }
+  options {
+    disableConcurrentBuilds()
+    timeout(time: 30, unit: 'MINUTES')
+  }
+  environment {
+    APP = 'ecommerce/assistant-service'
+    IMAGE = 'ghcr.io/aldicovo/assistant-service'
+    PUSHGATEWAY = 'http://pushgateway.monitoring.svc:9091'
+  }
+  stages {
+    stage('version') {
+      steps {
+        // The image's tag is the commit it was built from. The Deployment is read with the
+        // agent's own account (AldiDevOps k8s/jenkins/rbac.yaml).
+        script {
+          env.TAG = sh(returnStdout: true, script: '''
+            set +x
+            SA=/var/run/secrets/kubernetes.io/serviceaccount
+            curl -sS --fail --max-time 30 --cacert "$SA/ca.crt" -H "Authorization: Bearer $(cat "$SA/token")" \
+              https://kubernetes.default.svc/apis/apps/v1/namespaces/assistant/deployments/assistant-service \
+              | grep -Eo "\\"image\\": *\\"$IMAGE:[0-9a-f]{7,40}\\"" | head -1 | grep -Eo '[0-9a-f]{7,40}"$' | tr -d '"'
+          ''').trim()
+          if (!env.TAG) {
+            error("The assistant-service Deployment has no image tag that is a commit.")
+          }
+          currentBuild.description = "production: ${env.TAG}"
+        }
+        // The workspace belongs to the agent's user; Maven's container runs as root.
+        sh '''
+          git config --global --add safe.directory "$WORKSPACE"
+          git checkout -q --detach "$TAG"
+          git log -1 --format='%h %ad %s' --date=short
+        '''
+      }
+    }
+
+    stage('package') {
+      steps {
+        dir(env.APP) {
+          // The unit tests passed in the build that released this commit.
+          sh 'mvn -B -q package -DskipTests'
+        }
+      }
+    }
+
+    stage('eval') {
+      steps {
+        container('pgvector') {
+          sh 'until pg_isready -q -h 127.0.0.1 -U assistant; do sleep 1; done'
+        }
+        dir(env.APP) {
+          sh '''
+            set +x
+            INTERNAL_TOKEN=$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \\n')
+            export INTERNAL_TOKEN
+            DATABASE_URL=jdbc:postgresql://127.0.0.1:5432/assistant \
+            DATABASE_USER=assistant DATABASE_PASSWORD=assistant \
+            ASSISTANT_CATALOG_FIXTURE=eval/fixtures/catalog.json \
+              nohup java -Xmx384m -jar target/assistant-service.jar > target/eval-service.log 2>&1 &
+            echo "service started, pid $!"
+            EVAL_BASE_URL=http://127.0.0.1:8080 EVAL_TOKEN="$INTERNAL_TOKEN" EVAL_COMMIT="$TAG" mvn -B -q -Peval test
+          '''
+        }
+      }
+      post {
+        always {
+          junit allowEmptyResults: true, testResults: 'ecommerce/assistant-service/target/eval-reports/TEST-*.xml'
+          archiveArtifacts allowEmptyArchive: true, artifacts: 'ecommerce/assistant-service/target/eval-reports/*.md, ecommerce/assistant-service/target/eval-reports/*.json, ecommerce/assistant-service/target/eval-service.log'
+          // Unlike a build's, these scores are the point of the run: without them no alert can
+          // fire, so a failed push fails it.
+          sh '''
+            FILE="$APP/target/eval-reports/eval-metrics.prom"
+            [ -f "$FILE" ] || { echo "The eval wrote no scores."; exit 1; }
+            curl -sS --fail --max-time 10 --retry 5 --retry-all-errors -X PUT --data-binary "@$FILE" \
+              "$PUSHGATEWAY/metrics/job/assistant-eval/source/scheduled"
+          '''
+        }
+      }
+    }
+  }
+}

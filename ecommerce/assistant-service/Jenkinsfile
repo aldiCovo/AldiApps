@@ -105,6 +105,7 @@ pipeline {
   environment {
     APP = 'ecommerce/assistant-service'
     IMAGE = 'ghcr.io/aldicovo/assistant-service'
+    PUSHGATEWAY = 'http://pushgateway.monitoring.svc:9091'
   }
   stages {
     stage('assistant-service') {
@@ -159,14 +160,22 @@ pipeline {
                 ASSISTANT_CATALOG_FIXTURE=eval/fixtures/catalog.json \
                   nohup java -Xmx384m -jar target/assistant-service.jar > target/eval-service.log 2>&1 &
                 echo "service started, pid $!"
-                EVAL_BASE_URL=http://127.0.0.1:8080 EVAL_TOKEN="$INTERNAL_TOKEN" mvn -B -q -Peval test
+                EVAL_BASE_URL=http://127.0.0.1:8080 EVAL_TOKEN="$INTERNAL_TOKEN" EVAL_COMMIT="$TAG" mvn -B -q -Peval test
               '''
             }
           }
           post {
             always {
               junit allowEmptyResults: true, testResults: 'ecommerce/assistant-service/target/eval-reports/TEST-*.xml'
-              archiveArtifacts allowEmptyArchive: true, artifacts: 'ecommerce/assistant-service/target/eval-reports/*.md, ecommerce/assistant-service/target/eval-service.log'
+              archiveArtifacts allowEmptyArchive: true, artifacts: 'ecommerce/assistant-service/target/eval-reports/*.md, ecommerce/assistant-service/target/eval-reports/*.json, ecommerce/assistant-service/target/eval-service.log'
+              // The scores, for Grafana's "Asisten AI", also when the gate failed. PUT replaces the
+              // last build's. Losing them must not stop a release, so a failure only warns.
+              sh '''
+                FILE="$APP/target/eval-reports/eval-metrics.prom"
+                [ -f "$FILE" ] || exit 0
+                curl -sS --fail --max-time 10 -X PUT --data-binary "@$FILE" "$PUSHGATEWAY/metrics/job/assistant-eval/source/build" \
+                  || echo "WARNING: the eval's scores didn't reach Pushgateway, so Grafana misses this build."
+              '''
             }
           }
         }

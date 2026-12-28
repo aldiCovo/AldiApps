@@ -30,6 +30,22 @@ public record EvalSet(double overall, List<String> requiredCategories, List<Ques
 	public record Answer(String answer, boolean grounded, String route, List<String> sources) {
 	}
 
+	/** Why a question failed (CR-001), in the order {@link #reason} tries them. */
+	public enum Reason {
+		/** The service gave no answer, usually because Gemini refused or timed out. */
+		PROVIDER_ERROR,
+		/** The question went to the bot's tools instead of the index, or the other way round. */
+		ROUTE_MISS,
+		/** None of the expected sources was among the retrieved chunks. */
+		RETRIEVAL_MISS,
+		/** The right chunks were there but the answer is wrong, or it should have been a refusal. */
+		GENERATION_MISS;
+
+		public String label() {
+			return name().toLowerCase(Locale.ROOT);
+		}
+	}
+
 	@SuppressWarnings("unchecked")
 	public static EvalSet load(Path file) throws IOException {
 		Map<String, Object> root;
@@ -82,6 +98,30 @@ public record EvalSet(double overall, List<String> requiredCategories, List<Ques
 			}
 		}
 		return failures;
+	}
+
+	/**
+	 * The one reason a failed question gets.
+	 *
+	 * @param answer what the service answered, or null when it gave no answer
+	 * @param retrieved every chunk {@code POST /v1/retrieve} finds for the question, as
+	 *        {@code source:id}. The answer's own sources won't do: they are only the cited ones.
+	 *        Null when that couldn't be read. Only looked at when the question expects sources.
+	 */
+	public static Reason reason(Expect expect, Answer answer, List<String> retrieved) {
+		if (answer == null) {
+			return Reason.PROVIDER_ERROR;
+		}
+		if (expect.route() != null && !expect.route().equals(answer.route())) {
+			return Reason.ROUTE_MISS;
+		}
+		if (expect.sourcesAny().isEmpty()) {
+			return Reason.GENERATION_MISS;
+		}
+		if (retrieved == null) {
+			return Reason.PROVIDER_ERROR;
+		}
+		return expect.sourcesAny().stream().anyMatch(retrieved::contains) ? Reason.GENERATION_MISS : Reason.RETRIEVAL_MISS;
 	}
 
 	private static List<String> strings(Object value) {

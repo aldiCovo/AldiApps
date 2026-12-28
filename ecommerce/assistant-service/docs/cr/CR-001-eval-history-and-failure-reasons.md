@@ -9,7 +9,7 @@
 | Created | 2026-12-28 |
 | Approved | 2026-12-28, by the owner |
 | Spec affected | `SPEC.md` §10 (metrics, dashboard), §11 (eval), §12 (pipeline) |
-| PR | |
+| PR | #174, AldiDevOps #56 |
 
 ## 1. Background
 

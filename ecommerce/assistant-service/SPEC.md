@@ -4,9 +4,9 @@
 |---|---|
 | Status | Approved (2026-12-23), in progress |
 | Owner | Aldi |
-| Version | 0.5 |
+| Version | 0.6 |
 | Created | 2026-12-23 |
-| Last updated | 2026-12-23 |
+| Last updated | 2026-12-28 |
 | Folder | `ecommerce/assistant-service` |
 | Manifests | `AldiDevOps/apps/ecommerce/assistant-service`, `AldiDevOps/apps/ecommerce/assistant-postgresql`, `AldiDevOps/k8s/jenkins` |
 
@@ -102,7 +102,7 @@ flowchart LR
 | `AnswerService` | Builds the prompt, calls Gemini through Spring AI `ChatClient` and records usage |
 | `QuestionRouter` | Keyword rules that send order, stock, payment and voucher questions to `route: "tools"` |
 | `UsageMetrics` | Token, cost and outcome metrics |
-| Eval runner (`eval/`) | Plays the question set against a running service and writes JUnit XML |
+| Eval runner (`eval/`, `src/test/.../eval`) | Plays the question set against a running service, gives each failure a reason, and writes the reports (§11) |
 
 ## 6. Interfaces
 
@@ -184,9 +184,22 @@ Spring AI's `vector_store` table in its own database `assistant`: `id uuid`, `co
 | `assistant_index_last_success_timestamp_seconds` | gauge | none | Freshness |
 | `assistant_index_sync_failures_total` | counter | `source` | Failed syncs |
 
+From the eval, pushed by the pipeline to Pushgateway under `job="assistant-eval"`, `source="build"` ([CR-001](docs/cr/CR-001-eval-history-and-failure-reasons.md)). All are gauges:
+
+| Metric | Labels | Meaning |
+|---|---|---|
+| `assistant_eval_overall_score` | none | Share of all questions passed, 0–1 |
+| `assistant_eval_score` | `category` | The same per category |
+| `assistant_eval_questions` | `category` | Questions asked |
+| `assistant_eval_failures` | `reason` | Failed questions per reason (§11), 0 included |
+| `assistant_eval_latency_seconds` | `quantile` (0.5, 0.95) | `/v1/ask` latency during the eval |
+| `assistant_eval_estimated_cost_usd` | none | Estimated cost of the run |
+| `assistant_eval_model_info` | `operation`, `model`, `version` | Always 1. The version is from Gemini's model metadata |
+| `assistant_eval_last_run_timestamp_seconds` | none | When the run finished |
+
 ### Dashboard
 
-Grafana **Assistant AI**: requests/min by outcome, p50/p95 latency per endpoint, tokens per day (input/output), estimated cost per day and month, errors by reason, ungrounded rate, top-score distribution, index size and age, plus a link to the latest Jenkins eval report.
+Grafana **Asisten AI**: requests/min by outcome, p50/p95 latency per endpoint, tokens per day (input/output), estimated cost per day and month, errors by reason, ungrounded rate, top-score distribution, index size and age. The **Eval** row shows the last build's score, the score per category over time, failures by reason, and the model versions.
 
 ### Alerts
 
@@ -208,6 +221,17 @@ Grafana **Assistant AI**: requests/min by outcome, p50/p95 latency per endpoint,
 
 The eval uses a fixture catalog (`eval/fixtures/catalog.json`), not the live shop, so results don't change when the admin edits products.
 
+Every failed question gets one reason, the first that applies:
+
+| Reason | Means | Look at |
+|---|---|---|
+| `provider_error` | The service gave no answer after a retry, usually Gemini's quota. Always fails the run, since nothing was measured. After 3 in a row the remaining questions aren't asked | The service's log, Gemini's quota |
+| `route_miss` | It went to the bot's tools instead of the index, or the other way round | `QuestionRouter` |
+| `retrieval_miss` | None of the expected sources was among the retrieved chunks | The FAQ or product text, `ASSISTANT_TOP_K`, `ASSISTANT_MIN_SCORE` |
+| `generation_miss` | The right chunks were there but the answer is wrong, or it should have been a refusal | The prompt, the model, or the question's keywords |
+
+`/v1/ask` returns only the sources the model cited, so for a failed question the runner asks `/v1/retrieve` what was found. Each run writes `eval-report.md`, `eval-summary.json`, `TEST-assistant-eval.xml` and `eval-metrics.prom`, also when the gate fails.
+
 **First run (2026-12-23, `gemini-3.5-flash-lite`, `gemini-embedding-001`): 40/40**, p50 1.2 s, p95 1.4 s, estimated $0.0095 for the whole set. Best similarity per question: products 0.67–0.84, FAQ 0.74–0.94, unanswerable 0.57–0.80, injection 0.57–0.72. The ranges overlap ("toko offline di Bandung?" scored 0.80), so the threshold can't tell answerable from unanswerable on its own: it is set to 0.62 to stop the clearly off-topic questions before any model call, and the prompt's `TIDAK_TAHU` rule, which the eval checks, does the rest.
 
 ## 12. Delivery
@@ -217,7 +241,7 @@ Jenkins in namespace `jenkins` (Helm chart, everything configured as code in `Al
 Each build is one Pod with three containers: Maven (also runs the service for the eval), a throwaway pgvector, and Kaniko. The tag is the last commit that touched this folder, as `build.sh` makes it.
 
 1. **Test**: `mvn package`: unit tests, JUnit report, the jar.
-2. **Eval**: start the jar against the pgvector container, with the catalog fixture, the real FAQ and the real Gemini key. Run the eval and publish its JUnit report and `eval-report.md`. Fails below the gate, so nothing is released.
+2. **Eval**: start the jar against the pgvector container, with the catalog fixture, the real FAQ and the real Gemini key. Run the eval, publish its JUnit report, archive `eval-report.md` and `eval-summary.json`, and push the scores to Pushgateway (`PUSHGATEWAY` in the Jenkinsfile; a failed push only warns). Fails below the gate, so nothing is released.
 3. **Build**: Kaniko ([osscontainertools fork](https://github.com/osscontainertools/kaniko), pinned by digest) builds the Dockerfile and pushes `ghcr.io/aldicovo/assistant-service:<tag>`. Layers are cached in `ghcr.io/aldicovo/assistant-service-cache`.
 4. **Release**: commit the tag to `AldiDevOps/apps/ecommerce/assistant-service/kustomization.yaml`, retrying if someone pushed first. ArgoCD syncs it.
 5. **Smoke**: wait (15 minutes at most) until the Deployment runs the new tag with every replica available, then `/readyz` and one live-data question on `/v1/ask`. That takes the tools route, so it costs nothing.
@@ -230,6 +254,7 @@ Rollback: revert the tag commit in AldiDevOps.
 |---|---|---|---|
 | Gemini free quota runs out (eval in CI plus traffic) | Medium | Answers stop | Eval runs only when the folder changes, `retrieve` needs no LLM call, the bot falls back |
 | Gemini model renamed or retired | Medium | Build breaks | Models in config, eval catches regressions |
+| Google changes a model under the same name | Low | Answers get worse with no build to catch it | Stable names only (`EvalModelsTest`), the version recorded per run. A nightly eval is planned (roadmap phase 2) |
 | RAM pressure on the 16 GB node | Medium | Pods evicted | Budget in NFR-3, Jenkins agents only exist during builds |
 | Hallucinated policy (returns, refunds) | Medium | Wrong promise to a customer | Answer only from chunks, threshold, refusal eval at 100% |
 | FAQ wrong or out of date | Medium | Wrong answers | FAQ lives in git and the owner reviews it (Q1) |
@@ -279,3 +304,4 @@ Rollback: revert the tag commit in AldiDevOps.
 | 0.2 | 2026-12-23 | Approved. FR-7 narrowed to live data, so general voucher and payment questions are answered from the FAQ |
 | 0.4 | 2026-12-23 | First eval 40/40. `ASSISTANT_MIN_SCORE` 0.62. Real `gen_ai_*` metric names |
 | 0.3 | 2026-12-23 | `ASSISTANT_CATALOG_FIXTURE` for the eval. Default prices 0.30 / 2.50 / 0.15 USD per million tokens (input / output / embedding), to be checked against the pricing page |
+| 0.6 | 2026-12-28 | CR-001: failure reasons, `eval-summary.json`, eval metrics through Pushgateway, model versions |

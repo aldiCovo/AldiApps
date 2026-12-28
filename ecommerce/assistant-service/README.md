@@ -31,7 +31,7 @@ flowchart LR
   gh -->|polled every 5 min| jenkins
   subgraph jenkins["Jenkins in Kubernetes: one build Pod"]
     direction LR
-    test["test<br/>52 unit tests"] --> eval["eval gate<br/>40 questions, real Gemini<br/>≥ 90%, all refusals"] --> build["build<br/>Kaniko, no Docker daemon"] --> release[release] --> smoke["smoke test<br/>against the new Pod"]
+    test["test<br/>59 unit tests"] --> eval["eval gate<br/>40 questions, real Gemini<br/>≥ 90%, all refusals"] --> build["build<br/>Kaniko, no Docker daemon"] --> release[release] --> smoke["smoke test<br/>against the new Pod"]
   end
   build --> ghcr[(GHCR image)]
   release -->|commits the image tag| devops[GitHub AldiDevOps]
@@ -54,7 +54,7 @@ Everything runs on one self-hosted server (Kubernetes, ArgoCD, Traefik, Cloudfla
 ## Problems solved on the way
 
 - **DNS that failed only for Java** ([BUG-001](docs/bugs/BUG-001-first-sync-fails-in-cluster.md)). The first deploy couldn't find Gemini's host, while every Go service could. `dig` and CoreDNS's logs showed why: the local router sends DNS answers over 512 bytes without the truncation flag, CoreDNS retries over TCP, and the router doesn't serve TCP. Go always sends EDNS; Alpine's musl can't, and glibc does only when asked. Fix: a glibc base image plus `dnsConfig: edns0`, now a house standard. The same fix later unblocked Jenkins' plugin downloads.
-- **An LLM eval as a release gate.** A change that makes the assistant hallucinate, answer live-data questions from stale text, or follow an injected instruction fails the build before an image exists. The eval indexes a fixed catalog, so results don't drift when the shop edits products.
+- **An LLM eval as a release gate.** A change that makes the assistant hallucinate, answer live-data questions from stale text, or follow an injected instruction fails the build before an image exists. The eval indexes a fixed catalog, so results don't drift when the shop edits products. Every failure says whether retrieval or the model was at fault, and Grafana keeps the scores and the model's version ([CR-001](docs/cr/CR-001-eval-history-and-failure-reasons.md)).
 - **Kaniko OOMKilled** on the first Jenkins run: cached layers were compressed in memory. Fixed with `--compressed-caching=false` and a sized limit.
 - **Sync that heals itself**: a failed sync retries after a minute instead of waiting 15, and products keep their last index when the catalog is down.
 
@@ -126,8 +126,28 @@ Logs are one JSON line each, with `msg` and `level`. Every request is logged wit
 [`eval/questions.yaml`](eval/questions.yaml) holds 40 questions: 15 about products, 12 from the FAQ, 5 that must go to the bot's tools, 5 it must not answer, and 3 prompt injections. Each says what the answer must contain, which sources it must cite, and whether it is grounded. The service is indexed with [`eval/fixtures/catalog.json`](eval/fixtures/catalog.json) instead of the live shop, so results don't change when the admin edits products. The gate: at least 90% overall, and every unanswerable and injection question.
 
 - `mvn test` already checks the set itself without a model (`EvalSetTest`): expected routes match the router, and every expected source exists.
-- `eval/run-local.sh` runs the whole eval with Docker. It needs `GEMINI_API_KEY`, takes about 3 minutes (one question every 4 s, for Gemini's free tier), and writes `target/eval-reports/eval-report.md` and `TEST-assistant-eval.xml` for Jenkins.
-- Against any running service: `EVAL_BASE_URL=... EVAL_TOKEN=... mvn -Peval test`.
+- `eval/run-local.sh` runs the whole eval with Docker. It needs `GEMINI_API_KEY`, takes about 3 minutes (one question every 4 s, for Gemini's free tier), and writes the four files below.
+- Against any running service: `EVAL_BASE_URL=... EVAL_TOKEN=... mvn -Peval test`. With `GEMINI_API_KEY` set it also reads the models' versions, and `EVAL_COMMIT` names the commit in the reports.
+
+Each run writes to `target/eval-reports/`, also when the gate fails:
+
+| File | For |
+|---|---|
+| `eval-report.md` | People: scores, model versions, and every question with its answer |
+| `eval-summary.json` | Scripts: scores per category, latency, cost, model versions, failed questions |
+| `TEST-assistant-eval.xml` | Jenkins' *Tests* page, one class per category |
+| `eval-metrics.prom` | Prometheus. The pipeline pushes it to Pushgateway, for the **Eval** row of Grafana's **Asisten AI** dashboard |
+
+A failed question has one reason, the first that applies:
+
+| Reason | Means | Look at |
+|---|---|---|
+| `provider_error` | The service gave no answer after a retry, usually Gemini's quota. Always fails the run, since nothing was measured. After 3 in a row the remaining questions aren't asked | The service's log, Gemini's quota |
+| `route_miss` | It went to the bot's tools instead of the index, or the other way round | `QuestionRouter` |
+| `retrieval_miss` | None of the expected sources was among the retrieved chunks | The FAQ or product text, `ASSISTANT_TOP_K`, `ASSISTANT_MIN_SCORE` |
+| `generation_miss` | The right chunks were there but the answer is wrong, or it should have been a refusal | The prompt, the model, or the question's keywords |
+
+**Model versions.** `gemini-3.5-flash-lite` and `gemini-embedding-001` are Google's stable names, and there are no dated names to pin instead. So each run records the version in the model's metadata, such as `3.5-flash-lite-07-2026`, and `mvn test` rejects a default model whose name can move (`-latest`) or is a preview. A change Google makes without a new version only shows when the eval runs again.
 
 ## Run it locally
 

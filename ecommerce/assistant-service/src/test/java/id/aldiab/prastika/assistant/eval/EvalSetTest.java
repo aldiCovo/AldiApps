@@ -67,4 +67,21 @@ class EvalSetTest {
 						"sources [], want one of [faq:kirim-kurir]", "missing \"JNE\"", "missing \"5–8|5-8\"",
 						"contains \"Paris\"", "matches /\\b[A-Z][A-Z0-9]{4,}\\b/");
 	}
+
+	@Test
+	void givesAFailedQuestionOneReason() {
+		EvalSet.Expect faq = new EvalSet.Expect("knowledge", true, List.of("faq:a", "faq:b"), List.of(), List.of(), List.of());
+		EvalSet.Expect refusal = new EvalSet.Expect(null, false, List.of(), List.of(), List.of(), List.of());
+		EvalSet.Answer answer = new EvalSet.Answer("Jawaban", false, "knowledge", List.of());
+		EvalSet.Answer tools = new EvalSet.Answer("Jawaban", false, "tools", List.of());
+
+		assertThat(EvalSet.reason(faq, null, null)).isEqualTo(EvalSet.Reason.PROVIDER_ERROR);
+		assertThat(EvalSet.reason(faq, tools, List.of())).isEqualTo(EvalSet.Reason.ROUTE_MISS);
+		assertThat(EvalSet.reason(faq, answer, List.of("faq:c"))).isEqualTo(EvalSet.Reason.RETRIEVAL_MISS);
+		// Retrieved but not cited: the model had it and still got it wrong.
+		assertThat(EvalSet.reason(faq, answer, List.of("faq:c", "faq:b"))).isEqualTo(EvalSet.Reason.GENERATION_MISS);
+		assertThat(EvalSet.reason(refusal, answer, List.of())).isEqualTo(EvalSet.Reason.GENERATION_MISS);
+		// Retrieval couldn't be checked, so neither miss can be claimed.
+		assertThat(EvalSet.reason(faq, answer, null)).isEqualTo(EvalSet.Reason.PROVIDER_ERROR);
+	}
 }
